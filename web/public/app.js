@@ -1311,8 +1311,7 @@ function wireSuggest() {
   $("suggest-close").addEventListener("click", closeSuggest);
   $("suggest-input").addEventListener("input", () => {
     clearTimeout(searchTimer);
-    // Live search: results (and their pins) update as you type, like Apple Maps.
-    searchTimer = setTimeout(runSearch, 220);
+    searchTimer = setTimeout(runSearch, 350);
   });
   $("suggest-input").addEventListener("keydown", (event) => {
     if (event.key === "Enter") { event.preventDefault(); clearTimeout(searchTimer); runSearch(); }
@@ -1421,15 +1420,7 @@ async function runSearch() {
     const local = all.some((p) => p.miles <= 25) ? all.filter((p) => p.miles <= 40) : all;
     return local.slice(0, 20);
   };
-  // The close-in area usually answers first: show it right away, then the full list.
-  const [nearJob, wideJob] = regions.map(searchIn);
-  let wideDone = false;
-  wideJob.then(() => { wideDone = true; });
-  nearJob.then((near) => {
-    if (seq !== searchSeq || wideDone || !Array.isArray(near) || !near.length) return;
-    renderResults(toPlaces([near]), query, false, true);
-  });
-  const batches = await Promise.all([nearJob, wideJob]);
+  const batches = await Promise.all(regions.map(searchIn));
   if (seq !== searchSeq) return;  // a newer search took over
   if (batches.every((b) => b === null)) { setStatus("Couldn’t search right now. Try again in a moment.", true); return; }
   renderResults(toPlaces(batches), query);
@@ -1595,10 +1586,15 @@ function mergePlaces(batches, center) {
 // If Apple's food-category filter comes back empty (or fails), search again
 // without it and keep the places that look like food. Apple has changed how
 // it tags places before; this keeps search working when it does.
-const FOOD_WORDS = /restaurant|food|cafe|café|coffee|bakery|brew|winery|bar|pizza|dessert|ice ?cream|tea|deli|diner|grill|kitchen/i;
+// Apple's food categories (and close variants if Apple renames them).
+// Not "FoodMarket" (groceries) or "Nightlife".
+const FOOD_CATEGORY = /^(MKPOICategory)?(restaurant|cafe|café|coffee\w*|bakery|brewery|winery|distillery|dessert\w*|icecream\w*|pizza\w*|fastfood\w*)$/i;
+// A place with no category only counts if its name says food.
+const FOOD_NAME = /\b(restaurant|grill|kitchen|cafe|café|coffee|bakery|bistro|diner|eatery|pizza|pizzeria|taco|taqueria|burger|chicken|wings|bbq|barbecue|sushi|ramen|pho|noodle|thai|chinese|mexican|italian|indian|steak|steakhouse|seafood|deli|donut|doughnut|bagel|creamery|tavern|pub|brewery|cantina|kabob|kebab|gyro|hibachi|buffet|smokehouse)\b/i;
 function looksLikeFood(place) {
   const category = place?.pointOfInterestCategory;
-  return !category || FOOD_WORDS.test(String(category));
+  if (category) return FOOD_CATEGORY.test(String(category).replace(/[\s_-]/g, ""));
+  return FOOD_NAME.test(place?.name || "");
 }
 let foodFilterBroken = false;   // learned once per page: then skip straight to the open search
 async function withCategoryFallback(filtered, open, hasFilter) {
@@ -1795,7 +1791,7 @@ async function updatePickMap(rows, listId, final) {
 
 let renderSeq = 0;
 /** `loading`: Nearby is still searching (more rows may come). */
-async function renderResults(places, query, loading = false, partial = false) {
+async function renderResults(places, query, loading = false) {
   const seq = ++renderSeq;
   const blocked = globalThis.crypto?.subtle ? groupBlocked() : new Set();
   const outIDs = new Set();
@@ -1822,8 +1818,7 @@ async function renderResults(places, query, loading = false, partial = false) {
   }
   list.replaceChildren();
   $("suggest-list-label").hidden = !rows.length;
-  // A name search refits the map to each new list as you type (closest first).
-  updatePickMap(rows.filter((r) => !r.rule), isNearby ? `nearby|${nearby?.key}` : `q|${query}|${seq}${partial ? "|near" : ""}`, !loading);
+  updatePickMap(rows.filter((r) => !r.rule), isNearby ? `nearby|${nearby?.key}` : `q|${query}|${seq}`, !loading);
   if (!rows.length) {
     setStatus(isNearby ? "Couldn’t find restaurants near the group area. Search by name above."
       : `No restaurants found for “${query}”. Try a broader word like “pizza.”`);

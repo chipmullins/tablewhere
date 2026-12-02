@@ -146,7 +146,9 @@ await test("Apple's food filter comes back empty: search again without it, keep 
     restaurant: [], __poi: [], burgers: [], pizza: [], "fast food": [], joellas: [],
     "restaurant|nofilter": [P("Sora Ramen", near(0.002, 0.001)), gas],
     "__poi|nofilter": [P("Starbucks", near(0.003, 0.002), { pointOfInterestCategory: "Cafe" })],
-    "joellas|nofilter": [P("Joella's Hot Chicken", near(0.01, 0), { pointOfInterestCategory: "FoodMarket" }), gas],
+    "joellas|nofilter": [P("Joella's Hot Chicken", near(0.01, 0), { pointOfInterestCategory: undefined }), gas,
+      P("H&R Block", near(0.004, 0), { pointOfInterestCategory: undefined }),
+      P("Kroger", near(0.005, 0), { pointOfInterestCategory: "FoodMarket" })],
   };
   const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });
   await page.click("#suggest-open");
@@ -162,7 +164,7 @@ await test("Apple's food filter comes back empty: search again without it, keep 
   await context.close();
 });
 
-await test("Live search: results come as you type, every result gets a pin, the map fits the nearest", async () => {
+await test("Search: nearest first, every result gets a pin, the map fits the nearest", async () => {
   // Apple's order isn't distance: the closest place comes back last.
   const far = Array.from({ length: 13 }, (_, i) => P(`Wing Spot ${i + 1}`, near(0.03 + i * 0.004, 0)));
   const places = { ...basePlaces, wings: [...far, P("Wing House", near(0.001, 0))] };

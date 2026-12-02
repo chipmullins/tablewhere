@@ -224,14 +224,32 @@ struct MapKitPlaceSearch: PlaceSearching {
     // MARK: Pieces
 
     /// A place from an unfiltered search that belongs on a food list: one of
-    /// our categories, a category whose name sounds like food, or no category.
+    /// Apple's food categories (or a close variant, if Apple renames them),
+    /// or, with no category at all, a name that says food. Not groceries,
+    /// nightlife, or anything else (an H&R Block got through when places
+    /// without a category were all kept).
     static func looksLikeFood(_ item: MKMapItem) -> Bool {
-        guard let category = item.pointOfInterestCategory else { return true }
-        if foodCategories.contains(category) { return true }
-        let raw = category.rawValue.lowercased()
-        return ["restaurant", "food", "cafe", "coffee", "bakery", "brew", "winery", "bar", "pizza",
-                "dessert", "icecream", "tea", "deli", "diner", "grill", "kitchen"].contains { raw.contains($0) }
+        if let category = item.pointOfInterestCategory {
+            if foodCategories.contains(category) { return true }
+            let raw = category.rawValue.lowercased()
+                .replacingOccurrences(of: "mkpoicategory", with: "")
+                .replacingOccurrences(of: "_", with: "")
+            return ["restaurant", "cafe", "coffee", "bakery", "brewery", "winery", "distillery",
+                    "dessert", "icecream", "pizza", "fastfood"].contains { raw.hasPrefix($0) }
+        }
+        guard let name = item.name?.lowercased() else { return false }
+        let words = Set(name.split { !$0.isLetter }.map(String.init))
+        return !words.isDisjoint(with: Self.foodNameWords)
     }
+
+    private static let foodNameWords: Set<String> = [
+        "restaurant", "grill", "kitchen", "cafe", "café", "coffee", "bakery", "bistro", "diner", "eatery",
+        "pizza", "pizzeria", "taco", "tacos", "taqueria", "burger", "burgers", "chicken", "wings", "bbq",
+        "barbecue", "sushi", "ramen", "pho", "noodle", "noodles", "thai", "chinese", "mexican", "italian",
+        "indian", "steak", "steakhouse", "seafood", "deli", "donut", "donuts", "doughnut", "bagel", "bagels",
+        "creamery", "tavern", "pub", "brewery", "cantina", "kabob", "kebab", "gyro", "gyros", "hibachi",
+        "buffet", "smokehouse",
+    ]
 
     /// MapKit answers "nothing matched" with an error. That's an empty list,
     /// not a failure: treating it as one showed "check your connection" for a
