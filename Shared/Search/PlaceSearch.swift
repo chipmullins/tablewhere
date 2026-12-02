@@ -203,12 +203,37 @@ struct MapKitPlaceSearch: PlaceSearching {
         let region = MKCoordinateRegion(center: center,
                                         latitudinalMeters: radiusMeters * 2,
                                         longitudinalMeters: radiusMeters * 2)
-        _ = await SearchCache.shared.reserve(1)  // counts toward the per-minute budget
-        return LabelMemory.shared.apply(try await run(Job(query: text, region: region, cuisine: .all, diet: .none, trim: false),
-                                                      center: center, radiusMeters: radiusMeters))
+        let job = Job(query: text, region: region, cuisine: .all, diet: .none, trim: false)
+        // Wait for room under Apple's per-minute limit instead of firing a
+        // search MapKit will refuse.
+        await SearchCache.shared.waitForSlot()
+        do {
+            return LabelMemory.shared.apply(try await run(job, center: center, radiusMeters: radiusMeters))
+        } catch let error as NSError where error.domain == MKErrorDomain && error.code == Int(MKError.loadingThrottled.rawValue) {
+            // Throttled anyway (other searches got there first): one more try in a few seconds.
+            try await Task.sleep(for: .seconds(4))
+            await SearchCache.shared.waitForSlot()
+            do {
+                return LabelMemory.shared.apply(try await run(job, center: center, radiusMeters: radiusMeters))
+            } catch let again as NSError where again.domain == MKErrorDomain && again.code == Int(MKError.loadingThrottled.rawValue) {
+                throw SearchBusyError()
+            }
+        }
     }
 
     // MARK: Pieces
+
+    /// MapKit answers "nothing matched" with an error. That's an empty list,
+    /// not a failure: treating it as one showed "check your connection" for a
+    /// misspelled name, and kept Nearby lists with an empty box from being
+    /// cached, so they searched again (and ran into Apple's limit) every time.
+    private static func mapItems(_ search: MKLocalSearch) async throws -> [MKMapItem] {
+        do {
+            return try await search.start().mapItems
+        } catch let error as NSError where error.domain == MKErrorDomain && error.code == Int(MKError.placemarkNotFound.rawValue) {
+            return []
+        }
+    }
 
     /// One search: a phrase (or Apple's category lookup when `query` is nil) in one box.
     struct Job: Sendable {
@@ -258,13 +283,13 @@ struct MapKitPlaceSearch: PlaceSearching {
             request.resultTypes = .pointOfInterest
             request.pointOfInterestFilter = MKPointOfInterestFilter(including: Self.foodCategories)
             request.region = job.region
-            items = try await MKLocalSearch(request: request).start().mapItems
+            items = try await Self.mapItems(MKLocalSearch(request: request))
         } else {
             // Apple's category lookup: places by category, not by matching words.
             let request = MKLocalPointsOfInterestRequest(center: job.region.center,
                                                          radius: min(radiusMeters, 20_000))
             request.pointOfInterestFilter = MKPointOfInterestFilter(including: Self.foodCategories)
-            items = try await MKLocalSearch(request: request).start().mapItems
+            items = try await Self.mapItems(MKLocalSearch(request: request))
         }
 
         let origin = CLLocation(latitude: center.latitude, longitude: center.longitude)
@@ -397,6 +422,19 @@ actor SearchCache {
     /// A little under Apple's ~50 a minute, to leave room for name searches.
     private static let perMinute = 44
 
+    /// Waits (up to 8 seconds) until a search fits under the limit, then records it.
+    func waitForSlot() async {
+        let now = Date()
+        sentAt.removeAll { now.timeIntervalSince($0) >= 60 }
+        if sentAt.count >= Self.perMinute + 4, let oldest = sentAt.first {
+            let wait = min(8, 60 - now.timeIntervalSince(oldest) + 0.2)
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            let later = Date()
+            sentAt.removeAll { later.timeIntervalSince($0) >= 60 }
+        }
+        sentAt.append(Date())
+    }
+
     /// How many of `wanted` searches may go out now (never fewer than `minimum`).
     /// Records them as sent.
     func reserve(_ wanted: Int, minimum: Int = 1) -> Int {
@@ -407,3 +445,6 @@ actor SearchCache {
         return granted
     }
 }
+
+/// MapKit kept refusing searches (Apple's per-minute limit), even after waiting.
+struct SearchBusyError: Error {}

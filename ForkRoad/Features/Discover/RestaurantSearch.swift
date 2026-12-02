@@ -112,7 +112,11 @@ struct RestaurantSearchResults: View {
             results = found
             searchedQuery = query
         } catch is CancellationError {
+        } catch is SearchBusyError {
+            errorMessage = "Lots of searches in the last minute. Give it a moment and try again."
+            searchedQuery = query
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = "Couldn’t search right now. Check your connection and try again."
             searchedQuery = query
         }

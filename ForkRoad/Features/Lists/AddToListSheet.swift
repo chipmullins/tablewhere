@@ -147,7 +147,11 @@ struct AddToListSheet: View {
             results = found
             searchedQuery = text
         } catch is CancellationError {
+        } catch is SearchBusyError {
+            errorMessage = "Lots of searches in the last minute. Try again in a moment, or add it yourself below."
+            searchedQuery = text
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = "Couldn’t search right now. You can still add it yourself below."
             searchedQuery = text
         }
