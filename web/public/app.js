@@ -1405,13 +1405,14 @@ async function runSearch() {
       [C.Restaurant, C.Cafe, C.Bakery, C.Brewery, C.Winery].filter(Boolean));
   } catch { /* older MapKit JS: search everything */ }
 
-  const searchIn = (region) => new Promise((resolve) => {
+  const searchOnce = (region, useFilter) => new Promise((resolve) => {
     const options = { region, includeAddresses: false, includeQueries: false, includePointsOfInterest: true };
-    if (filter) options.pointOfInterestFilter = filter;
+    if (useFilter && filter) options.pointOfInterestFilter = filter;
     try {
       new mk.Search(options).search(query, (error, data) => resolve(error ? null : (data?.places || [])), { region });
     } catch { resolve(null); }
   });
+  const searchIn = (region) => withCategoryFallback(() => searchOnce(region, true), () => searchOnce(region, false), !!filter);
   const batches = await Promise.all(regions.map(searchIn));
   if (seq !== searchSeq) return;  // a newer search took over
   if (batches.every((b) => b === null)) { setStatus("Couldn’t search right now. Try again in a moment.", true); return; }
@@ -1505,21 +1506,23 @@ function runNearby(mk, mine) {
     new mk.CoordinateSpan(degLat, degLat / Math.max(0.2, Math.cos(center.lat * Math.PI / 180))));
 
   // Apple's category lookup (places by category, not words).
-  const poi = () => new Promise((resolve) => {
+  const poiOnce = (useFilter) => new Promise((resolve) => {
     if (typeof mk.PointsOfInterestSearch !== "function") return resolve(null);
     try {
       const options = { center: coord, radius: NEARBY_RADIUS_M };
-      if (filter) options.pointOfInterestFilter = filter;
+      if (useFilter && filter) options.pointOfInterestFilter = filter;
       new mk.PointsOfInterestSearch(options).search((error, data) => resolve(error ? null : (data?.places || [])));
     } catch { resolve(null); }
   });
-  const text = (query) => new Promise((resolve) => {
+  const textOnce = (query, useFilter) => new Promise((resolve) => {
     try {
       const options = { region, includeAddresses: false, includeQueries: false, includePointsOfInterest: true };
-      if (filter) options.pointOfInterestFilter = filter;
+      if (useFilter && filter) options.pointOfInterestFilter = filter;
       new mk.Search(options).search(query, (error, data) => resolve(error ? null : (data?.places || [])), { region });
     } catch { resolve(null); }
   });
+  const poi = () => withCategoryFallback(() => poiOnce(true), () => poiOnce(false), !!filter);
+  const text = (query) => withCategoryFallback(() => textOnce(query, true), () => textOnce(query, false), !!filter);
 
   // Job order (not finish order) decides a place's type, like the app.
   const jobs = [
@@ -1574,6 +1577,21 @@ function mergePlaces(batches, center) {
   }
   for (const p of out) p.miles = milesBetween(center, { lat: p.latitude, lon: p.longitude });
   return out.sort((a, b) => a.miles - b.miles);
+}
+
+// If Apple's food-category filter comes back empty (or fails), search again
+// without it and keep the places that look like food. Apple has changed how
+// it tags places before; this keeps search working when it does.
+const FOOD_WORDS = /restaurant|food|cafe|café|coffee|bakery|brew|winery|bar|pizza|dessert|ice ?cream|tea|deli|diner|grill|kitchen/i;
+function looksLikeFood(place) {
+  const category = place?.pointOfInterestCategory;
+  return !category || FOOD_WORDS.test(String(category));
+}
+async function withCategoryFallback(filtered, open, hasFilter) {
+  const first = await filtered();
+  if (!hasFilter || (Array.isArray(first) && first.length)) return first;
+  const wide = await open();
+  return Array.isArray(wide) ? wide.filter(looksLikeFood) : first;
 }
 
 function restaurantFilter(mk) {

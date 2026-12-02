@@ -38,11 +38,12 @@
   };
   class Search {
     constructor(opts) { this.opts = opts; }
-    search(query, cb) { respond(query, cb); }
+    // Without the category filter, "<query>|nofilter" answers if a test set it.
+    search(query, cb) { respond(!this.opts.pointOfInterestFilter && (query + "|nofilter") in state.places ? query + "|nofilter" : query, cb); }
   }
   class PointsOfInterestSearch {
     constructor(opts) { this.opts = opts; }
-    search(cb) { respond("__poi", cb); }
+    search(cb) { respond(!this.opts.pointOfInterestFilter && "__poi|nofilter" in state.places ? "__poi|nofilter" : "__poi", cb); }
   }
   class Directions {
     route(req, cb) {

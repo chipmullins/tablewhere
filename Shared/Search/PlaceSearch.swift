@@ -223,6 +223,16 @@ struct MapKitPlaceSearch: PlaceSearching {
 
     // MARK: Pieces
 
+    /// A place from an unfiltered search that belongs on a food list: one of
+    /// our categories, a category whose name sounds like food, or no category.
+    static func looksLikeFood(_ item: MKMapItem) -> Bool {
+        guard let category = item.pointOfInterestCategory else { return true }
+        if foodCategories.contains(category) { return true }
+        let raw = category.rawValue.lowercased()
+        return ["restaurant", "food", "cafe", "coffee", "bakery", "brew", "winery", "bar", "pizza",
+                "dessert", "icecream", "tea", "deli", "diner", "grill", "kitchen"].contains { raw.contains($0) }
+    }
+
     /// MapKit answers "nothing matched" with an error. That's an empty list,
     /// not a failure: treating it as one showed "check your connection" for a
     /// misspelled name, and kept Nearby lists with an empty box from being
@@ -276,20 +286,36 @@ struct MapKitPlaceSearch: PlaceSearching {
     }
 
     private func run(_ job: Job, center: CLLocationCoordinate2D, radiusMeters: Double) async throws -> [Place] {
-        let items: [MKMapItem]
-        if let query = job.query {
-            let request = MKLocalSearch.Request()
-            request.naturalLanguageQuery = query
-            request.resultTypes = .pointOfInterest
-            request.pointOfInterestFilter = MKPointOfInterestFilter(including: Self.foodCategories)
-            request.region = job.region
-            items = try await Self.mapItems(MKLocalSearch(request: request))
-        } else {
+        // Apple's food-category filter first. If that comes back empty or fails,
+        // search again without it and keep what looks like food: Apple has
+        // changed how it tags places before, and this keeps search working.
+        func request(filtered: Bool) -> MKLocalSearch {
+            let filter = filtered ? MKPointOfInterestFilter(including: Self.foodCategories) : nil
+            if let query = job.query {
+                let request = MKLocalSearch.Request()
+                request.naturalLanguageQuery = query
+                request.resultTypes = .pointOfInterest
+                if let filter { request.pointOfInterestFilter = filter }
+                request.region = job.region
+                return MKLocalSearch(request: request)
+            }
             // Apple's category lookup: places by category, not by matching words.
             let request = MKLocalPointsOfInterestRequest(center: job.region.center,
                                                          radius: min(radiusMeters, 20_000))
-            request.pointOfInterestFilter = MKPointOfInterestFilter(including: Self.foodCategories)
-            items = try await Self.mapItems(MKLocalSearch(request: request))
+            if let filter { request.pointOfInterestFilter = filter }
+            return MKLocalSearch(request: request)
+        }
+        var items: [MKMapItem]
+        do {
+            items = try await Self.mapItems(request(filtered: true))
+        } catch let error as NSError where error.domain == MKErrorDomain && error.code == Int(MKError.loadingThrottled.rawValue) {
+            throw error  // not a filter problem; trying again would only add to it
+        } catch {
+            items = []
+        }
+        if items.isEmpty {
+            try Task.checkCancellation()
+            items = try await Self.mapItems(request(filtered: false)).filter(Self.looksLikeFood)
         }
 
         let origin = CLLocation(latitude: center.latitude, longitude: center.longitude)

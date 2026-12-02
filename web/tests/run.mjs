@@ -140,15 +140,38 @@ await test("Name search still works and clearing it brings Nearby back", async (
   await context.close();
 });
 
+await test("Apple's food filter comes back empty: search again without it, keep food only", async () => {
+  const gas = P("Shell", near(0.0015, 0), { pointOfInterestCategory: "GasStation" });
+  const places = {
+    restaurant: [], __poi: [], burgers: [], pizza: [], "fast food": [], joellas: [],
+    "restaurant|nofilter": [P("Sora Ramen", near(0.002, 0.001)), gas],
+    "__poi|nofilter": [P("Starbucks", near(0.003, 0.002), { pointOfInterestCategory: "Cafe" })],
+    "joellas|nofilter": [P("Joella's Hot Chicken", near(0.01, 0), { pointOfInterestCategory: "FoodMarket" }), gas],
+  };
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });
+  await page.click("#suggest-open");
+  await page.waitForFunction(() => document.querySelectorAll("#suggest-results .result").length >= 2, null, { timeout: 4000 });
+  let names = await page.$$eval("#suggest-results .result .name", (els) => els.map((e) => e.textContent));
+  assert(names.includes("Sora Ramen") && names.includes("Starbucks") && !names.includes("Shell"), `nearby: ${names}`);
+  await page.fill("#suggest-input", "joellas");
+  await page.press("#suggest-input", "Enter");
+  await page.waitForFunction(() => document.querySelector("#suggest-list-label").textContent === "Results");
+  names = await page.$$eval("#suggest-results .result .name", (els) => els.map((e) => e.textContent));
+  assert(names.join("|") === "Joella's Hot Chicken", `name search: ${names}`);
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
 await test("Failed Nearby isn't retried on every update", async () => {
   const places = { restaurant: "error", __poi: "error", burgers: "error", pizza: "error", "fast food": "error" };
   const { page, context } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });
-  await page.waitForFunction(() => window.__mk.calls.length >= 5);
+  // Each of the 5 searches tries once more without Apple's category filter, then stops.
+  await page.waitForFunction(() => window.__mk.calls.length >= 10);
   for (let i = 0; i < 3; i++) {
     await page.evaluate((n) => { const s = window.__fake.get("sessions/s1"); s.title = "Dinner " + n; window.__fake.set("sessions/s1", s); }, i);
     await page.waitForTimeout(150);
   }
-  assert(await page.evaluate(() => window.__mk.calls.length) === 5, "no retry storm");
+  assert(await page.evaluate(() => window.__mk.calls.length) === 10, "no retry storm");
   await page.click("#suggest-open");
   await page.waitForFunction(() => document.querySelector("#suggest-status").textContent.includes("Couldn’t load places nearby"));
   await context.close();
