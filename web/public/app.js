@@ -1414,8 +1414,13 @@ async function runSearch() {
     } catch { resolve(null); }
   });
   const searchIn = (region) => withCategoryFallback(() => searchOnce(region, true), () => searchOnce(region, false), !!filter);
-  const toPlaces = (bs) => mergePlaces(bs.filter(Array.isArray).map((b) => b.map((p) => fromMapKit(p, null)).filter(Boolean)), center)
-    .slice(0, 20);
+  // Nearest first. When there are matches around the group, ones in another
+  // city (a P.F. Chang's 60 miles away) are dropped: the group's eating here.
+  const toPlaces = (bs) => {
+    const all = mergePlaces(bs.filter(Array.isArray).map((b) => b.map((p) => fromMapKit(p, null)).filter(Boolean)), center);
+    const local = all.some((p) => p.miles <= 25) ? all.filter((p) => p.miles <= 40) : all;
+    return local.slice(0, 20);
+  };
   // The close-in area usually answers first: show it right away, then the full list.
   const [nearJob, wideJob] = regions.map(searchIn);
   let wideDone = false;
@@ -1740,14 +1745,30 @@ async function updatePickMap(rows, listId, final) {
       displayPriority: taken ? 250 : 1000,
     });
     if (!taken) {
+      // Our own bubble: Apple's draws light text on a white bubble with the
+      // dark map, so the name and details didn't show.
       pin.callout = {
-        calloutRightAccessoryForAnnotation: () => {
+        calloutElementForAnnotation: () => {
+          const box = document.createElement("div");
+          box.className = "pin-callout";
+          const text = document.createElement("div");
+          text.className = "pc-text";
+          const name = document.createElement("div");
+          name.className = "pc-name";
+          name.textContent = option.name;
+          const sub = document.createElement("div");
+          sub.className = "pc-sub";
+          const miles = milesBetween(groupCenter() || { lat: option.latitude, lon: option.longitude }, { lat: option.latitude, lon: option.longitude });
+          sub.textContent = `${option.category} · ${miles < 0.1 ? "<0.1" : miles < 10 ? miles.toFixed(1) : Math.round(miles)} mi`;
+          text.append(name, sub);
           const button = document.createElement("button");
           button.type = "button";
           button.className = "pin-add";
           button.textContent = state === "swap" ? "Swap" : "Add";
+          button.setAttribute("aria-label", `${button.textContent} ${option.name}`);
           button.addEventListener("click", (e) => { e.stopPropagation(); addOption(option); });
-          return button;
+          box.append(text, button);
+          return box;
         },
       };
     }
@@ -1758,8 +1779,14 @@ async function updatePickMap(rows, listId, final) {
   // Fit once per list, when it's complete, so the map doesn't jump as batches land.
   if (final && fittedFor !== listId) {
     fittedFor = listId;
-    // The list is nearest first, so fit the nearest results (not whichever pins were added first).
-    const open = rows.filter((r) => !r.out && !r.taken).map((r) => pins.get(r.option.id)?.pin).filter(Boolean).slice(0, 12);
+    // The list is nearest first, so fit the nearest results (not whichever pins
+    // were added first), and leave out far-off ones (a P.F. Chang's 60 miles
+    // away) so the close ones aren't squeezed into a dot.
+    const openRows = rows.filter((r) => !r.out && !r.taken);
+    const nearest = openRows.length ? openRows[0].miles ?? 0 : 0;
+    const reach = Math.max(5, nearest * 3);
+    const open = openRows.filter((r, i) => i === 0 || (r.miles ?? 0) <= reach)
+      .map((r) => pins.get(r.option.id)?.pin).filter(Boolean).slice(0, 12);
     if (open.length) {
       try { pickMap.showItems(open, { animate: false, padding: new mk.Padding(36, 28, 24, 28) }); } catch { /* keep the area */ }
     }

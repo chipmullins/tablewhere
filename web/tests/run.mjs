@@ -179,6 +179,26 @@ await test("Live search: results come as you type, every result gets a pin, the 
   await context.close();
 });
 
+await test("Map leaves far-off results out of the fit; the pin bubble shows the name and Add", async () => {
+  const places = { ...basePlaces, "pf chang": [P("P.F. Chang's", near(0.03, 0.01)), P("P.F. Chang's", near(0.031, 0.012)), P("P.F. Chang's", near(0.9, -0.5))] };
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });
+  await page.click("#suggest-open");
+  await page.fill("#suggest-input", "pf chang");
+  await page.press("#suggest-input", "Enter");
+  await page.waitForFunction(() => document.querySelector("#suggest-list-label").textContent === "Results");
+  await page.waitForFunction(() => (window.__mk.fitNames || []).length === 2, null, { timeout: 3000 });
+  const rows = await page.$$eval("#suggest-results .result .name", (els) => els.length);
+  assert(rows === 2, `the one ~60 miles away is left out: ${rows}`);
+  const bubble = await page.evaluate(() => {
+    const pin = window.__mk.annotations.find((a) => a.title === "P.F. Chang's");
+    const el = pin.callout.calloutElementForAnnotation(pin);
+    return { name: el.querySelector(".pc-name").textContent, add: el.querySelector(".pin-add").textContent };
+  });
+  assert(bubble.name === "P.F. Chang's" && bubble.add === "Add", JSON.stringify(bubble));
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
 await test("Failed Nearby isn't retried on every update", async () => {
   const places = { restaurant: "error", __poi: "error", burgers: "error", pizza: "error", "fast food": "error" };
   const { page, context } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });
