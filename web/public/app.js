@@ -1311,7 +1311,8 @@ function wireSuggest() {
   $("suggest-close").addEventListener("click", closeSuggest);
   $("suggest-input").addEventListener("input", () => {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(runSearch, 350);
+    // Live search: results (and their pins) update as you type, like Apple Maps.
+    searchTimer = setTimeout(runSearch, 220);
   });
   $("suggest-input").addEventListener("keydown", (event) => {
     if (event.key === "Enter") { event.preventDefault(); clearTimeout(searchTimer); runSearch(); }
@@ -1413,13 +1414,20 @@ async function runSearch() {
     } catch { resolve(null); }
   });
   const searchIn = (region) => withCategoryFallback(() => searchOnce(region, true), () => searchOnce(region, false), !!filter);
-  const batches = await Promise.all(regions.map(searchIn));
+  const toPlaces = (bs) => mergePlaces(bs.filter(Array.isArray).map((b) => b.map((p) => fromMapKit(p, null)).filter(Boolean)), center)
+    .slice(0, 20);
+  // The close-in area usually answers first: show it right away, then the full list.
+  const [nearJob, wideJob] = regions.map(searchIn);
+  let wideDone = false;
+  wideJob.then(() => { wideDone = true; });
+  nearJob.then((near) => {
+    if (seq !== searchSeq || wideDone || !Array.isArray(near) || !near.length) return;
+    renderResults(toPlaces([near]), query, false, true);
+  });
+  const batches = await Promise.all([nearJob, wideJob]);
   if (seq !== searchSeq) return;  // a newer search took over
   if (batches.every((b) => b === null)) { setStatus("Couldn’t search right now. Try again in a moment.", true); return; }
-
-  const places = mergePlaces(batches.filter(Array.isArray).map((b) => b.map((p) => fromMapKit(p, null)).filter(Boolean)), center)
-    .slice(0, 20);
-  renderResults(places, query);
+  renderResults(toPlaces(batches), query);
 }
 
 // ---------------------------------------------------------------------------
@@ -1587,11 +1595,18 @@ function looksLikeFood(place) {
   const category = place?.pointOfInterestCategory;
   return !category || FOOD_WORDS.test(String(category));
 }
+let foodFilterBroken = false;   // learned once per page: then skip straight to the open search
 async function withCategoryFallback(filtered, open, hasFilter) {
-  const first = await filtered();
-  if (!hasFilter || (Array.isArray(first) && first.length)) return first;
+  if (hasFilter && !foodFilterBroken) {
+    const first = await filtered();
+    if (Array.isArray(first) && first.length) return first;
+    const wide = await open();
+    if (Array.isArray(wide) && wide.some(looksLikeFood)) foodFilterBroken = true;
+    return Array.isArray(wide) ? wide.filter(looksLikeFood) : first;
+  }
+  if (!hasFilter) return filtered();
   const wide = await open();
-  return Array.isArray(wide) ? wide.filter(looksLikeFood) : first;
+  return Array.isArray(wide) ? wide.filter(looksLikeFood) : null;
 }
 
 function restaurantFilter(mk) {
@@ -1721,7 +1736,8 @@ async function updatePickMap(rows, listId, final) {
       title: option.name,
       subtitle: taken ? (isSpin() ? "In the wheel" : "In the vote") : option.category,
       data: taken ? {} : { optionID: option.id },
-      displayPriority: taken ? 250 : 750,
+      // Results always show (MapKit hides lower-priority pins that overlap).
+      displayPriority: taken ? 250 : 1000,
     });
     if (!taken) {
       pin.callout = {
@@ -1742,7 +1758,8 @@ async function updatePickMap(rows, listId, final) {
   // Fit once per list, when it's complete, so the map doesn't jump as batches land.
   if (final && fittedFor !== listId) {
     fittedFor = listId;
-    const open = [...pins.values()].filter((h) => h.state !== "taken").map((h) => h.pin).slice(0, 12);
+    // The list is nearest first, so fit the nearest results (not whichever pins were added first).
+    const open = rows.filter((r) => !r.out && !r.taken).map((r) => pins.get(r.option.id)?.pin).filter(Boolean).slice(0, 12);
     if (open.length) {
       try { pickMap.showItems(open, { animate: false, padding: new mk.Padding(36, 28, 24, 28) }); } catch { /* keep the area */ }
     }
@@ -1751,7 +1768,7 @@ async function updatePickMap(rows, listId, final) {
 
 let renderSeq = 0;
 /** `loading`: Nearby is still searching (more rows may come). */
-async function renderResults(places, query, loading = false) {
+async function renderResults(places, query, loading = false, partial = false) {
   const seq = ++renderSeq;
   const blocked = globalThis.crypto?.subtle ? groupBlocked() : new Set();
   const outIDs = new Set();
@@ -1778,7 +1795,8 @@ async function renderResults(places, query, loading = false) {
   }
   list.replaceChildren();
   $("suggest-list-label").hidden = !rows.length;
-  updatePickMap(rows.filter((r) => !r.rule), isNearby ? `nearby|${nearby?.key}` : `q|${query}|${seq}`, !loading);
+  // A name search refits the map to each new list as you type (closest first).
+  updatePickMap(rows.filter((r) => !r.rule), isNearby ? `nearby|${nearby?.key}` : `q|${query}|${seq}${partial ? "|near" : ""}`, !loading);
   if (!rows.length) {
     setStatus(isNearby ? "Couldn’t find restaurants near the group area. Search by name above."
       : `No restaurants found for “${query}”. Try a broader word like “pizza.”`);

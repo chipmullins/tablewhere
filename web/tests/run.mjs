@@ -162,6 +162,23 @@ await test("Apple's food filter comes back empty: search again without it, keep 
   await context.close();
 });
 
+await test("Live search: results come as you type, every result gets a pin, the map fits the nearest", async () => {
+  // Apple's order isn't distance: the closest place comes back last.
+  const far = Array.from({ length: 13 }, (_, i) => P(`Wing Spot ${i + 1}`, near(0.03 + i * 0.004, 0)));
+  const places = { ...basePlaces, wings: [...far, P("Wing House", near(0.001, 0))] };
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });
+  await page.click("#suggest-open");
+  await page.type("#suggest-input", "wings", { delay: 40 });   // no Enter
+  await page.waitForFunction(() => document.querySelector("#suggest-list-label").textContent === "Results", null, { timeout: 4000 });
+  const first = await page.$eval("#suggest-results .result .name", (e) => e.textContent);
+  assert(first === "Wing House", `nearest first: ${first}`);
+  await page.waitForFunction(() => (window.__mk.fitNames || []).includes("Wing House"), null, { timeout: 3000 });
+  const pins = await page.evaluate(() => window.__mk.annotations.filter((a) => a.title?.startsWith("Wing")).map((a) => a.displayPriority));
+  assert(pins.length === 14 && pins.every((p) => p === 1000), `all 14 pins shown: ${pins}`);
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
 await test("Failed Nearby isn't retried on every update", async () => {
   const places = { restaurant: "error", __poi: "error", burgers: "error", pizza: "error", "fast food": "error" };
   const { page, context } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });

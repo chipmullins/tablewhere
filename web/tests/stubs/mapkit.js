@@ -21,7 +21,7 @@
     addAnnotation(a) { this.annotations.push(a); state.annotations = this.annotations; }
     addAnnotations(list) { this.annotations.push(...list); state.added = (state.added || 0) + list.length; state.annotations = this.annotations; }
     removeAnnotations(list) { this.annotations = this.annotations.filter((a) => !list.includes(a)); state.removed = (state.removed || 0) + list.length; state.annotations = this.annotations; }
-    showItems() { state.fits++; }
+    showItems(items) { state.fits++; state.fitNames = (items || []).map((a) => a.title); }
     addEventListener(name, fn) { this.handlers[name] = fn; }
   }
   MapStub.ColorSchemes = { Dark: "dark", Light: "light" };
