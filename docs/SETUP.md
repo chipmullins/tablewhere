@@ -67,7 +67,7 @@ See them at **https://forkroad-app.web.app/stats**. One-time setup:
 
 1. Firebase console → **Authentication → Sign-in method → Add new provider → Google** → Enable → Save.
 2. Open the stats page and sign in with Google. It shows your user ID.
-3. Firebase console → **Firestore** → start a collection **`admins`** → add a document whose **ID is that user ID** (any field, e.g. `name` = `Chip`). Reload the page.
+3. Firebase console → **Firestore** → start a collection **`admins`** → add a document whose **ID is that user ID** (any field, like `name` set to your name). Reload the page.
 
 Downloads, retention, and crashes come from App Store Connect → Analytics.
 
@@ -101,15 +101,15 @@ Without this step, group picks still work. People just don't get alerts or count
 
 The Android app lives in `android/`: Kotlin and Jetpack Compose. It uses the same Firebase project, functions, rules and web page as iOS. `android/core` is the pure-Kotlin port of PickerCore.
 
-1. **Open it.** In Android Studio (Otter or newer), choose **File → Open** and pick the `android` folder. Let Gradle sync. If Studio offers to update AGP, Kotlin, the Compose BOM or Firebase, accept: the versions in `android/gradle/libs.versions.toml` were pinned without a network to check them. There's no `gradle-wrapper.jar` in the repo. Studio doesn't need it; for the command line, run `gradle wrapper` once in `android/`.
-2. **Firebase app.** In the Firebase console (`forkroad-app`) → **Project settings → Add app → Android**, use the package name `com.chipmullins.tablewhere`. Add the SHA-1 and SHA-256 of your debug key (`./gradlew signingReport`, or Studio's Gradle panel). Download `google-services.json` into `android/app/`. It's git-ignored. Without it, the app still builds; group plans and pushes stay off.
+1. **Open it.** In Android Studio (Otter or newer), choose **File → Open** and pick the `android` folder. Let Gradle sync. If Studio offers to update AGP, Kotlin, the Compose BOM, or Firebase, go ahead. The versions in `android/gradle/libs.versions.toml` may be a little behind. There's no `gradle-wrapper.jar` in the repo. Studio doesn't need it. To build from the command line, run `gradle wrapper` once in `android/`.
+2. **Firebase app.** In the Firebase console (`forkroad-app`) → **Project settings → Add app → Android**, use the package name `com.chipmullins.tablewhere`. Add the SHA-1 and SHA-256 of your debug key (`./gradlew signingReport`, or Studio's Gradle panel). Download `google-services.json` into `android/app/`. It's ignored by Git. Without it, the app still builds, but group plans and pushes are off.
 3. **Anonymous sign-in** is already on for iOS, so there's nothing to change.
 4. **Drive times (Apple Maps Server API).** The Android app gets drive times through the `mapsToken` callable function, so the Maps private key stays on the server. Set the secrets once (in `web/`), using the MapKit key (Key ID `6GP6SL584A`, the same key the MapKit JS token script uses):
    ```sh
    firebase functions:secrets:set MAPS_KEY_P8 < ~/Keys/AuthKey_6GP6SL584A.p8
    firebase functions:secrets:set MAPS_KEY_ID      # 6GP6SL584A
    ```
-   Without them, the app falls back to MapKit JS directions while it's open; background "On my way" updates need the function.
+   Without them, the app uses MapKit JS for drive times while it's open, but On my way can't update in the background.
 5. **Deploy** the functions (FCM countdowns, `mapsToken`), rules (`platform` and `fcmToken` on device docs) and hosting (`assetlinks.json`):
    ```sh
    cd web && firebase deploy --only functions,firestore,hosting

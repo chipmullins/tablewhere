@@ -1,8 +1,8 @@
 # Android parity checklist (1.0.0)
 
-Each feature from the iOS app (from `REDESIGN-CHECKLIST.md` and the Android handoff), and where it lives in `android/`. Paths are under `app/src/main/kotlin/com/chipmullins/tablewhere/` unless they say `core/`.
+Every feature from the iOS app (see `REDESIGN-CHECKLIST.md`) and where it lives in `android/`. Paths are under `app/src/main/kotlin/com/chipmullins/tablewhere/` unless they say `core/`.
 
-**Status:** everything below is written. It has **not been compiled or run yet**: the build sandbox couldn't reach Google's Maven or download a Kotlin compiler. Expect one round of compile fixes in Android Studio, then a device test pass. Lines marked *differs* say where Android can't do exactly what iOS does.
+**Status:** everything below is written but hasn't been built in Android Studio or tested on a device yet. Next up is a first build and a round of compile fixes, then device testing. Items marked *differs* are places where Android can't match iOS exactly.
 
 ## Shared logic (`core/`)
 - [x] Spin rules (Randomizer), Tally with the FNV-1a stable pick, JoinCode, GroupLinks

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- App Shortcuts (iOS: App Intents "Pick dinner", "Spin"). Long-press the icon, or ask Assistant. -->
+<!-- App Shortcuts (iOS: App Intents "Pick dinner", "Spin"). Long-press the icon, or ask Google Assistant. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="pick_dinner"

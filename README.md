@@ -4,7 +4,7 @@
 
 # Tablewhere
 
-An iOS and Android app for deciding where to eat, alone or as a group, with a web client so people without the app can join in. Solo users spin for a random nearby restaurant. Groups vote or spin on shared picks, then share a meet time and live arrival estimates. The iOS app also has an iMessage extension, widgets, and a Lock Screen Live Activity. The Android app has the same features apart from iMessage, and joins the same group plans.
+An app for deciding where to eat, alone or with a group, plus a web client so people without the app can still join in. Solo users spin for a random nearby restaurant. Groups vote or spin on shared picks, then share a meet time and live arrival estimates. The iOS app also has an iMessage extension, widgets, and a Lock Screen Live Activity. An Android version with the same features (minus iMessage) is in progress on the `android` branch, and it joins the same group plans as iPhones.
 
 I designed, built, and maintain it myself. It's [live on the App Store](https://apps.apple.com/us/app/tablewhere-where-to-eat/id6829308313). The current version is 1.2.1.
 
@@ -19,7 +19,7 @@ I designed, built, and maintain it myself. It's [live on the App Store](https://
 
 ## Features
 
-- **Solo:** browse nearby restaurants on a map with cuisine, diet, distance, and fast-food filters. Spin for a random pick that skips blacklisted and recently picked places, or spin home-cooked meals instead. Lists sync through iCloud.
+- **Solo:** browse nearby restaurants on a map with cuisine, diet, distance, and fast-food filters. Spin for a random pick that skips blacklisted and recently picked places, or spin home-cooked meals instead. On iOS, lists sync through iCloud. On Android they stay on the phone for now.
 - **Groups:** four decision modes: vote, spin everyone's picks, random spin, or a fixed pick. Friends join from a link in any browser or from an iMessage thread. No account is required.
 - **Plans:** set a meet time and get a leave-by reminder based on live traffic. The Lock Screen countdown is started by the server, and the group shares arrival times without sharing anyone's location.
 
@@ -53,17 +53,17 @@ XcodeGen generates the Xcode project from `project.yml`, so targets, entitlement
 
 **One source of truth for filters.** The cuisine, diet, and fast-food lists are defined in Swift. A Node script generates the matching JavaScript and Kotlin, and a test fails if any copy drifts.
 
-**Same groups on both platforms.** Android reads and writes the same Firestore documents as iOS and the web page, field for field, so an Android phone, an iPhone and a browser can all be in one plan. The deterministic pieces have to agree byte for byte across three languages:
+**Same groups on every platform.** Android reads and writes the same Firestore documents as iOS and the web page, field for field, so an Android phone, an iPhone, and a browser can all be in one plan. For that to work, a few things have to come out identical in Swift, JavaScript, and Kotlin:
 - Place IDs (name plus coordinates rounded the way Swift prints a `Double`).
 - The FNV-1a tie-break.
 - The SHA-256 blacklist hashes.
-The Kotlin tests pin those values.
+The Kotlin tests check those values against the Swift and web output.
 
-**Apple Maps on Android.** The Android app uses MapKit JS in a WebView, wrapped as one Compose component with a Kotlin-to-JavaScript bridge, so maps and search use the same Apple data as iOS. The page loads with the web host as its origin, so it uses the same origin-restricted token as the vote page. Search runs through a hidden instance of the same page, with the iOS search strategy, cache and rate budget ported to Kotlin. Drive times use the Apple Maps Server API with a short-lived token from a callable Cloud Function, so the private key never ships in the app and background ETA updates don't need a WebView.
+**Apple Maps on Android.** I wanted Android to show the same places as iOS, so it uses MapKit JS in a WebView, wrapped in one Compose component with a small Kotlin-to-JavaScript bridge. The page loads with the web host as its origin, which lets it use the same origin-restricted token as the vote page. Search runs through a hidden copy of that page, using the same search strategy, cache, and rate limit as the iOS app. Drive times come from the Apple Maps Server API with a short-lived token from a callable Cloud Function. The private key stays on the server, and On my way can update in the background without a WebView.
 
-**One server, two countdowns.** The scheduled function that starts, updates and ends iOS Live Activities checks each device's `platform`. Android devices get the same start, update and end steps as high-priority FCM data messages, and the app turns them into an ongoing notification with a chronometer, who's on the way, and +10 / +15 / I'm here actions. On Android 16 it asks to be promoted to a Live Update.
+**One server, two countdowns.** The same scheduled function runs the countdown for both platforms and checks each device's `platform`. iPhones get Live Activity pushes. Android phones get the same start, update, and end steps as high-priority FCM data messages, which the app shows as an ongoing notification with a timer, who's on the way, and +10, +15, and I'm here buttons. On Android 16 it also asks to show as a Live Update.
 
-**Search that survives an upstream failure.** In December 2026, Apple's point-of-interest category filter started returning no results for restaurant searches, so search came back empty in both the app and the web client. Now both clients do this:
+**Search that survives an upstream failure.** In December 2026, Apple's point-of-interest category filter started returning no results for restaurant searches, so search came back empty in both the app and the web client. Every client now does this:
 - Try the filtered search first.
 - On an empty result or an error, re-run the search unfiltered and keep only results that pass a local food check: an Apple food category, or a food word in the name when the place has no category.
 - Treat throttling (`MKError.loadingThrottled`) separately from "no results": wait, retry once, then show a specific message.
@@ -75,7 +75,7 @@ The web client remembers that the filter is broken for the rest of the page sess
 ## Trade-offs and limitations
 
 - **Links act as access tokens.** Anyone with a session link can view that session. That's the price of no sign-up. Nobody can list sessions, and the creator can delete one.
-- **Web and Android search share one quota.** MapKit JS and the Maps Server API allow 25,000 service calls per day per developer team, and every web visitor and Android user draws from it. Android caches nearby results for 10 minutes and debounces searches; if it takes off, Google Places would be the fallback. The iOS app has no daily cap but is throttled per device.
+- **Web and Android search share one quota.** MapKit JS and the Maps Server API allow 25,000 service calls per day per developer team, and every web visitor and Android user draws from it. Android caches nearby results for 10 minutes and waits for typing to pause before searching. If Android usage grows, Google Places is the backup plan. The iOS app has no daily cap but is throttled per device.
 - **Restaurant data comes from Apple Maps.** Search quality, categories, and coverage depend on Apple's data. The food check is a heuristic, so it can occasionally let a non-restaurant through or drop a real one.
 - **Legacy naming.** The app was called ForkRoad early on, and the code, bundle IDs, iCloud container, and Firebase project still use that name. Renaming them would break existing installs and synced data, so only the public name changed.
 

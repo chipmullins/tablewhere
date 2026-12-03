@@ -8,7 +8,7 @@ enum UsageStat: String {
     case eatInSpins, onMyWay, runningLate, tourFinished, tourSkipped
 }
 
-/// Anonymous daily usage counts for Chip's stats page: one number per thing
+/// Anonymous daily usage counts for the private stats page: one number per thing
 /// per day (stats/{yyyy-mm-dd}), nothing else. No names, places, locations,
 /// or IDs are stored, and nothing links a count to a person or device.
 /// Days are UTC. Turn off in Settings → Share anonymous usage counts.
