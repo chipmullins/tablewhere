@@ -31,6 +31,7 @@
     const run = () => {
       const list = state.places[key];
       if (list === "error") cb(new Error("fail"));
+      else if (list === "limit") cb(new Error("Too Many Requests"));
       else cb(null, { places: (list || []).map((p) => ({ ...p, coordinate: new Coordinate(p.lat, p.lon) })) });
     };
     const ms = state.delay[key] ?? state.delay["*"] ?? 0;

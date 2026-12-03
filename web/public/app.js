@@ -1331,11 +1331,42 @@ function closeSuggest() {
   if (session) updateSuggest();
 }
 
-function setStatus(text, isError = false) {
+function setStatus(text, isError = false, retry = null) {
   const el = $("suggest-status");
   el.textContent = text;
+  if (retry) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "status-retry";
+    button.textContent = "Try again";
+    button.addEventListener("click", retry);
+    el.append(" ", button);
+  }
   el.classList.toggle("error", isError);
   el.hidden = !text;
+}
+
+// Why searches fail. MapKit JS has a daily quota shared by every visitor, and
+// once it's used up, retrying only fails again, so that case gets its own
+// message and no Try again button.
+let searchLimitHit = false;
+function noteMapKitError(error) {
+  const text = `${error?.status ?? ""} ${error?.code ?? ""} ${error?.message ?? ""}`;
+  if (/too many|429|quota|limit|throttl/i.test(text)) searchLimitHit = true;
+}
+/** A MapKit JS search callback's places, or null after an error (noted). */
+function placesOrNull(error, data) {
+  if (error) { noteMapKitError(error); return null; }
+  return data?.places || [];
+}
+function showSearchError(retry) {
+  if (searchLimitHit) {
+    setStatus("Search has hit its limit for today. You can still vote on the picks already here.", true);
+  } else if (navigator.onLine === false) {
+    setStatus("You’re offline. Check your connection, then try again.", true, retry);
+  } else {
+    setStatus("Couldn’t search right now.", true, retry);
+  }
 }
 
 let mapkitReady = null;
@@ -1345,7 +1376,11 @@ function loadMapKit() {
     window.__forkroadMapKitLoaded = () => {
       try {
         mapkit.init({ authorizationCallback: (done) => done(mapkitToken) });
-        mapkit.addEventListener("error", () => setStatus("Search isn’t available right now. You can still vote.", true));
+        mapkit.addEventListener("error", (event) => {
+          noteMapKitError(event);
+          if (searchLimitHit) showSearchError();
+          else setStatus("Search isn’t available right now. You can still vote.", true);
+        });
         resolve(window.mapkit);
       } catch (e) { reject(e); }
     };
@@ -1391,7 +1426,7 @@ async function runSearch() {
 
   setStatus("Searching…");
   let mk;
-  try { mk = await loadMapKit(); } catch { setStatus("Search isn’t available right now. You can still vote.", true); return; }
+  try { mk = await loadMapKit(); } catch { showSearchError(runSearch); return; }
 
   // Apple returns only about two dozen places per search, so a word like
   // "burgers" over a big area can skip the ones closest to the group. Search
@@ -1409,7 +1444,7 @@ async function runSearch() {
     const options = { region, includeAddresses: false, includeQueries: false, includePointsOfInterest: true };
     if (useFilter && filter) options.pointOfInterestFilter = filter;
     try {
-      new mk.Search(options).search(query, (error, data) => resolve(error ? null : (data?.places || [])), { region });
+      new mk.Search(options).search(query, (error, data) => resolve(placesOrNull(error, data)), { region });
     } catch { resolve(null); }
   });
   const searchIn = (region) => withCategoryFallback(() => searchOnce(region, true), () => searchOnce(region, false), !!filter);
@@ -1422,7 +1457,7 @@ async function runSearch() {
   };
   const batches = await Promise.all(regions.map(searchIn));
   if (seq !== searchSeq) return;  // a newer search took over
-  if (batches.every((b) => b === null)) { setStatus("Couldn’t search right now. Try again in a moment.", true); return; }
+  if (batches.every((b) => b === null)) { showSearchError(runSearch); return; }
   renderResults(toPlaces(batches), query);
 }
 
@@ -1463,6 +1498,13 @@ function writeNearbyCache(key, places) {
 }
 
 /** Starts the Nearby search for this plan's area (once per area, or from the cache). */
+// The Try again button: a deliberate tap skips the once-a-minute wait.
+function retryNearby() {
+  if (nearby) nearby.failedAt = 0;
+  setStatus("");
+  prefetchNearby();
+}
+
 function prefetchNearby() {
   if (!session || !mapkitToken || isSurprise() || !acceptsChanges()) return;
   const center = groupCenter();
@@ -1515,14 +1557,14 @@ function runNearby(mk, mine) {
     try {
       const options = { center: coord, radius: NEARBY_RADIUS_M };
       if (useFilter && filter) options.pointOfInterestFilter = filter;
-      new mk.PointsOfInterestSearch(options).search((error, data) => resolve(error ? null : (data?.places || [])));
+      new mk.PointsOfInterestSearch(options).search((error, data) => resolve(placesOrNull(error, data)));
     } catch { resolve(null); }
   });
   const textOnce = (query, useFilter) => new Promise((resolve) => {
     try {
       const options = { region, includeAddresses: false, includeQueries: false, includePointsOfInterest: true };
       if (useFilter && filter) options.pointOfInterestFilter = filter;
-      new mk.Search(options).search(query, (error, data) => resolve(error ? null : (data?.places || [])), { region });
+      new mk.Search(options).search(query, (error, data) => resolve(placesOrNull(error, data)), { region });
     } catch { resolve(null); }
   });
   const poi = () => withCategoryFallback(() => poiOnce(true), () => poiOnce(false), !!filter);
@@ -1647,7 +1689,8 @@ function showNearby() {
   if (nearby.done && nearby.failed && !nearby.places.length) {
     $("suggest-results").replaceChildren();
     $("suggest-list-label").hidden = true;
-    setStatus("Couldn’t load places nearby. Search by name instead.", true);
+    if (searchLimitHit) showSearchError();
+    else setStatus("Couldn’t load places nearby.", true, retryNearby);
     return;
   }
   renderResults(nearby.places, null, !nearby.done);

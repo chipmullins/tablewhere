@@ -201,6 +201,45 @@ await test("Map leaves far-off results out of the fit; the pin bubble shows the 
   await context.close();
 });
 
+await test("Search error: Try again searches again", async () => {
+  const places = { ...basePlaces, wings: "error" };
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });
+  await page.click("#suggest-open");
+  await page.fill("#suggest-input", "wings");
+  await page.press("#suggest-input", "Enter");
+  await page.waitForSelector("#suggest-status .status-retry", { timeout: 4000 });
+  assert((await page.textContent("#suggest-status")).includes("Couldn’t search right now"), "transient message");
+  await page.evaluate(() => { window.__mk.places.wings = [{ name: "Wing House", lat: 38.0406, lon: -84.5037, pointOfInterestCategory: "Restaurant" }]; });
+  await page.click("#suggest-status .status-retry");
+  await page.waitForFunction(() => document.querySelector("#suggest-list-label").textContent === "Results", null, { timeout: 4000 });
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Search quota used up: its own message, no Try again", async () => {
+  const places = { ...basePlaces, wings: "limit" };
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });
+  await page.click("#suggest-open");
+  await page.fill("#suggest-input", "wings");
+  await page.press("#suggest-input", "Enter");
+  await page.waitForFunction(() => document.querySelector("#suggest-status").textContent.includes("limit for today"), null, { timeout: 4000 });
+  assert(!(await page.$("#suggest-status .status-retry")), "no retry button");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Failed Nearby: Try again searches right away", async () => {
+  const places = { restaurant: "error", __poi: "error", burgers: "error", pizza: "error", "fast food": "error" };
+  const { page, context } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });
+  await page.waitForFunction(() => window.__mk.calls.length >= 10);
+  await page.click("#suggest-open");
+  await page.waitForSelector("#suggest-status .status-retry", { timeout: 4000 });
+  await page.evaluate(() => { window.__mk.places.restaurant = [{ name: "Corner Grill", lat: 38.0406, lon: -84.5037, pointOfInterestCategory: "Restaurant" }]; });
+  await page.click("#suggest-status .status-retry");
+  await page.waitForFunction(() => [...document.querySelectorAll("#suggest-results .result .name")].some((e) => e.textContent === "Corner Grill"), null, { timeout: 4000 });
+  await context.close();
+});
+
 await test("Failed Nearby isn't retried on every update", async () => {
   const places = { restaurant: "error", __poi: "error", burgers: "error", pizza: "error", "fast food": "error" };
   const { page, context } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });
