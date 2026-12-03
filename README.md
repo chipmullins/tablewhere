@@ -85,7 +85,7 @@ docs/                  Setup guide and redesign checklist
 
 ```sh
 (cd Packages/PickerCore && swift test)   # 66 unit tests: spins, tallies, filters, meet times, arrivals
-node web/tests/run.mjs                   # 22 browser tests against stubbed MapKit JS and Firebase
+node web/tests/run.mjs                   # 25 browser tests against stubbed MapKit JS and Firebase
 node web/tools/test-food-filters.mjs     # Swift and web filter lists match
 ```
 

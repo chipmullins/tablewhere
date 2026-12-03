@@ -67,7 +67,7 @@ See them at **https://forkroad-app.web.app/stats**. One-time setup:
 
 1. Firebase console → **Authentication → Sign-in method → Add new provider → Google** → Enable → Save.
 2. Open the stats page and sign in with Google. It shows your user ID.
-3. Firebase console → **Firestore** → start a collection **`admins`** → add a document whose **ID is that user ID** (any field, e.g. `name` = `Chip`). Reload the page.
+3. Firebase console → **Firestore** → start a collection **`admins`** → add a document whose **ID is that user ID** (any field, like `name` set to your name). Reload the page.
 
 Downloads, retention, and crashes come from App Store Connect → Analytics.
 
