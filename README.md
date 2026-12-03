@@ -1,16 +1,12 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="Tablewhere: Let the table decide." width="800">
+  <img src="docs/images/banner.png" alt="Tablewhere" width="800">
 </p>
 
 # Tablewhere
 
-**Let the table decide.** Tablewhere is an iPhone app for the oldest argument there is: where to eat. Spin for a pick nearby, or start a group, send the link, and let everyone vote or add a place. Once there's a plan, it tells you when to leave, counts down on your Lock Screen, and shows the group who's on the way.
+An iOS app for deciding where to eat, alone or as a group, with a web client so people without the app can join in. Solo users spin for a random nearby restaurant. Groups vote or spin on shared picks, then share a meet time and live arrival estimates. The app also has an iMessage extension, widgets, and a Lock Screen Live Activity.
 
-I designed, built and shipped it myself. It's [live on the App Store](https://apps.apple.com/us/app/tablewhere-where-to-eat/id6829308313) and in active development.
-
-## Why I built it
-
-My family could never agree on where to eat. Once we finally picked a place, we'd argue about what time to meet, then about when to leave, and someone always ended up texting "where are you?" from the table. Eventually my mom asked if I could make an app to settle it. This is that app: it takes the family from "I don't care, you pick" to everyone sitting down.
+I designed, built, and maintain it myself. It's [live on the App Store](https://apps.apple.com/us/app/tablewhere-where-to-eat/id6829308313). The current version is 1.2.1.
 
 <p align="center">
   <img src="docs/images/group.png" width="200" alt="Starting a group plan">
@@ -19,94 +15,88 @@ My family could never agree on where to eat. Once we finally picked a place, we'
   <img src="docs/images/web-join.png" width="200" alt="Joining from a link in the browser">
 </p>
 
-<sub>Screenshots are from 1.1. Version 1.2 moves to a new, sleeker layout (a floating tab bar, a map-first Spin screen with one big Spin button, and a full-screen result); new screenshots are on the way.</sub>
+<sub>These screenshots are from 1.1. Version 1.2 changed the layout.</sub>
 
-## What it does
+## Features
 
-**On your own**
-- Browse restaurants nearby on a map, with filters for cuisine, diet, distance and "no fast food"
-- Spin for a random pick that skips places you've blacklisted or picked recently
-- Spin your own home meals when you're eating in
-- Keep lists of favorites, places to try, and places you never want to see again, synced across devices with iCloud
-- Plan ahead for a trip by browsing and saving spots in another city
+- **Solo:** browse nearby restaurants on a map with cuisine, diet, distance, and fast-food filters. Spin for a random pick that skips blacklisted and recently picked places, or spin home-cooked meals instead. Lists sync through iCloud.
+- **Groups:** four decision modes: vote, spin everyone's picks, random spin, or a fixed pick. Friends join from a link in any browser or from an iMessage thread. No account is required.
+- **Plans:** set a meet time and get a leave-by reminder based on live traffic. The Lock Screen countdown is started by the server, and the group shares arrival times without sharing anyone's location.
 
-**With a group**
-- Four ways to decide: vote, spin everyone's picks, let the wheel choose, or just pick and send the plan
-- Friends join from a link in any browser, so nobody needs the app to take part
-- Start and vote right inside an iMessage conversation
-- Set a meet time, see who's coming, and get alerts when someone votes or it's decided
-
-**Getting there**
-- A leave-by reminder based on live traffic
-- A Lock Screen countdown (Live Activity) that the server starts ahead of time, with buttons for "On my way", "Running late" and "I'm here"
-- Arrival times shared with the group, never anyone's location
-
-## Why it's different
-
-Most "where should we eat" apps stop once a restaurant is picked. Restaurant apps help one person find a place, and group polls settle a vote. After that, the group is back in the text thread asking who's leaving when and who's already there.
-
-Tablewhere covers the whole evening in one place:
-
-1. **Deciding.** Vote, spin everyone's picks, or let the wheel choose, with filters the whole group shares.
-2. **Including everyone.** Friends join from a link in any browser, so the one person without the app isn't left out.
-3. **Making it a plan.** A meet time, who's coming, and alerts when it's decided.
-4. **Getting there.** Leave-by reminders, a Lock Screen countdown that starts on its own, and live arrival times that never reveal anyone's location.
-
-Each piece exists somewhere else on its own. What Tablewhere adds is connecting them, so the group goes from "I don't care, you pick" to everyone sitting down without a single "where are you?" text.
-
-## How it's built
+## Architecture
 
 | Part | Stack |
 |---|---|
-| iPhone app | Swift, SwiftUI, SwiftData + CloudKit, MapKit, ActivityKit, WidgetKit, App Intents |
-| iMessage app | Messages framework, sharing code with the main app |
-| Shared logic | A Swift package (`PickerCore`) with no UI or network code, covered by unit tests |
+| iOS app | Swift, SwiftUI (iOS 17+), SwiftData + CloudKit, MapKit, ActivityKit, WidgetKit, App Intents |
+| iMessage extension | Messages framework, sharing code with the app through `Shared/` |
+| Core logic | `PickerCore`, a Swift package with no UI or network code (spins, tallies, filters, arrivals) |
 | Backend | Firebase: Firestore, anonymous Auth, Cloud Functions (TypeScript), Hosting |
-| Web | Plain JavaScript and MapKit JS for the join-by-link page, tested with Playwright |
-| Push | APNs, sent straight from Cloud Functions with a signed JWT for Live Activity updates |
+| Web client | Plain JavaScript + MapKit JS, no framework or build step, tested with Playwright |
+| Push | APNs, called directly from Cloud Functions with a signed JWT (alerts and Live Activity updates) |
 
-The project file is generated from `project.yml` with XcodeGen, so targets, entitlements and settings live in one readable file instead of in Xcode's project format.
+XcodeGen generates the Xcode project from `project.yml`, so targets, entitlements, and build settings are reviewable in one text file and the project file never causes merge conflicts.
 
-## Problems worth mentioning
+## Technical decisions
 
-**Group decisions that every device agrees on.** Ties and spins are settled by a random pick seeded with the session ID. Every phone and browser gets the same answer without asking a server to referee.
+**Deterministic group results without a referee.** Ties and spins use `Tally.stablePick`, which picks from the sorted candidate IDs using an FNV-1a hash seeded with the session ID. Every phone and iMessage extension computes the same winner on its own from the same input, so no server call or locking is needed, and browser participants read the result from the session.
 
-**Security without accounts.** Nobody signs up. Everyone gets an anonymous Firebase identity, and the Firestore rules do the rest. Anyone with the link can see a session, but nobody can list sessions. You can only change your own vote, and only while voting is open. Only the creator can lock in a result. Device tokens are readable only by their owner, and arrival times only by people in the plan.
+**Access control without accounts.** Every participant gets an anonymous Firebase identity, and Firestore security rules enforce the rest:
+- Anyone with a session's link can read it, but nobody can list sessions.
+- Users can change only their own vote, and only while voting is open.
+- Only the session's creator can lock in a result.
+- Device tokens and arrival data are readable only by their owner or by members of the plan.
 
-**Lock Screen countdowns that start themselves.** iOS only lets an app start a Live Activity while it's open, which doesn't help when dinner is in three hours. The app registers a push-to-start token, and a scheduled Cloud Function starts the countdown at the right time for each person, keeps it updated as friends leave or arrive, and ends it when everyone's there.
+**Server-started Live Activities.** iOS only lets an app start a Live Activity while the app is in the foreground, which doesn't help for a dinner three hours away. Instead, the app registers a push-to-start token. A scheduled Cloud Function (`liveActivities.ts`) starts each person's countdown at the right time, updates it as people leave or arrive, and ends it when everyone has arrived.
 
-**Sharing ETAs without sharing location.** "On my way" tracks location on the phone only, works out the drive time, and shares just the estimated arrival time. Updates go out only when that time moves by two minutes or more, which keeps both battery use and database writes down.
+**ETAs instead of location.** "On my way" uses location on the device only, works out drive time with MapKit, and uploads just the estimated arrival time. It writes only when the estimate changes by two minutes or more, which limits battery use and Firestore writes.
 
-**One source of truth for food filters.** The cuisine, diet and fast-food lists live in Swift. A small Node script generates the same lists for the web page, and a test fails if the two ever drift apart.
+**One source of truth for filters.** The cuisine, diet, and fast-food lists are defined in Swift. A Node script generates the matching JavaScript, and a test fails if the two drift apart.
 
-**Privacy by default.** The only analytics are anonymous daily totals, like the number of spins, with no names, places or device IDs. They're viewable on a private admin page and can be turned off in Settings.
+**Search that survives an upstream failure.** In December 2026, Apple's point-of-interest category filter started returning no results for restaurant searches, so search came back empty in both the app and the web client. Now both clients do this:
+- Try the filtered search first.
+- On an empty result or an error, re-run the search unfiltered and keep only results that pass a local food check: an Apple food category, or a food word in the name when the place has no category.
+- Treat throttling (`MKError.loadingThrottled`) separately from "no results": wait, retry once, then show a specific message.
+
+The web client remembers that the filter is broken for the rest of the page session, so it doesn't spend MapKit JS quota on a request it knows will fail.
+
+**Privacy-preserving analytics.** The app sends only anonymous daily totals, such as the number of spins, with no names, places, or device IDs. The totals appear on a private admin page, and users can turn them off in Settings.
+
+## Trade-offs and limitations
+
+- **Links act as access tokens.** Anyone with a session link can view that session. That's the price of no sign-up. Nobody can list sessions, and the creator can delete one.
+- **Web search shares one quota.** MapKit JS allows 25,000 service calls per day per developer team, and every web visitor draws from it. The native app has no daily cap but is throttled per device.
+- **Restaurant data comes from Apple Maps.** Search quality, categories, and coverage depend on Apple's data. The food check is a heuristic, so it can occasionally let a non-restaurant through or drop a real one.
+- **Legacy naming.** The app was called ForkRoad early on, and the code, bundle IDs, iCloud container, and Firebase project still use that name. Renaming them would break existing installs and synced data, so only the public name changed.
 
 ## Repository layout
 
 ```
-ForkRoad/              iPhone app (features, models, services)
-MessagesExtension/     iMessage app
+ForkRoad/              iOS app (features, models, services)
+MessagesExtension/     iMessage extension
 ForkRoadWidgets/       Home Screen widget and Lock Screen Live Activity
-Shared/                Code shared by the app, iMessage app and widgets
-Packages/PickerCore/   Pure logic and unit tests: spins, tallies, filters, arrivals
-web/                   Firebase Hosting site, Firestore rules, Cloud Functions, Playwright tests
+Shared/                Code shared by the app, iMessage extension and widgets
+Packages/PickerCore/   Platform-independent logic and unit tests
+web/                   Hosting site, Firestore rules, Cloud Functions, Playwright tests
 Design/                App icon source art
+docs/                  Setup guide and redesign checklist
 ```
-
-The app was called ForkRoad early on, and the code still uses that name. Renaming bundle IDs, the iCloud container or the Firebase project would break existing installs, so only the public name changed.
 
 ## Tests
 
 ```sh
-(cd Packages/PickerCore && swift test)   # app logic
-node web/tests/run.mjs                   # web page, in a headless browser (needs Playwright)
+(cd Packages/PickerCore && swift test)   # 66 unit tests: spins, tallies, filters, meet times, arrivals
+node web/tests/run.mjs                   # 22 browser tests against stubbed MapKit JS and Firebase
 node web/tools/test-food-filters.mjs     # Swift and web filter lists match
 ```
 
-## Running it yourself
+## Running it locally
 
-You'll need a Mac with Xcode, XcodeGen, and your own Firebase project. [docs/SETUP.md](docs/SETUP.md) covers each step.
+You need a Mac with Xcode and XcodeGen, plus your own Firebase project and MapKit JS key. [docs/SETUP.md](docs/SETUP.md) walks through each step.
+
+## Background
+
+I started this because my family could never agree on where to eat, and after deciding, we'd still be texting about when to leave. The scope grew from a random picker into coordinating the whole evening.
 
 ---
 
-Built by Chip Mullins.
+Chip Mullins
