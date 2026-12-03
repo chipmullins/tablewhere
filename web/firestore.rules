@@ -172,7 +172,8 @@ service cloud.firestore {
       function validDevice() {
         let d = request.resource.data;
         let clientKeys = ['leadMinutes', 'removeWhen', 'apnsEnv', 'countdownOn', 'startToken',
-                          'updateToken', 'activityMeet', 'leaveAt', 'travelMinutes', 'planMeet', 'updatedAt'];
+                          'updateToken', 'activityMeet', 'leaveAt', 'travelMinutes', 'planMeet', 'updatedAt',
+                          'platform', 'fcmToken'];
         let changed = resource == null ? d.keys() : d.diff(resource.data).affectedKeys();
         return changed.hasOnly(clientKeys)
           && d.size() <= 20
@@ -182,7 +183,10 @@ service cloud.firestore {
           && (!('countdownOn' in d) || d.countdownOn is bool)
           && (!('startToken' in d) || (d.startToken is string && d.startToken.size() <= 400))
           && (!('updateToken' in d) || (d.updateToken is string && d.updateToken.size() <= 400))
-          && (!('travelMinutes' in d) || (d.travelMinutes is int && d.travelMinutes >= 0 && d.travelMinutes <= 1440));
+          && (!('travelMinutes' in d) || (d.travelMinutes is int && d.travelMinutes >= 0 && d.travelMinutes <= 1440))
+          // Android: countdowns come over FCM to this token instead of APNs.
+          && (!('platform' in d) || d.platform in ['ios', 'android'])
+          && (!('fcmToken' in d) || (d.fcmToken is string && d.fcmToken.size() <= 400));
       }
 
       match /devices/{userId} {
@@ -240,7 +244,7 @@ service cloud.firestore {
       return ['activeDevices', 'newDevices', 'spins', 'groupsVote', 'groupsSpin', 'groupsPlan', 'rsvps',
               'groupPicks', 'customPlaces', 'webVisitors', 'webVotes', 'webPicks',
               'eatInSpins', 'onMyWay', 'runningLate', 'tourFinished', 'tourSkipped'];
-      // (countdownsStarted, everyoneHere and plansWithTime are counted by
+      // (countdownsStarted, everyoneHere, plansWithTime and mapsTokens are counted by
       // Cloud Functions, which don't go through these rules.)
     }
 

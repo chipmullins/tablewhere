@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { generate } from "./make-food-filters.mjs";
+import { generate, generateKotlin } from "./make-food-filters.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const file = join(root, "web/public/food-filters.js");
@@ -18,6 +18,8 @@ let failures = 0, checks = 0;
 const check = (ok, what) => { checks++; if (!ok) { failures++; console.error("✗", what); } };
 
 check(readFileSync(file, "utf8") === generate(), "food-filters.js is out of date: run node web/tools/make-food-filters.mjs");
+const ktFile = join(root, "android/core/src/main/kotlin/com/chipmullins/tablewhere/core/FoodFilterLists.kt");
+check(readFileSync(ktFile, "utf8") === generateKotlin(), "Android FoodFilterLists.kt is out of date: run node web/tools/make-food-filters.mjs");
 
 const tests = join(root, "Packages/PickerCore/Tests/PickerCoreTests");
 const src = (name) => readFileSync(join(tests, name), "utf8");

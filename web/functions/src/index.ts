@@ -20,6 +20,7 @@ import { bumpStat } from "./stats";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { Timestamp } from "firebase-admin/firestore";
 import { APNS_KEY_ID, APNS_KEY_P8 } from "./apns";
+export { mapsToken } from "./mapsToken";
 import { arrivals, deleteArrivals, endAllNow, endFor, everyoneHere, expectedPeople, liveActivityTick, meetTimeChanged, planDeleted,
   updateAll } from "./liveActivities";
 
@@ -451,7 +452,7 @@ export const onDeviceDeleted = onDocumentDeleted(
   async (event) => {
     try {
       const d = event.data?.data();
-      if (!d || typeof d.updateToken !== "string") return;
+      if (!d || typeof (d.platform === "android" ? d.fcmToken : d.updateToken) !== "string") return;
       const started = d.laStartedFor ?? (d.activityMeet instanceof Timestamp ? d.activityMeet.toMillis() : undefined);
       if (started === undefined || d.laEndedFor === started) return;
       await endFor(event.params.sessionId, event.data!.ref, d, undefined, Date.now());

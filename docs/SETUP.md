@@ -97,15 +97,43 @@ Without this step, group picks still work. People just don't get alerts or count
 - `web/firestore.rules` lets anyone with the link see a session, but nobody can list sessions. Join codes are looked up one at a time through `joinCodes/{code}`. Only you can write your own vote, and only until the timer runs out. Only the creator can lock in the result or set the meeting time. Other people get **one pick each** while it's open (recorded in `picksBy`): in a Spin everyone, creator included, adds one place; in a Vote the creator can add up to 12 and everyone else can suggest one. After changing the rules, deploy them with `firebase deploy --only firestore`.
 - Ties and spins are decided by a fair, repeatable pick seeded by the session ID, so every device agrees.
 
+## Android
+
+The Android app lives in `android/`: Kotlin and Jetpack Compose. It uses the same Firebase project, functions, rules and web page as iOS. `android/core` is the pure-Kotlin port of PickerCore.
+
+1. **Open it.** In Android Studio (Otter or newer), choose **File → Open** and pick the `android` folder. Let Gradle sync. If Studio offers to update AGP, Kotlin, the Compose BOM or Firebase, accept: the versions in `android/gradle/libs.versions.toml` were pinned without a network to check them. There's no `gradle-wrapper.jar` in the repo. Studio doesn't need it; for the command line, run `gradle wrapper` once in `android/`.
+2. **Firebase app.** In the Firebase console (`forkroad-app`) → **Project settings → Add app → Android**, use the package name `com.chipmullins.tablewhere`. Add the SHA-1 and SHA-256 of your debug key (`./gradlew signingReport`, or Studio's Gradle panel). Download `google-services.json` into `android/app/`. It's git-ignored. Without it, the app still builds; group plans and pushes stay off.
+3. **Anonymous sign-in** is already on for iOS, so there's nothing to change.
+4. **Drive times (Apple Maps Server API).** The Android app gets drive times through the `mapsToken` callable function, so the Maps private key stays on the server. Set the secrets once (in `web/`), using the MapKit key (Key ID `6GP6SL584A`, the same key the MapKit JS token script uses):
+   ```sh
+   firebase functions:secrets:set MAPS_KEY_P8 < ~/Keys/AuthKey_6GP6SL584A.p8
+   firebase functions:secrets:set MAPS_KEY_ID      # 6GP6SL584A
+   ```
+   Without them, the app falls back to MapKit JS directions while it's open; background "On my way" updates need the function.
+5. **Deploy** the functions (FCM countdowns, `mapsToken`), rules (`platform` and `fcmToken` on device docs) and hosting (`assetlinks.json`):
+   ```sh
+   cd web && firebase deploy --only functions,firestore,hosting
+   ```
+6. **Invite links open the app (App Links).** Put the SHA-256 fingerprints in `web/public/.well-known/assetlinks.json`, replacing the three placeholders:
+   - **Play App Signing key:** Play Console → your app → **Test and release → App integrity → App signing**. Copy the "App signing key certificate" SHA-256.
+   - **Upload key:** shown on the same page.
+   - **Debug key:** from `signingReport`.
+   Deploy hosting again. Check with `adb shell pm get-app-links com.chipmullins.tablewhere` (it should say `verified`). Links still open the web page on phones without the app.
+7. **Maps.** The map and search are MapKit JS, loaded from `android/app/src/main/assets/mapkit.html` with the web host as its origin, so the existing token in `web/public/mapkit-token.js` works. When you renew that token (yearly), Android picks it up with no app update. Android search draws from the same 25,000-a-day MapKit JS quota as the web page; each `mapsToken` mint is counted on the stats page.
+8. **Google Play.** Create the app in the Play Console with the same package name, and turn on Play App Signing (the default). Use an internal testing track for builds before production.
+
+Tests for the Kotlin core: `cd android && ./gradlew :core:test`.
+
 ## Run the tests
 
 ```sh
 (cd Packages/PickerCore && swift test)   # app logic
 node web/tests/run.mjs                   # web page, in a headless browser (needs Playwright)
-node web/tools/test-food-filters.mjs     # Swift and web filter lists match
+node web/tools/test-food-filters.mjs     # Swift, web and Kotlin filter lists match
+(cd android && ./gradlew :core:test)    # Android core logic (JUnit)
 ```
 
-The fast-food, coffee-and-sweets and not-a-restaurant lists live in Swift (`Packages/PickerCore`). After editing them, run `node web/tools/make-food-filters.mjs` to regenerate the web page's copy.
+The fast-food, coffee-and-sweets and not-a-restaurant lists live in Swift (`Packages/PickerCore`). After editing them, run `node web/tools/make-food-filters.mjs` to regenerate the web page's copy and the Android copy (`android/core/.../FoodFilterLists.kt`).
 
 ## Known limits
 

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tablewhere</string>
+    <string name="widget_description">Tonight\'s pick, with Spin again</string>
+    <string name="shortcut_pick_dinner">Pick dinner</string>
+    <string name="shortcut_spin">Spin</string>
+    <string name="shortcut_group">New group plan</string>
+</resources>

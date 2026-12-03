@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<!--
+  Tablewhere for Android: Apple Maps through MapKit JS, inside a WebView.
+  Loaded with the base URL https://forkroad-app.web.app/ so the same MapKit JS
+  token the web vote page uses (/mapkit-token.js, origin-restricted to that
+  site) works here. One page does both jobs:
+    - a visible map (pins, radius circle, callouts, taps), and
+    - headless search for the app (tw.search), with the same food-category
+      fallback as the iOS app and web page (the Dec 2 fix).
+  Kotlin talks to it through window.Android (MapKitBridge) and tw.*.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+  .pin-callout { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 16px;
+    background: #15171A; color: #fff; font: 600 14px/1.2 -apple-system, "Roboto", sans-serif;
+    box-shadow: 0 8px 24px rgba(0,0,0,.25); max-width: 240px; }
+  .pin-callout.light { background: #fff; color: #15171A; }
+  .pc-text { min-width: 0; }
+  .pc-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pc-sub { font-weight: 500; opacity: .7; font-size: 12px; margin-top: 2px; }
+  .pin-add { border: 0; border-radius: 12px; padding: 8px 12px; background: #FFB23F; color: #1B1306;
+    font: 700 13px sans-serif; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script type="module">
+import { mapkitToken } from "/mapkit-token.js";
+
+const A = window.Android;
+let mk = null;
+let map = null;
+let dark = false;
+let pins = new Map();
+let circle = null;
+let foodFilterBroken = false;
+
+function send(name, ...args) { try { A && A[name] && A[name](...args); } catch (e) { /* bridge gone */ } }
+
+function load() {
+  return new Promise((resolve, reject) => {
+    window.__twLoaded = () => {
+      try {
+        mapkit.init({ authorizationCallback: (done) => done(mapkitToken) });
+        mapkit.addEventListener("error", (e) => send("onError", `${e?.status ?? ""} ${e?.message ?? ""}`));
+        resolve(window.mapkit);
+      } catch (e) { reject(e); }
+    };
+    const s = document.createElement("script");
+    s.src = "https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.core.js";
+    s.crossOrigin = "anonymous";
+    s.async = true;
+    s.dataset.callback = "__twLoaded";
+    s.dataset.libraries = "map,annotations,overlays,services";
+    s.onerror = () => reject(new Error("MapKit JS failed to load"));
+    document.head.append(s);
+  });
+}
+
+const milesBetween = (a, b) => {
+  const R = 3958.8, toR = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * toR, dLon = (b.lon - a.lon) * toR;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+};
+
+// ---------------------------------------------------------------- Map
+
+window.tw = {
+  /** opts: { mode: "map" | "search", dark, interactive, showsUser } */
+  async init(opts) {
+    try { mk = await load(); } catch (e) { send("onError", "load"); send("onReady", false); return; }
+    dark = !!opts.dark;
+    if (opts.mode === "map") {
+      map = new mk.Map(document.getElementById("map"), {
+        colorScheme: dark ? mk.Map.ColorSchemes.Dark : mk.Map.ColorSchemes.Light,
+        isRotationEnabled: false,
+        isScrollEnabled: opts.interactive !== false,
+        isZoomEnabled: opts.interactive !== false,
+        showsCompass: mk.FeatureVisibility.Hidden,
+        showsMapTypeControl: false,
+        showsZoomControl: false,
+        showsScale: mk.FeatureVisibility.Hidden,
+        showsPointsOfInterest: false,
+        showsUserLocation: false,
+        padding: new mk.Padding(opts.padTop || 0, 0, opts.padBottom || 0, 0),
+      });
+      map.addEventListener("select", (e) => {
+        const id = e.annotation?.data?.id;
+        if (id) send("onPinTap", id);
+      });
+      map.addEventListener("single-tap", (e) => {
+        try {
+          const c = map.convertPointOnPageToCoordinate(e.pointOnPage);
+          send("onMapTap", c.latitude, c.longitude);
+        } catch { /* ignore */ }
+      });
+      map.addEventListener("region-change-end", () => {
+        const c = map.center;
+        send("onRegion", c.latitude, c.longitude, map.region.span.latitudeDelta);
+      });
+    }
+    send("onReady", true);
+  },
+
+  setDark(on) {
+    dark = on;
+    if (map) map.colorScheme = on ? mk.Map.ColorSchemes.Dark : mk.Map.ColorSchemes.Light;
+  },
+
+  /** Centers on a point showing about `miles` across. */
+  setRegion(lat, lon, miles, animate) {
+    if (!map) return;
+    const deg = Math.max(0.004, miles / 69);
+    map.setRegionAnimated(new mk.CoordinateRegion(new mk.Coordinate(lat, lon),
+      new mk.CoordinateSpan(deg, deg / Math.max(0.2, Math.cos(lat * Math.PI / 180)))), !!animate);
+  },
+
+  /** items: [{ id, name, sub, lat, lon, color, glyph, action }]. Keeps pins that didn't change. */
+  setPins(json) {
+    if (!map) return;
+    const items = JSON.parse(json);
+    const wanted = new Map(items.map((i) => [i.id + "|" + (i.color || ""), i]));
+    const remove = [];
+    for (const [key, pin] of pins) if (!wanted.has(key)) { remove.push(pin); pins.delete(key); }
+    if (remove.length) map.removeAnnotations(remove);
+    const add = [];
+    for (const [key, i] of wanted) {
+      if (pins.has(key)) continue;
+      const pin = new mk.MarkerAnnotation(new mk.Coordinate(i.lat, i.lon), {
+        color: i.color || "#FFB23F",
+        glyphText: i.glyph || "🍴",
+        title: i.name,
+        subtitle: i.sub || "",
+        data: { id: i.id },
+        // Results always show (MapKit hides lower-priority pins that overlap).
+        displayPriority: i.priority || 1000,
+      });
+      if (i.action) {
+        pin.callout = {
+          calloutElementForAnnotation: () => {
+            const box = document.createElement("div");
+            box.className = "pin-callout" + (dark ? "" : " light");
+            const text = document.createElement("div");
+            text.className = "pc-text";
+            const name = document.createElement("div");
+            name.className = "pc-name";
+            name.textContent = i.name;
+            const sub = document.createElement("div");
+            sub.className = "pc-sub";
+            sub.textContent = i.sub || "";
+            text.append(name, sub);
+            const b = document.createElement("button");
+            b.className = "pin-add";
+            b.textContent = i.action;
+            b.addEventListener("click", (e) => { e.stopPropagation(); send("onPinAction", i.id); });
+            box.append(text, b);
+            return box;
+          },
+        };
+      }
+      pins.set(key, pin);
+      add.push(pin);
+    }
+    if (add.length) map.addAnnotations(add);
+  },
+
+  /** The search radius as a soft saffron circle (null clears it). */
+  showRadius(lat, lon, meters) {
+    if (!map) return;
+    if (circle) { map.removeOverlay(circle); circle = null; }
+    if (meters == null || !mk.CircleOverlay) return;
+    circle = new mk.CircleOverlay(new mk.Coordinate(lat, lon), meters, {
+      style: new mk.Style({ strokeColor: "#FFB23F", strokeOpacity: 0.9, lineWidth: 2, fillColor: "#FFB23F", fillOpacity: 0.08 }),
+    });
+    map.addOverlay(circle);
+  },
+
+  /** You are here: a small blue dot. */
+  showUser(lat, lon) {
+    if (!map) return;
+    const key = "__me";
+    const old = pins.get(key);
+    if (old) map.removeAnnotation(old);
+    const dot = new mk.Annotation(new mk.Coordinate(lat, lon), () => {
+      const el = document.createElement("div");
+      el.style.cssText = "width:16px;height:16px;border-radius:8px;background:#2F7BF6;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)";
+      return el;
+    }, { displayPriority: 1000, enabled: false });
+    pins.set(key, dot);
+    map.addAnnotation(dot);
+  },
+
+  /**
+   * Fits the nearest results (the list is nearest first), leaving out far-off
+   * ones: within max(5, nearest × 3) miles, at most 12. Same as the web page.
+   */
+  fit(json, centerLat, centerLon) {
+    if (!map) return;
+    const ids = JSON.parse(json);
+    const center = { lat: centerLat, lon: centerLon };
+    const list = ids.map((id) => [...pins.values()].find((p) => p.data?.id === id)).filter(Boolean);
+    if (!list.length) return;
+    const miles = list.map((p) => milesBetween(center, { lat: p.coordinate.latitude, lon: p.coordinate.longitude }));
+    const reach = Math.max(5, (miles[0] || 0) * 3);
+    const near = list.filter((p, i) => i === 0 || miles[i] <= reach).slice(0, 12);
+    try { map.showItems(near, { animate: false, padding: new mk.Padding(60, 40, 40, 40) }); } catch { /* keep */ }
+  },
+
+  // ------------------------------------------------------------ Search
+
+  /**
+   * One search job for the app. job: { query (null = Apple's category lookup),
+   * lat, lon, latMeters, lonMeters, radius }. Answers onSearch(reqId, json):
+   * { places: [...] } or { error, throttled }.
+   */
+  search(reqId, json) {
+    const job = JSON.parse(json);
+    runJob(job).then(
+      (out) => send("onSearch", reqId, JSON.stringify(out)),
+      (e) => send("onSearch", reqId, JSON.stringify({ error: String(e) })),
+    );
+  },
+
+  /** Drive time in minutes (MapKit JS directions ETA), or -1. */
+  eta(reqId, fromLat, fromLon, toLat, toLon) {
+    try {
+      const d = new mk.Directions();
+      d.eta({
+        origin: new mk.Coordinate(fromLat, fromLon),
+        destinations: [new mk.Coordinate(toLat, toLon)],
+        transportType: mk.Directions.Transport.Automobile,
+      }, (error, data) => {
+        const s = !error && data?.etas?.[0]?.expectedTravelTime;
+        send("onEta", reqId, s ? Math.max(1, Math.round(s / 60)) : -1);
+      });
+    } catch { send("onEta", reqId, -1); }
+  },
+
+  /** City search for the location picker: [{ name, subtitle, lat, lon }]. */
+  cities(reqId, text, lat, lon) {
+    try {
+      const s = new mk.Search({ includePointsOfInterest: false, includeAddresses: true, includeQueries: false,
+        coordinate: lat != null ? new mk.Coordinate(lat, lon) : undefined });
+      s.autocomplete(text, (error, data) => {
+        if (error) return send("onCities", reqId, "[]");
+        const out = (data?.results || []).filter((r) => r.coordinate).slice(0, 8).map((r) => ({
+          name: (r.displayLines?.[0]) || "", subtitle: (r.displayLines?.[1]) || "",
+          lat: r.coordinate.latitude, lon: r.coordinate.longitude,
+        }));
+        send("onCities", reqId, JSON.stringify(out));
+      });
+    } catch { send("onCities", reqId, "[]"); }
+  },
+
+  /** Address → coordinate (your own places). */
+  geocode(reqId, text) {
+    try {
+      new mk.Geocoder().lookup(text, (error, data) => {
+        const r = !error && data?.results?.[0];
+        send("onGeocode", reqId, r ? JSON.stringify({ lat: r.coordinate.latitude, lon: r.coordinate.longitude,
+          name: r.formattedAddress || text, city: r.locality || "", area: r.administrativeAreaCode || "" }) : "null");
+      });
+    } catch { send("onGeocode", reqId, "null"); }
+  },
+
+  /** Coordinate → "Lexington, KY" / neighborhood (Geocoder.reverseLookup). */
+  reverse(reqId, lat, lon) {
+    try {
+      new mk.Geocoder().reverseLookup(new mk.Coordinate(lat, lon), (error, data) => {
+        const r = !error && data?.results?.[0];
+        send("onReverse", reqId, r ? JSON.stringify({ city: r.locality || "", area: r.administrativeAreaCode || "",
+          sub: r.subLocality || "", street: r.thoroughfare || "" }) : "null");
+      });
+    } catch { send("onReverse", reqId, "null"); }
+  },
+};
+
+const FOOD_CATEGORY = /^(MKPOICategory)?(restaurant|cafe|café|coffee\w*|bakery|brewery|winery|distillery|dessert\w*|icecream\w*|pizza\w*|fastfood\w*)$/i;
+const FOOD_NAME = /\b(restaurant|grill|kitchen|cafe|café|coffee|bakery|bistro|diner|eatery|pizza|pizzeria|taco|tacos|taqueria|burger|burgers|chicken|wings|bbq|barbecue|sushi|ramen|pho|noodle|noodles|thai|chinese|mexican|italian|indian|steak|steakhouse|seafood|deli|donut|donuts|doughnut|bagel|bagels|creamery|tavern|pub|brewery|cantina|kabob|kebab|gyro|gyros|hibachi|buffet|smokehouse)\b/i;
+
+/** PlaceSearch.looksLikeFood: an Apple food category (or close variant), or a food word in the name when there's no category. */
+function looksLikeFood(p) {
+  const c = p?.pointOfInterestCategory;
+  if (c) return FOOD_CATEGORY.test(String(c).replace(/[\s_-]/g, ""));
+  return FOOD_NAME.test(p?.name || "");
+}
+
+let lastError = "";
+function placesOrNull(error, data) {
+  if (error) { lastError = `${error?.status ?? ""} ${error?.code ?? ""} ${error?.message ?? ""}`; return null; }
+  return data?.places || [];
+}
+const throttled = () => /too many|429|quota|limit|throttl/i.test(lastError);
+
+function restaurantFilter() {
+  try {
+    const C = mk.PointOfInterestCategory;
+    return mk.PointOfInterestFilter.including([C.Restaurant, C.Cafe, C.Bakery, C.Brewery, C.Winery].filter(Boolean));
+  } catch { return null; }
+}
+
+async function runJob(job) {
+  if (!mk) throw new Error("not ready");
+  const coord = new mk.Coordinate(job.lat, job.lon);
+  const degLat = job.latMeters / 111000;
+  const degLon = job.lonMeters / Math.max(1, 111000 * Math.cos(job.lat * Math.PI / 180));
+  const region = new mk.CoordinateRegion(coord, new mk.CoordinateSpan(degLat, degLon));
+  const filter = restaurantFilter();
+  const once = (useFilter) => new Promise((resolve) => {
+    try {
+      if (job.query == null) {
+        if (typeof mk.PointsOfInterestSearch !== "function") return resolve(null);
+        const o = { center: coord, radius: Math.min(job.radius, 20000) };
+        if (useFilter && filter) o.pointOfInterestFilter = filter;
+        new mk.PointsOfInterestSearch(o).search((e, d) => resolve(placesOrNull(e, d)));
+      } else {
+        const o = { region, includeAddresses: false, includeQueries: false, includePointsOfInterest: true };
+        if (useFilter && filter) o.pointOfInterestFilter = filter;
+        new mk.Search(o).search(job.query, (e, d) => resolve(placesOrNull(e, d)), { region });
+      }
+    } catch { resolve(null); }
+  });
+  // Food-category filter first; if empty or failed, search open and keep what looks like food.
+  let raw;
+  lastError = "";
+  if (filter && !foodFilterBroken) {
+    const first = await once(true);
+    if (first === null && throttled()) return { error: lastError, throttled: true };
+    if (Array.isArray(first) && first.length) raw = first;
+    else {
+      const wide = await once(false);
+      if (Array.isArray(wide) && wide.some(looksLikeFood) && Array.isArray(first)) foodFilterBroken = true;
+      raw = Array.isArray(wide) ? wide.filter(looksLikeFood) : first;
+    }
+  } else {
+    const wide = await once(false);
+    raw = Array.isArray(wide) ? wide.filter(looksLikeFood) : null;
+  }
+  if (raw === null) return { error: lastError || "failed", throttled: throttled() };
+  return {
+    places: raw.filter((p) => p && p.name && p.coordinate).map((p) => {
+      const url = Array.isArray(p.urls) ? p.urls[0] : p.url;
+      return {
+        name: p.name,
+        lat: p.coordinate.latitude,
+        lon: p.coordinate.longitude,
+        poi: p.pointOfInterestCategory || "",
+        address: p.formattedAddress || "",
+        phone: p.telephone || "",
+        url: typeof url === "string" && /^https?:\/\//i.test(url) ? url : "",
+      };
+    }),
+  };
+}
+
+send("onPageLoaded");
+</script>
+</body>
+</html>

@@ -14,12 +14,17 @@
  *
  * Content-state and attributes must match GroupPlanAttributes in
  * Shared/Activity/GroupPlanAttributes.swift.
+ *
+ * Android phones (devices doc `platform: "android"`) get the same steps as
+ * FCM data messages to the doc's `fcmToken` (see fcm.ts); the app shows an
+ * ongoing countdown notification. countdownsStarted counts both.
  */
 import { bumpStat } from "./stats";
 import { FieldValue, Timestamp, getFirestore, type DocumentData, type DocumentReference,
   type QueryDocumentSnapshot } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 import { sendLiveActivity, swiftDate, type ApnsEnv } from "./apns";
+import { androidState, isAndroid, sendCountdown } from "./fcm";
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -135,7 +140,7 @@ function winnerName(session: DocumentData): string {
   return "The plan";
 }
 
-async function forgetToken(ref: DocumentReference, field: "startToken" | "updateToken", token: string) {
+async function forgetToken(ref: DocumentReference, field: "startToken" | "updateToken" | "fcmToken", token: string) {
   await db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (snap.exists && snap.get(field) === token) tx.update(ref, { [field]: FieldValue.delete() });
@@ -157,12 +162,17 @@ async function claim(ref: DocumentReference, field: "laStartedFor" | "laEndedFor
 async function start(sessionDoc: QueryDocumentSnapshot, session: DocumentData, meet: number,
   device: QueryDocumentSnapshot, others: Arrival[], now: number, table: TableState = {}): Promise<void> {
   const d = device.data();
-  const token = d.startToken as string;
+  const android = isAndroid(d);
+  const token = (android ? d.fcmToken : d.startToken) as string;
   if (!(await claim(device.ref, "laStartedFor", meet))) return;
   const place = winnerName(session);
   const label = typeof session.meetTimeLabel === "string" ? session.meetTimeLabel : "";
   const title = typeof session.title === "string" && session.title.trim() ? session.title.trim().slice(0, 60) : "Group plan";
-  const result = await sendLiveActivity(token, envOf(d), {
+  const result = android ? await sendCountdown(token, {
+    event: "start", sessionId: sessionDoc.id, title, place, label,
+    removeAt: String(meet + lingerMs(d.removeWhen)),
+    ...androidState(contentState(meet, d, others, table)),
+  }) : await sendLiveActivity(token, envOf(d), {
     aps: {
       timestamp: Math.floor(now / 1000),
       event: "start",
@@ -175,7 +185,7 @@ async function start(sessionDoc: QueryDocumentSnapshot, session: DocumentData, m
       alert: { title: place, body: label ? `${label} · Your countdown is on the Lock Screen` : "Your countdown is on the Lock Screen" },
     },
   });
-  if (result.dead) await forgetToken(device.ref, "startToken", token);
+  if (result.dead) await forgetToken(device.ref, android ? "fcmToken" : "startToken", token);
   if (!result.ok && !result.dead) {
     // Try again next run, but not forever (a setup problem would retry every 5 minutes).
     const fails = millis(d.laStartFailsFor) === meet && typeof d.laStartFails === "number" ? d.laStartFails + 1 : 1;
@@ -191,9 +201,22 @@ async function start(sessionDoc: QueryDocumentSnapshot, session: DocumentData, m
 export async function endFor(sessionId: string, deviceRef: DocumentReference, d: DocumentData,
   meet: number | undefined, dismissAt: number, now = Date.now(),
   finalState?: Record<string, unknown>): Promise<void> {
-  const token = typeof d.updateToken === "string" ? d.updateToken : undefined;
+  const android = isAndroid(d);
+  const token = android
+    ? (typeof d.fcmToken === "string" ? d.fcmToken : undefined)
+    : (typeof d.updateToken === "string" ? d.updateToken : undefined);
   if (meet !== undefined && !(await claim(deviceRef, "laEndedFor", meet).catch(() => false))) return;
   if (!token) return;  // Without its token, the app's own timers and the stale date take it down.
+  if (android) {
+    const state = finalState ?? (meet !== undefined ? contentState(meet, d, []) : undefined);
+    const sent = await sendCountdown(token, {
+      event: "end", sessionId, dismissAt: String(Math.max(now, dismissAt)),
+      ...(state ? androidState(state) : {}),
+    });
+    if (sent.dead) await forgetToken(deviceRef, "fcmToken", token);
+    logger.info("Android countdown end", { sessionId, uid: deviceRef.id, ok: sent.ok });
+    return;
+  }
   const result = await sendLiveActivity(token, envOf(d), {
     aps: {
       timestamp: Math.floor(now / 1000),
@@ -214,9 +237,18 @@ export async function updateAll(sessionRef: DocumentReference, meet: number, opt
   const now = Date.now();
   await Promise.all(devices.docs.map(async (device) => {
     const d = device.data();
-    if (device.id === opts.except || typeof d.updateToken !== "string") return;
+    const android = isAndroid(d);
+    if (device.id === opts.except || typeof (android ? d.fcmToken : d.updateToken) !== "string") return;
     if (!hasActivityFor(d, meet) || millis(d.laEndedFor) === meet) return;
     const others = all.filter((a) => a.uid !== device.id);
+    if (android) {
+      const sent = await sendCountdown(d.fcmToken, {
+        event: "update", sessionId: sessionRef.id, removeAt: String(meet + lingerMs(d.removeWhen)),
+        ...androidState(contentState(meet, d, others, tableFor(device.id, all, expected))),
+      }, { high: !opts.quiet });
+      if (sent.dead) await forgetToken(device.ref, "fcmToken", d.fcmToken);
+      return;
+    }
     const result = await sendLiveActivity(d.updateToken, envOf(d), {
       aps: {
         timestamp: Math.floor(now / 1000),
@@ -258,7 +290,8 @@ export async function liveActivityTick(): Promise<void> {
           if (now >= removeAt - 6 * MIN) await endFor(sessionDoc.id, device.ref, d, meet, removeAt, now);
           continue;
         }
-        if (d.countdownOn === false || typeof d.startToken !== "string" || millis(d.laEndedFor) === meet) continue;
+        const startWith = isAndroid(d) ? d.fcmToken : d.startToken;
+        if (d.countdownOn === false || typeof startWith !== "string" || millis(d.laEndedFor) === meet) continue;
         if (session.everyoneHereAt) continue;   // Everyone's already at the table.
         if (now >= meet || now < meet - leadMs(d)) continue;
         // Still in the group (left, or removed when it ended).

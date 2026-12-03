@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App Shortcuts (iOS: App Intents "Pick dinner", "Spin"). Long-press the icon, or ask Assistant. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="pick_dinner"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_pick_dinner">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.chipmullins.tablewhere"
+            android:targetClass="com.chipmullins.tablewhere.MainActivity"
+            android:data="tablewhere://spin?go=1&amp;source=favorites" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="spin"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_spin">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.chipmullins.tablewhere"
+            android:targetClass="com.chipmullins.tablewhere.MainActivity"
+            android:data="tablewhere://spin?go=1" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="group"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_group">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="com.chipmullins.tablewhere"
+            android:targetClass="com.chipmullins.tablewhere.MainActivity"
+            android:data="tablewhere://group/new" />
+    </shortcut>
+</shortcuts>

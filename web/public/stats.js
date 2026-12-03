@@ -41,6 +41,7 @@ const FIELDS = [
   ["customPlaces", "Own restaurants added"],
   ["plansWithTime", "Plans with a time"],
   ["countdownsStarted", "Lock Screen countdowns"],
+  ["mapsTokens", "Android Maps tokens"],
   ["onMyWay", "On my way"],
   ["runningLate", "Running late"],
   ["everyoneHere", "Everyone’s here"],

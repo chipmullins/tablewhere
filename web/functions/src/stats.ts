@@ -6,7 +6,7 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { logger } from "firebase-functions/v2";
 
-export type ServerStat = "countdownsStarted" | "everyoneHere" | "plansWithTime";
+export type ServerStat = "countdownsStarted" | "everyoneHere" | "plansWithTime" | "mapsTokens";
 
 export async function bumpStat(field: ServerStat): Promise<void> {
   const day = new Date().toISOString().slice(0, 10);
