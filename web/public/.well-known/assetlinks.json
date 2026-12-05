@@ -5,9 +5,7 @@
       "namespace": "android_app",
       "package_name": "com.chipmullins.tablewhere",
       "sha256_cert_fingerprints": [
-        "REPLACE_WITH_PLAY_APP_SIGNING_SHA256",
-        "REPLACE_WITH_UPLOAD_KEY_SHA256",
-        "REPLACE_WITH_DEBUG_KEY_SHA256"
+        "5C:59:B4:66:C2:C2:E7:72:45:C2:89:81:73:30:D2:9D:BF:95:19:F2:B5:C5:B5:49:9E:BF:88:AB:BF:52:33:AE"
       ]
     }
   }
