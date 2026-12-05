@@ -4,7 +4,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -17,9 +20,32 @@ import java.util.concurrent.atomic.AtomicInteger
 /** The page's base URL: the MapKit JS token is restricted to this origin (web/public/mapkit-token.js). */
 const val MAPKIT_BASE_URL = "https://forkroad-app.web.app/"
 
-/** Loads assets/mapkit.html into a WebView with the hosting origin. */
+private const val TAG = "TablewhereMap"
+
+/** Logs a MapKit problem to Logcat (filter by "TablewhereMap"). */
+internal fun logMap(text: String) { Log.w(TAG, text) }
+
+/**
+ * Loads assets/mapkit.html into a WebView with the hosting origin.
+ *
+ * The WebView's default user agent says "Version/4.0 … wv", which MapKit JS
+ * reads as an old, unsupported browser: search still works, but the map never
+ * draws. Present it as regular Chrome instead.
+ */
 @SuppressLint("SetJavaScriptEnabled")
 fun WebView.loadMapKitPage() {
+    if (com.chipmullins.tablewhere.BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+    settings.userAgentString = settings.userAgentString
+        .replace("; wv)", ")")
+        .replace(Regex("""Version/[\d.]+ """), "")
+    webChromeClient = object : WebChromeClient() {
+        override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+            if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING) {
+                logMap("${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+            }
+            return true
+        }
+    }
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
     settings.cacheMode = WebSettings.LOAD_DEFAULT
@@ -51,7 +77,7 @@ class MapKitEngine private constructor(private val context: Context) {
             main.post { web?.evaluateJavascript("tw.init({mode:'search'})", null) }
         }
         @JavascriptInterface fun onReady(ok: Boolean) { ready.complete(ok) }
-        @JavascriptInterface fun onError(text: String) { lastError = text }
+        @JavascriptInterface fun onError(text: String) { lastError = text; logMap("search: $text") }
         @JavascriptInterface fun onSearch(id: Int, json: String) { pending.remove(id)?.complete(json) }
         @JavascriptInterface fun onEta(id: Int, minutes: Int) { pending.remove(id)?.complete(minutes.toString()) }
         @JavascriptInterface fun onCities(id: Int, json: String) { pending.remove(id)?.complete(json) }

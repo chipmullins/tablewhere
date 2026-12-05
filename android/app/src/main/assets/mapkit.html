@@ -73,9 +73,10 @@ const milesBetween = (a, b) => {
 window.tw = {
   /** opts: { mode: "map" | "search", dark, interactive, showsUser } */
   async init(opts) {
-    try { mk = await load(); } catch (e) { send("onError", "load"); send("onReady", false); return; }
+    try { mk = await load(); } catch (e) { send("onError", "load: " + (e?.message || e)); send("onReady", false); return; }
     dark = !!opts.dark;
     if (opts.mode === "map") {
+      try {
       map = new mk.Map(document.getElementById("map"), {
         colorScheme: dark ? mk.Map.ColorSchemes.Dark : mk.Map.ColorSchemes.Light,
         isRotationEnabled: false,
@@ -103,6 +104,11 @@ window.tw = {
         const c = map.center;
         send("onRegion", c.latitude, c.longitude, map.region.span.latitudeDelta);
       });
+      } catch (e) {
+        send("onError", "map: " + (e?.message || e));
+        send("onReady", false);
+        return;
+      }
     }
     send("onReady", true);
   },

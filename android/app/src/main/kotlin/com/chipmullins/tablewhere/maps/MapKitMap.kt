@@ -89,7 +89,7 @@ fun MapKitMap(
                         evaluateJavascript("tw.init({mode:'map',dark:$dark,interactive:$interactive,padTop:$paddingTop,padBottom:$paddingBottom})", null)
                     }.let { }
                     @JavascriptInterface fun onReady(ok: Boolean) = main.post { ready = ok }.let { }
-                    @JavascriptInterface fun onError(text: String) {}
+                    @JavascriptInterface fun onError(text: String) { logMap("map: $text") }
                     @JavascriptInterface fun onPinTap(id: String) = main.post { tap(id) }.let { }
                     @JavascriptInterface fun onPinAction(id: String) = main.post { action(id) }.let { }
                     @JavascriptInterface fun onMapTap(lat: Double, lon: Double) = main.post { mapTap?.invoke(lat, lon) }.let { }
