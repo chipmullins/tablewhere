@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,6 +74,7 @@ import com.chipmullins.tablewhere.ui.lists.ListsScreen
 import com.chipmullins.tablewhere.ui.onboarding.OnboardingScreen
 import com.chipmullins.tablewhere.ui.settings.SettingsScreen
 import com.chipmullins.tablewhere.ui.spin.SpinScreen
+import com.chipmullins.tablewhere.ui.theme.Saffron
 import com.chipmullins.tablewhere.ui.theme.T
 import com.chipmullins.tablewhere.ui.theme.TabBarClearance
 import com.chipmullins.tablewhere.ui.theme.body
@@ -179,8 +183,12 @@ fun FloatingTabBar(selection: AppTab, modifier: Modifier = Modifier, onSelect: (
         Item(AppTab.LISTS, "Lists", Icons.Outlined.FavoriteBorder, Icons.Rounded.Favorite),
         Item(AppTab.GROUP, "Group", Icons.Outlined.Group, Icons.Rounded.Group),
     )
+    // Shapes are drawn directly (background(color, shape)), not through clip
+    // layers: on some phones the clipped saffron capsule stopped drawing after
+    // a tab switch, leaving the selected tab black.
     Row(
-        modifier.shadow(17.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.25f)).clip(CircleShape).background(p.ink)
+        modifier.shadow(17.dp, CircleShape, clip = false, ambientColor = Color.Black.copy(alpha = 0.25f))
+            .background(p.ink, CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.06f), CircleShape).padding(6.dp)
             .semantics { contentDescription = "Tabs" },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -188,12 +196,14 @@ fun FloatingTabBar(selection: AppTab, modifier: Modifier = Modifier, onSelect: (
     ) {
         items.forEach { item ->
             val on = selection == item.tab
+            key(item.tab) {
             Row(
-                Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(CircleShape)
-                    .background(if (on) p.saffron else Color.Transparent)
+                Modifier
                     .pressable {
                         if (!on) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelect(item.tab) }
                     }
+                    .heightIn(min = 48.dp).widthIn(min = 48.dp)
+                    .drawBehind { if (on) drawRoundRect(Saffron, cornerRadius = CornerRadius(size.height / 2)) }
                     .semantics { contentDescription = item.title; selected = on }
                     .padding(horizontal = if (on) 18.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -204,6 +214,7 @@ fun FloatingTabBar(selection: AppTab, modifier: Modifier = Modifier, onSelect: (
                     Spacer(Modifier.width(8.dp))
                     Text(item.title, style = body(14, FontWeight.Bold), color = p.onSaffron, maxLines = 1)
                 }
+            }
             }
         }
     }

@@ -189,7 +189,7 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
                             model.eatIn = false; model.spinSource = SpinSource.NEARBY; model.pendingSpin = true; model.select(AppTab.SPIN)
                         }
                     }
-                    item { HintCard(Hint.DISCOVER_MAP, Modifier.padding(bottom = 8.dp)) }
+                    item { HintCard(Hint.DISCOVER_MAP, Modifier.padding(top = 12.dp, bottom = 8.dp)) }
                     item { SectionLabel("Nearby", Modifier.padding(top = 8.dp, bottom = 4.dp)) }
                     items(visible.take(shown), key = { it.id }) { place ->
                         PlaceRow(place, onClick = { nav.push(Route.Detail(place)) }) {
