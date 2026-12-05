@@ -119,7 +119,8 @@ fun SpinResultScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(p.night)) {
-        val headerHeight = (maxHeight * 0.44f).coerceIn(300.dp, 380.dp) + 40.dp
+        val screenHeight = maxHeight
+        val headerHeight = (screenHeight * 0.44f).coerceIn(300.dp, 380.dp) + 40.dp
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             // Header
             Box(Modifier.fillMaxWidth().height(headerHeight).background(p.saffron)) {
@@ -165,7 +166,7 @@ fun SpinResultScreen(
             }
             // Actions sheet
             Column(
-                Modifier.fillMaxWidth().offset(y = (-32).dp).heightIn(min = maxHeight - headerHeight + 32.dp)
+                Modifier.fillMaxWidth().offset(y = (-32).dp).heightIn(min = screenHeight - headerHeight + 32.dp)
                     .clip(RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet)).background(p.night)
                     .padding(horizontal = 24.dp).padding(top = 28.dp, bottom = TabBarClearance + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
