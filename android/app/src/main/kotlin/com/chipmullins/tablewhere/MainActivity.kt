@@ -2,6 +2,7 @@ package com.chipmullins.tablewhere
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -10,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalView
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.chipmullins.tablewhere.core.GroupLinks
 import com.chipmullins.tablewhere.data.Prefs
@@ -27,8 +29,14 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.auto(0x00000000, 0x00000000))
+        // The app draws its own light and dark palettes. Never let Android's
+        // force dark (or Android 16's "Expanded" dark theme) recolor it on top:
+        // that turned the saffron tab and switches gray. The window picks this
+        // up from the splash theme, so turn it off here too.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.decorView.isForceDarkAllowed = false
         handle(intent)
         setContent {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) LocalView.current.isForceDarkAllowed = false
             val appearance by Prefs.get(this).appearance.state.collectAsState()
             TablewhereTheme(Appearance.fromId(appearance)) { RootScreen(model) }
         }
