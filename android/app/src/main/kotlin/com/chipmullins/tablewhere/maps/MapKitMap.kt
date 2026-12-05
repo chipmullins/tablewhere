@@ -86,9 +86,10 @@ fun MapKitMap(
                 isHorizontalScrollBarEnabled = false
                 addJavascriptInterface(object {
                     @JavascriptInterface fun onPageLoaded() = main.post {
+                        logMap("map: page loaded, starting MapKit")
                         evaluateJavascript("tw.init({mode:'map',dark:$dark,interactive:$interactive,padTop:$paddingTop,padBottom:$paddingBottom})", null)
                     }.let { }
-                    @JavascriptInterface fun onReady(ok: Boolean) = main.post { ready = ok }.let { }
+                    @JavascriptInterface fun onReady(ok: Boolean) = main.post { logMap("map: ready=$ok"); ready = ok }.let { }
                     @JavascriptInterface fun onError(text: String) { logMap("map: $text") }
                     @JavascriptInterface fun onPinTap(id: String) = main.post { tap(id) }.let { }
                     @JavascriptInterface fun onPinAction(id: String) = main.post { action(id) }.let { }

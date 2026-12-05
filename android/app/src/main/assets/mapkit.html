@@ -111,6 +111,13 @@ window.tw = {
       }
     }
     send("onReady", true);
+    if (map) setTimeout(() => {
+      const el = document.getElementById("map");
+      let gl = "none";
+      try { const c = document.createElement("canvas"); gl = c.getContext("webgl2") ? "webgl2" : (c.getContext("webgl") ? "webgl" : "none"); } catch { /* none */ }
+      send("onError", `diag: box ${el.clientWidth}x${el.clientHeight}, window ${innerWidth}x${innerHeight}, gl ${gl}, ` +
+        `canvases ${el.querySelectorAll("canvas").length}, tiles ${el.querySelectorAll("img").length}, mapkit ${mk.version}`);
+    }, 4000);
   },
 
   setDark(on) {

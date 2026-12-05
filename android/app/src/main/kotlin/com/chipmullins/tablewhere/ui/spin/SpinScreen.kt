@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
@@ -43,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -334,18 +336,39 @@ private fun SpinSheet(
     }
 }
 
+/**
+ * SpinView.spinButton: a 150 dp saffron circle with sparkles over "Spin",
+ * a soft saffron ring around it and a warm glow. While the quick reel runs,
+ * the names roll by in big type above it (reelLine).
+ */
 @Composable
 private fun SpinButton(enabled: Boolean, spinning: Boolean, reelName: String?, onClick: () -> Unit) {
     val p = T
-    Box(
-        Modifier.fillMaxWidth().height(96.dp).shadow(if (enabled) 12.dp else 0.dp, RoundedCornerShape(Radius.hero))
-            .clip(RoundedCornerShape(Radius.hero)).background(if (enabled || spinning) p.saffron else p.saffron.copy(alpha = 0.45f))
-            .pressable(enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(reelName ?: if (spinning) "Spinning" else "Spin", color = p.onSaffron, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 20.dp),
-            style = androidx.compose.ui.text.TextStyle(fontFamily = Outfit, fontWeight = FontWeight.ExtraBold, fontSize = if (reelName != null) 22.sp else 30.sp))
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (reelName != null) {
+            Text(reelName, style = display(26), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.heightIn(min = 56.dp).padding(bottom = 12.dp))
+        }
+        Box(
+            Modifier.padding(vertical = 18.dp).size(174.dp).background(p.accentSoft, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(150.dp)
+                    .shadow(if (enabled) 20.dp else 0.dp, CircleShape, ambientColor = p.saffron, spotColor = p.saffron)
+                    .clip(CircleShape).background(p.saffron)
+                    .then(if (enabled || spinning) Modifier else Modifier.alpha(0.4f))
+                    .pressable(enabled, onClick = onClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Icon(Icons.Rounded.AutoAwesome, null, tint = p.onSaffron, modifier = Modifier.size(32.dp))
+                    Text(if (spinning) "Spinning" else "Spin", color = p.onSaffron, maxLines = 1,
+                        style = androidx.compose.ui.text.TextStyle(fontFamily = Outfit, fontWeight = FontWeight.ExtraBold,
+                            fontSize = if (spinning) 22.sp else 30.sp))
+                }
+            }
+        }
     }
 }
 
