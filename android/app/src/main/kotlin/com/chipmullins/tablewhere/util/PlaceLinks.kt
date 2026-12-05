@@ -46,6 +46,16 @@ object PlaceLinks {
         share(context, "$title: vote with us on Tablewhere\n${GroupService.link(sessionId)}\nOr join with code ${com.chipmullins.tablewhere.core.JoinCode.display(code)}")
     }
 
+    /** "Send everyone the plan" (GroupLobbyView.planText): where, when, the note, and the plan page. */
+    fun sharePlan(context: Context, session: com.chipmullins.tablewhere.core.GroupSession) {
+        val w = session.winner ?: return
+        var text = "${session.title}: we’re going to ${w.name}"
+        session.meetTime?.let { text += " ${com.chipmullins.tablewhere.core.MeetTimes.phrase(it)}" }
+        session.trimmedNote?.let { text += ".\nNote: $it" }
+        text += ".\n${if (session.rsvpOpen()) "Let me know if you’re in" else "Details & directions"}: ${GroupService.link(session.id)}"
+        share(context, text)
+    }
+
     fun share(context: Context, text: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         start(context, Intent.createChooser(send, null))

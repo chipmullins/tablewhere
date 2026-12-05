@@ -49,6 +49,9 @@ sealed class GroupError(message: String) : Exception(message) {
  * Everyone signs in anonymously.
  */
 object GroupService {
+    /** Outlives any one screen: a held spin result still goes out if you leave the plan. */
+    val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+
     private lateinit var app: Context
     private val prefs get() = Prefs.get(app)
 

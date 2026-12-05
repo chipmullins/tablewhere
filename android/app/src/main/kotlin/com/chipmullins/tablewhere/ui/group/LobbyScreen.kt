@@ -1,6 +1,30 @@
 package com.chipmullins.tablewhere.ui.group
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import com.chipmullins.tablewhere.ui.components.AvatarStack
+import com.chipmullins.tablewhere.ui.components.pressable
+import com.chipmullins.tablewhere.ui.theme.code
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -134,13 +158,12 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
 
     Box(Modifier.fillMaxSize().background(p.night)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
-            .padding(horizontal = 24.dp).padding(top = 8.dp, bottom = TabBarClearance + 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = TabBarClearance + 110.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             val s = state.session
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RoundIconButton("Back to Group", Icons.AutoMirrored.Rounded.ArrowBack) { nav.pop() }
                 Spacer(Modifier.weight(1f))
                 if (s != null) {
-                    RoundIconButton("Invite friends", Icons.Rounded.PersonAdd) { PlaceLinks.shareInvite(context, s.id, s.title, s.joinCode) }
                     Box {
                         RoundIconButton("Group options", Icons.Rounded.MoreVert) { menu = true }
                         DropdownMenu(menu, { menu = false }) {
@@ -158,12 +181,7 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
                     primary = "Back to Group" to { model.prefs.forgetSession(sessionId); nav.pop() })
                 s == null -> EmptyState("Can’t reach this group", state.error ?: "Something went wrong", primary = "Try again" to { scope.launch { live.retry() } })
                 else -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(when (s.mode) { GroupMode.VOTE -> "LIVE VOTE"; GroupMode.SPIN -> if (s.isSurprise) "SURPRISE US" else "GROUP SPIN"; GroupMode.PLAN -> "THE PLAN" },
-                            style = body(12, FontWeight.Bold), color = p.accentText)
-                        Text(s.title, style = display(30), color = p.text)
-                        Text("${if (s.mode == GroupMode.PLAN) "Planned" else "Started"} by ${s.createdByName} · code ${JoinCode.display(s.joinCode)}", style = body(13), color = p.muted)
-                    }
+                    LobbyHeader(s, state)
                     if (myName.isNullOrBlank()) Card {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("What should friends call you?", style = body(15, FontWeight.Bold), color = p.text)
@@ -177,16 +195,28 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
                         onDecide = { confirm = if (s.mode == GroupMode.VOTE) Confirm.LOCK else Confirm.SPIN },
                         onFilters = { f -> act { GroupService.setGroupFilters(sessionId, f) } },
                         onExpected = { n -> act { GroupService.setExpectedCount(sessionId, n) } })
-                    else DecidedPlan(model, s, state, autoOnMyWay, onChangeTime = if (state.isOwner) ({ pickingTime = true }) else null,
+                    else DecidedPlan(model, s, state, autoOnMyWay, onCustomTime = { pickingTime = true },
+                        onSetTime = { t -> act { GroupService.setMeetTime(sessionId, t) } },
+                        onSaveNote = { n -> act { GroupService.setNote(sessionId, n) } },
                         onChangePlace = { picking = true },
                         onRsvp = { going, guests -> act { GroupService.rsvp(sessionId, going, guests, myName ?: "Someone") } })
-                    if (s.meetTime == null || state.isOwner) {
-                        if (s.status == GroupStatus.OPEN || state.isOwner) SleekRow(Icons.Rounded.Event,
+                    if (s.status == GroupStatus.OPEN && (s.meetTime == null || state.isOwner)) {
+                        SleekRow(Icons.Rounded.Event,
                             s.meetTime?.let { "Meet ${MeetTimes.phrase(it)}" } ?: "Set a time",
                             subtitle = if (state.isOwner) "Change the time" else null, showsChevron = state.isOwner,
                             onClick = if (state.isOwner) ({ pickingTime = true }) else null)
                     }
                     error?.let { Text(it, style = body(14), color = p.danger) }
+                }
+            }
+        }
+        // "Send everyone the plan" stays above the tab bar, like iOS.
+        state.session?.takeIf { it.status == GroupStatus.DECIDED && it.winner != null }?.let { ds ->
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(p.night.copy(alpha = 0f), p.night, p.night)))
+                .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = TabBarClearance + 4.dp)) {
+                SleekButton("Send everyone the plan", kind = SleekKind.SAFFRON, height = 56.dp, icon = Icons.Rounded.Send) {
+                    PlaceLinks.sharePlan(context, ds)
                 }
             }
         }
@@ -230,8 +260,11 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
                         Confirm.SPIN -> {
                             // Hold "It's decided!" while the wheel plays, then share it.
                             val winner = GroupService.decide(session, state.votes, state.ruledOutIds, announce = false)
-                            delay(3_500)
-                            if (winner != null) GroupService.announce(sessionId)
+                            // Shared once the wheel lands, even if you leave the plan first.
+                            if (winner != null) GroupService.appScope.launch {
+                                delay(3_500)
+                                runCatching { GroupService.announce(sessionId) }
+                            }
                         }
                         is Confirm.Remove -> GroupService.removeOption(c.id, session)
                     }
@@ -344,13 +377,29 @@ private fun OpenPlan(model: AppViewModel, s: GroupSession, state: LiveSession.St
 }
 
 @Composable
-private fun DecidedPlan(model: AppViewModel, s: GroupSession, state: LiveSession.State, autoOnMyWay: Boolean, onChangeTime: (() -> Unit)?,
+private fun DecidedPlan(model: AppViewModel, s: GroupSession, state: LiveSession.State, autoOnMyWay: Boolean,
+                        onCustomTime: () -> Unit, onSetTime: (Instant) -> Unit, onSaveNote: (String) -> Unit,
                         onChangePlace: () -> Unit, onRsvp: (Boolean, Int) -> Unit) {
     val p = T
     val context = LocalContext.current
-    WinnerCard(s, state, onChangeTime)
+    val w = s.winner ?: return
+    val how = when (s.mode) {
+        GroupMode.VOTE -> "${state.tally.count(w.id)} of ${plural(state.tally.totalVotes, "vote")}"
+        GroupMode.SPIN -> "Picked by the spin"
+        else -> "Picked by ${s.createdByName}"
+    }
+    WinnerCard(s, state, s.meetTime?.let { "Meet ${MeetTimes.phrase(it)} · $how" } ?: "$how · ${w.category}")
     OnMyWayCard(s.id, s, state, autoOnMyWay)
     state.arrivalLine?.let { Text(it, style = body(13), color = p.muted) }
+    DirectionsRow(w)
+
+    if (s.mode == GroupMode.PLAN) {
+        if (state.isOwner) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PlanButton(s.meetTime?.let { MeetTimes.label(it) } ?: "Set a time", Icons.Rounded.Schedule, Modifier.weight(1f), onCustomTime)
+            PlanButton("Change place", Icons.Rounded.SwapHoriz, Modifier.weight(1f), onChangePlace)
+        }
+    } else MeetAtSection(s, state.isOwner, onSetTime, onCustomTime)
+
     if (s.hasRsvp) Card {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(state.rsvpCount.summary, style = body(15, FontWeight.Bold), color = p.text)
@@ -370,16 +419,164 @@ private fun DecidedPlan(model: AppViewModel, s: GroupSession, state: LiveSession
             if (state.noRsvpYet.isNotEmpty()) Text("No reply yet: ${state.noRsvpYet.joinToString(", ")}", style = body(13), color = p.muted)
         }
     }
-    s.winner?.let { w ->
-        s.meetTime?.let { meet -> SleekRow(Icons.Rounded.EventAvailable, "Add to calendar", subtitle = MeetTimes.label(meet)) {
-            PlaceLinks.addToCalendar(context, s.title, w.place, meet, s.trimmedNote)
-        } }
-        SleekRow(Icons.Rounded.Send, "Send everyone the plan", subtitle = "Share the link in the group chat") {
-            PlaceLinks.shareInvite(context, s.id, s.title, s.joinCode)
+
+    s.meetTime?.takeIf { it.isAfter(Instant.now().minusSeconds(15 * 60)) }?.let { meet ->
+        var added by remember(s.id, meet) { mutableStateOf(false) }
+        val shape = RoundedCornerShape(Radius.button)
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(shape).background(p.surface).border(1.dp, p.hairline, shape)
+            .pressable { PlaceLinks.addToCalendar(context, s.title, w.place, meet, s.trimmedNote); added = true },
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (added) Icons.Rounded.CheckCircle else Icons.Rounded.EventAvailable, null, tint = if (added) p.muted else p.text, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(if (added) "Added to your calendar" else "Add to calendar", style = body(16, FontWeight.SemiBold), color = if (added) p.muted else p.text)
         }
     }
-    if (state.isOwner && s.mode == GroupMode.PLAN) SleekRow(Icons.Rounded.Add, "Change the place", onClick = onChangePlace)
-    Text(when (s.mode) { GroupMode.PLAN -> "Planned by ${s.createdByName}"; GroupMode.SPIN -> "Spun by ${s.createdByName}"; else -> "Locked in by ${s.createdByName}" },
-        style = body(13), color = p.muted)
+
+    if (state.isOwner) NoteSection(s, onSaveNote)
 }
 
+/** "MEET AT": the next five quarter hours and Custom… for the creator; the time for everyone else. */
+@Composable
+private fun MeetAtSection(s: GroupSession, isOwner: Boolean, onSetTime: (Instant) -> Unit, onCustom: () -> Unit) {
+    val p = T
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel(if (isOwner) "Meet at" else "Meeting time")
+        if (isOwner) {
+            val slots = remember(s.meetTime) { MeetTimes.slots() }
+            fun isSlot(t: Instant) = s.meetTime?.let { kotlin.math.abs(it.epochSecond - t.epochSecond) < 60 } ?: false
+            val isCustom = s.meetTime != null && slots.none(::isSlot)
+            // Five slots and Custom…, three to a row.
+            val count = slots.size + 1
+            (0 until count).chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { i ->
+                        if (i < slots.size) {
+                            val slot = slots[i]
+                            MeetButton(MeetTimes.time(slot), null, isSlot(slot), Modifier.weight(1f)) { onSetTime(slot) }
+                        } else {
+                            MeetButton(if (isCustom) MeetTimes.label(s.meetTime!!) else "Custom…", Icons.Rounded.Schedule, isCustom,
+                                Modifier.weight(1f), onCustom)
+                        }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        } else {
+            Text(s.meetTime?.let { MeetTimes.label(it) } ?: "${s.createdByName} hasn’t set a time yet", style = display(22), color = p.text)
+        }
+    }
+}
+
+@Composable
+private fun MeetButton(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = T
+    Row(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.small)).background(if (on) p.text else p.surface).pressable(onClick = onClick)
+        .padding(horizontal = 6.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { Icon(icon, null, tint = if (on) p.night else p.text, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
+        Text(title, style = body(14, FontWeight.Bold), color = if (on) p.night else p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun PlanButton(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    val p = T
+    Row(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.small)).background(p.surface).pressable(onClick = onClick),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = p.accentText, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(title, style = body(14, FontWeight.Bold), color = p.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** "NOTE FOR THE GROUP": the creator's note, saved with Save or Done. */
+@Composable
+private fun NoteSection(s: GroupSession, onSave: (String) -> Unit) {
+    val p = T
+    val focus = LocalFocusManager.current
+    var draft by remember(s.id) { mutableStateOf(s.trimmedNote ?: "") }
+    val dirty = draft.trim() != (s.trimmedNote ?: "")
+    fun save() { focus.clearFocus(); onSave(draft) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel("Note for the group")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+            Box(Modifier.weight(1f).clip(RoundedCornerShape(Radius.small)).background(p.surface).padding(horizontal = 14.dp, vertical = 13.dp)) {
+                if (draft.isEmpty()) Text("Optional, like “Bring a gift!”", style = body(15, FontWeight.Medium), color = p.muted.copy(alpha = 0.6f))
+                BasicTextField(draft, { draft = it.take(GroupSession.MAX_NOTE_LENGTH) }, Modifier.fillMaxWidth(),
+                    textStyle = body(15, FontWeight.Medium).copy(color = p.text), cursorBrush = SolidColor(p.saffron), maxLines = 3,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { save() }))
+            }
+            if (dirty) Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(Radius.small)).background(p.saffron).pressable { save() }
+                .padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                Text("Save", style = body(14, FontWeight.Bold), color = p.onSaffron)
+            }
+        }
+        Text("Everyone sees it with the plan. ${draft.length}/${GroupSession.MAX_NOTE_LENGTH}", style = body(12), color = p.muted)
+    }
+}
+
+/**
+ * The top of the plan (GroupLobbyView header): "DECIDED", the title, and the
+ * dashed CODE box; then who's in, with everyone's avatars and an invite button.
+ */
+@Composable
+private fun LobbyHeader(s: GroupSession, state: LiveSession.State) {
+    val p = T
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SectionLabel(when {
+                    s.mode == GroupMode.PLAN -> "The plan"
+                    s.status == GroupStatus.DECIDED -> "Decided"
+                    s.mode == GroupMode.VOTE -> "Live vote"
+                    s.isSurprise -> "Surprise us"
+                    else -> "Group spin"
+                })
+                Text(s.title, style = display(32), color = p.text)
+                if (s.status == GroupStatus.OPEN) s.meetTime?.let {
+                    Text(MeetTimes.label(it), style = body(15, FontWeight.SemiBold), color = p.accentText)
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            val dashed = p.muted.copy(alpha = 0.5f)
+            Column(Modifier.drawBehind {
+                drawRoundRect(dashed, cornerRadius = CornerRadius(14.dp.toPx()),
+                    style = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))))
+            }.padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("CODE", style = body(10, FontWeight.Bold), color = p.muted)
+                Text(JoinCode.display(s.joinCode), style = code(17), color = p.text)
+            }
+        }
+        Card(radius = Radius.card, padding = PaddingValues(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.members.isNotEmpty()) {
+                    AvatarStack(state.members.map { it.name }, size = 38.dp, ring = p.surface)
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val joined = state.members.size
+                    Text(state.headcount?.let { "$joined of $it in the group" } ?: "$joined in the group",
+                        style = body(15, FontWeight.SemiBold), color = p.text)
+                    Text(statusLine(s, state), style = body(13), color = p.muted, maxLines = 2)
+                }
+                Box(Modifier.size(44.dp).clip(CircleShape).background(p.surfaceHigh)
+                    .pressable { PlaceLinks.shareInvite(context, s.id, s.title, s.joinCode) }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.IosShare, "Invite friends", tint = p.text, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+private fun statusLine(s: GroupSession, state: LiveSession.State): String = when {
+    s.status == GroupStatus.DECIDED -> when (s.mode) {
+        GroupMode.SPIN -> "Spun by ${s.createdByName}"
+        GroupMode.PLAN -> "Planned by ${s.createdByName}"
+        else -> "Locked in by ${s.createdByName}"
+    }
+    s.mode == GroupMode.VOTE -> state.waitingNames.let { w ->
+        if (w.isEmpty()) "Everyone has voted" else "${state.votedCount} voted · waiting on ${w.take(2).joinToString(", ")}${if (w.size > 2) " + ${w.size - 2}" else ""}"
+    }
+    s.isSurprise -> "Started by ${s.createdByName}"
+    else -> "${state.picksIn} of ${state.headcount ?: maxOf(state.members.size, 1)} picks in"
+}

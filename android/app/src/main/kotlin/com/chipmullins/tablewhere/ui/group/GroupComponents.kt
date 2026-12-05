@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Phone
@@ -57,7 +58,9 @@ import com.chipmullins.tablewhere.ui.components.PersonDot
 import com.chipmullins.tablewhere.ui.components.SleekButton
 import com.chipmullins.tablewhere.ui.components.SleekKind
 import com.chipmullins.tablewhere.ui.components.SleekProgressBar
+import com.chipmullins.tablewhere.ui.components.plural
 import com.chipmullins.tablewhere.ui.components.pressable
+import com.chipmullins.tablewhere.ui.theme.Outfit
 import com.chipmullins.tablewhere.ui.theme.Radius
 import com.chipmullins.tablewhere.ui.theme.T
 import com.chipmullins.tablewhere.ui.theme.body
@@ -69,67 +72,94 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 
 /**
- * The decided plan (GroupComponents.swift WinnerCard): a dark hero with the
- * meet time, an avatar stack, "2/4 here", and a countdown. Directions is
- * the primary action; Call and Website are icon buttons.
+ * The decided plan (GroupComponents.swift WinnerCard). With a meet time still
+ * ahead: the dark hero counting down ("MEET IN 15h 32m"), the place and time
+ * on the right, who's coming, and how it was decided. Otherwise a saffron card
+ * with the place. Directions, Call and Website sit under it (DirectionsRow).
  */
 @Composable
-fun WinnerCard(session: GroupSession, state: LiveSession.State, onChangeTime: (() -> Unit)?) {
+fun WinnerCard(session: GroupSession, state: LiveSession.State, detail: String) {
     val p = T
-    val context = LocalContext.current
     val w = session.winner ?: return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
-    val eyebrow = when {
-        session.mode == GroupMode.PLAN -> "THE PLAN"
-        session.mode == GroupMode.SPIN -> "THE WHEEL PICKED"
+    val eyebrow = when (session.mode) {
+        GroupMode.PLAN -> "THE PLAN"
+        GroupMode.SPIN -> "THE WHEEL PICKED"
         else -> "THE GROUP PICKED"
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.hero)).background(p.ink).padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(eyebrow, style = body(12, FontWeight.Bold).copy(letterSpacing = 1.8.sp), color = p.saffron)
-        Text(w.name, style = display(32, (-0.8).sp), color = p.onInk, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        Text(listOfNotNull(w.category, w.address).joinToString(" · "), style = body(14), color = p.onInkMuted, maxLines = 2)
-        session.meetTime?.let { meet ->
-            val left = (meet.toEpochMilli() - now) / 1000
+    val meet = session.meetTime
+    if (meet != null && meet.toEpochMilli() - now > -45 * 60_000L) {
+        val left = (meet.toEpochMilli() - now) / 1000
+        val people = state.comingMembers.map { it.name }
+        val showsArrivals = state.etas.isNotEmpty()
+        val shape = RoundedCornerShape(Radius.hero)
+        Column(
+            Modifier.fillMaxWidth().clip(shape).background(p.ink).border(1.dp, Color.White.copy(alpha = 0.06f), shape).padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(if (left > 0) "MEET IN" else "MEET TIME", style = body(11, FontWeight.Bold).copy(letterSpacing = 1.8.sp), color = p.saffron)
+                    Text(countdown(left, meet), maxLines = 1, color = p.onInk,
+                        style = androidx.compose.ui.text.TextStyle(fontFamily = Outfit, fontWeight = FontWeight.ExtraBold, fontSize = 48.sp, letterSpacing = (-2).sp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(0.9f)) {
+                    Text(w.name, style = display(20), color = p.onInk, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                    Text(MeetTimes.time(meet), style = body(13, FontWeight.Medium), color = p.onInkMuted)
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (left > 0) "MEET IN" else "MEET TIME", style = body(11, FontWeight.Bold).copy(letterSpacing = 1.4.sp), color = p.onInkMuted)
-                    Text(if (left in 1..(6 * 3600)) countdown(left) else if (left > 0) MeetTimes.label(meet) else "It’s meet time",
-                        style = display(26), color = p.onInk)
-                    if (left in 1..(6 * 3600)) Text(MeetTimes.label(meet), style = body(13), color = p.onInkMuted)
-                }
-                val names = state.comingMembers.map { it.name }
-                if (names.isNotEmpty()) Column(horizontalAlignment = Alignment.End) {
-                    AvatarStack(names, size = 34.dp, ring = p.ink)
-                    if (state.etas.isNotEmpty()) Text("${state.arrivedCount}/${state.expectedAtTable} here", style = body(12, FontWeight.SemiBold), color = p.onInkMuted,
-                        modifier = Modifier.padding(top = 4.dp))
-                }
+                AvatarStack(people, ring = p.ink)
+                Spacer(Modifier.weight(1f))
+                Text(if (showsArrivals) "${state.arrivedCount} of ${maxOf(people.size, state.arrivedCount)} here" else plural(people.size, "person", "people"),
+                    style = body(13, FontWeight.SemiBold), color = p.onInkMuted)
             }
-        } ?: onChangeTime?.let { change ->
-            Text("Set a time", style = body(15, FontWeight.Bold), color = p.saffron, modifier = Modifier.clickable(onClick = change).padding(vertical = 4.dp))
+            Text(detail, style = body(13, FontWeight.Medium), color = p.onInkMuted)
+            session.trimmedNote?.let { Text("Note from ${session.createdByName}: $it", style = body(14), color = p.onInk) }
         }
-        session.trimmedNote?.let { Text("Note from ${session.createdByName}: $it", style = body(14), color = p.onInk) }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            SleekButton("Directions", Modifier.weight(1f), kind = SleekKind.SAFFRON, height = 52.dp, icon = Icons.Rounded.Navigation) {
-                PlaceLinks.directions(context, w.place); VisitFollowUp.record(context, w.place)
-            }
-            InkIcon("Call", Icons.Rounded.Phone, enabled = w.phoneNumber != null) { PlaceLinks.call(context, w.place) }
-            InkIcon("Website", Icons.Rounded.Language, enabled = w.websiteUrl != null) { w.websiteUrl?.let { PlaceLinks.open(context, it) } }
+    } else {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.hero)).background(p.saffron).padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(eyebrow, style = body(12, FontWeight.ExtraBold).copy(letterSpacing = 1.2.sp), color = p.onSaffron)
+            Text(w.name, style = display(34, (-1).sp), color = p.onSaffron, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = body(14, FontWeight.SemiBold), color = p.onSaffron)
+            session.trimmedNote?.let { Text("Note from ${session.createdByName}: $it", style = body(14), color = p.onSaffron) }
         }
     }
 }
 
-private fun countdown(seconds: Long): String {
-    val h = seconds / 3600; val m = (seconds % 3600) / 60; val s = seconds % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+/** One primary (Directions, ink), with Call and Website as icon buttons. */
+@Composable
+fun DirectionsRow(w: GroupOption) {
+    val p = T
+    val context = LocalContext.current
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        SleekButton("Directions", Modifier.weight(1f), kind = SleekKind.INK, height = 56.dp, icon = Icons.Rounded.Navigation) {
+            PlaceLinks.directions(context, w.place); VisitFollowUp.record(context, w.place)
+        }
+        SurfaceIcon("Call", Icons.Rounded.Phone, enabled = w.phoneNumber != null) { PlaceLinks.call(context, w.place) }
+        SurfaceIcon("Website", Icons.Rounded.Explore, enabled = w.websiteUrl != null) { w.websiteUrl?.let { PlaceLinks.open(context, it) } }
+    }
+}
+
+/** "42:10" under an hour, "3h 20m" under a day, then "Fri 7:00 PM". */
+private fun countdown(seconds: Long, meet: java.time.Instant): String = when {
+    seconds <= 0 -> "Now"
+    seconds < 3600 -> "%d:%02d".format(seconds / 60, seconds % 60)
+    seconds < 24 * 3600 -> "${seconds / 3600}h ${(seconds % 3600) / 60}m"
+    else -> java.time.format.DateTimeFormatter.ofPattern("EEE h:mm a").format(meet.atZone(java.time.ZoneId.systemDefault()))
 }
 
 @Composable
-private fun InkIcon(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean, onClick: () -> Unit) {
+private fun SurfaceIcon(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean, onClick: () -> Unit) {
     val p = T
-    Box(Modifier.size(52.dp).clip(RoundedCornerShape(Radius.button)).background(Color.White.copy(alpha = 0.1f)).pressable(enabled, onClick = onClick),
+    val shape = RoundedCornerShape(Radius.button)
+    Box(Modifier.size(56.dp).clip(shape).background(p.surface).border(1.dp, p.hairline, shape).pressable(enabled, onClick = onClick),
         contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = if (enabled) p.onInk else p.onInk.copy(alpha = 0.35f))
+        Icon(icon, label, tint = if (enabled) p.text else p.text.copy(alpha = 0.3f))
     }
 }
 
