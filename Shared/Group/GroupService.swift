@@ -297,6 +297,8 @@ final class GroupService {
             try await join(sessionID: sessionID, displayName: name)
         } else {
             await shareBlacklist(sessionID: sessionID)
+            // Already in (another device, or a reinstall): keep it in Recent.
+            SharedCache.rememberSession(sessionID)
         }
         joinedSessions.insert(sessionID)
     }
@@ -346,6 +348,9 @@ final class GroupService {
 
     func vote(sessionID: String, optionID: String, displayName: String) async throws {
         let uid = try await userID()
+        // Voting makes you a member: you get the "It's decided!" push and the
+        // plan stays in Recent (a link opens the lobby without joining).
+        try await joinIfNeeded(sessionID: sessionID)
         try await sessionRef(sessionID).collection("votes").document(uid).setData([
             "voterID": uid,
             "voterName": Self.name(in: sessionID, fallback: displayName),
@@ -366,6 +371,8 @@ final class GroupService {
     /// people adding at once can't break the limits.
     func addOption(sessionID: String, option: GroupOption) async throws {
         let uid = try await userID()
+        // Adding your pick makes you a member (pushes, Recent), like voting.
+        try await joinIfNeeded(sessionID: sessionID)
         let ref = sessionRef(sessionID)
         var option = option
         option.addedByID = uid
