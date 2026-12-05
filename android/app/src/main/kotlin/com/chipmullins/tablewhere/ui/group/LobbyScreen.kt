@@ -154,7 +154,14 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
         LeaveBy.schedule(context, sessionId, w, meet, from)
     }
 
-    fun act(block: suspend () -> Unit) = scope.launch { error = null; try { block() } catch (e: Exception) { error = GroupService.message(e) } }
+    fun act(block: suspend () -> Unit) = scope.launch {
+        error = null
+        try { block() } catch (e: Exception) {
+            // Logcat (filter "TablewhereGroup") shows what Firebase refused and why.
+            android.util.Log.w("TablewhereGroup", "plan action failed in $sessionId", e)
+            error = GroupService.message(e)
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(p.night)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
