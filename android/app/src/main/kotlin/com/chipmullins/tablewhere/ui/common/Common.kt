@@ -117,6 +117,7 @@ enum class Hint(val id: String, val text: String) {
     MY_WHEEL("myWheel", "Custom: build your own wheel from any places, or type your own (like “Leftovers”)."),
     EAT_IN("eatIn", "Cooking tonight? Switch to Eat in and spin your home meals."),
     DISCOVER_MAP("discoverMap", "Tap Map to see everything nearby. Tap anywhere on it to search there."),
+    GROUP_START("groupStart", "Vote, spin, or just pick and send the plan. Friends join from a link, no app needed (but they should) 😉"),
 }
 
 @Composable
