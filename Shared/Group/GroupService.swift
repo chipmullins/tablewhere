@@ -360,7 +360,7 @@ final class GroupService {
         joinedSessions.insert(sessionID)
     }
 
-    nonisolated private static func nameKey(_ sessionID: String) -> String { "groupName.\(sessionID)" }
+    nonisolated static func nameKey(_ sessionID: String) -> String { "groupName.\(sessionID)" }
 
     /// The name you go by in this group ("Sam 2"), else `fallback`.
     nonisolated static func name(in sessionID: String, fallback: String) -> String {
@@ -369,7 +369,7 @@ final class GroupService {
 
     /// `name`, or "name 2", "name 3"… if someone else in the group already uses it.
     /// If the members can't be read, keeps the name as is.
-    private func uniqueName(_ name: String, sessionID: String, uid: String) async -> String {
+    func uniqueName(_ name: String, sessionID: String, uid: String) async -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let docs = try? await sessionRef(sessionID).collection("members").getDocuments().documents else {
             return trimmed

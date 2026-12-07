@@ -7,6 +7,7 @@ enum PotluckError: LocalizedError {
     case gone
     case tooMany
     case needsName
+    case started
 
     var errorDescription: String? {
         switch self {
@@ -14,6 +15,7 @@ enum PotluckError: LocalizedError {
         case .gone: return "That isn’t on the list anymore."
         case .tooMany: return "This potluck’s list is full."
         case .needsName: return "Add your name first, so everyone knows who’s bringing it."
+        case .started: return "The potluck has started, so the list is locked."
         }
     }
 }
@@ -69,10 +71,13 @@ extension GroupService {
             try await ref.delete()
             return
         }
+        // Says who did it: a host clearing someone tells them; you giving
+        // it back doesn't tell you.
         try await ref.updateData([
             "claimedBy": FieldValue.delete(),
             "claimedByID": FieldValue.delete(),
-            "claimedAt": FieldValue.delete()
+            "claimedAt": FieldValue.delete(),
+            "changedByID": uid
         ])
     }
 
@@ -107,8 +112,9 @@ extension GroupService {
     func renameItem(_ item: PotluckItem, to name: String, sessionID: String) async throws {
         let clean = PotluckItem.cleanName(name)
         guard !clean.isEmpty, clean != item.name else { return }
-        _ = try await userID()
-        try await itemsRef(sessionID).document(item.id).updateData(["name": clean])
+        let uid = try await userID()
+        // changedByID: if a host renames what you're bringing, you hear about it.
+        try await itemsRef(sessionID).document(item.id).updateData(["name": clean, "changedByID": uid])
     }
 
     /// Hosts: "Not needed anymore", with an optional reason everyone sees.
@@ -135,9 +141,15 @@ extension GroupService {
     }
 
     /// Hosts (or a guest's own extra): takes it off for good.
+    /// If someone else is bringing it, it's marked with who removed it first,
+    /// so the server tells them they don't need to bring it.
     func removeItem(_ item: PotluckItem, sessionID: String) async throws {
-        _ = try await userID()
-        try await itemsRef(sessionID).document(item.id).delete()
+        let uid = try await userID()
+        let ref = itemsRef(sessionID).document(item.id)
+        if let claimer = item.claimedByID, claimer != uid, item.isNeeded {
+            try await ref.updateData(["removedByID": uid])
+        }
+        try await ref.delete()
     }
 
     /// Leaving a potluck: what you claimed goes back on the list, and your extras go.
@@ -151,9 +163,33 @@ extension GroupService {
                 try? await doc.reference.updateData([
                     "claimedBy": FieldValue.delete(),
                     "claimedByID": FieldValue.delete(),
-                    "claimedAt": FieldValue.delete()
+                    "claimedAt": FieldValue.delete(),
+                    "changedByID": uid
                 ])
             }
+        }
+    }
+
+    // MARK: Your name
+
+    /// After you change your name in Settings: uses it in the potlucks you're
+    /// in that haven't started, so hosts see who's really bringing what. (The
+    /// server updates the name on your dishes too.) Finished groups keep the
+    /// name you had then.
+    func renameInPotlucks(to name: String) async {
+        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
+        guard !trimmed.isEmpty, let uid = await existingUserID() else { return }
+        for sessionID in SharedCache.recentSessionIDs() {
+            guard let data = try? await sessionRef(sessionID).getDocument().data(),
+                  data["mode"] as? String == GroupMode.potluck.rawValue,
+                  data["status"] as? String == "open" else { continue }
+            if let meet = (data["meetTime"] as? Timestamp)?.dateValue(), meet < Date() { continue }
+            let member = sessionRef(sessionID).collection("members").document(uid)
+            guard let current = try? await member.getDocument(), current.exists,
+                  current.data()?["name"] as? String != trimmed else { continue }
+            let unique = await uniqueName(trimmed, sessionID: sessionID, uid: uid)
+            guard (try? await member.updateData(["name": unique])) != nil else { continue }
+            SharedDefaults.store.set(unique, forKey: Self.nameKey(sessionID))
         }
     }
 

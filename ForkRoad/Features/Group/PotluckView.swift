@@ -35,6 +35,8 @@ struct PotluckView: View {
     @State private var calendarAdded = false
     @State private var commitTaps = 0
     @State private var removeTaps = 0
+    /// Once it starts, the list is locked (see `GroupSession.potluckStarted`).
+    @State private var isLocked = false
 
     init(live: LiveSession) {
         self.live = live
@@ -42,7 +44,16 @@ struct PotluckView: View {
     }
 
     private var me: String? { GroupService.shared.currentUserID }
-    private var board: PotluckBoard { potluck.board }
+    /// Everyone's names as they are now (someone may have changed theirs
+    /// since they claimed a dish).
+    private var currentNames: [String: String] {
+        Dictionary(live.members.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+    }
+    private var board: PotluckBoard { potluck.board.withCurrentNames(currentNames) }
+
+    private func creatorName(_ session: GroupSession) -> String {
+        currentNames[session.createdBy] ?? session.createdByName
+    }
 
     private func isHost(_ session: GroupSession) -> Bool {
         guard let me else { return false }
@@ -66,6 +77,19 @@ struct PotluckView: View {
                     try? await GroupService.shared.joinIfNeeded(sessionID: live.sessionID)
                 }
             }
+            .task(id: live.session?.meetTime) {
+                // Locks the list the moment it starts, even with the screen open.
+                guard let session = live.session, session.isPotluck, let meet = session.meetTime else {
+                    isLocked = false
+                    return
+                }
+                isLocked = session.potluckStarted()
+                let wait = meet.timeIntervalSinceNow
+                if wait > 0 {
+                    try? await Task.sleep(for: .seconds(wait))
+                    if !Task.isCancelled { isLocked = true }
+                }
+            }
             .onAppear { OnScreenPlan.sessionID = live.sessionID }
             .onDisappear { if OnScreenPlan.sessionID == live.sessionID { OnScreenPlan.sessionID = nil } }
             .sensoryFeedback(Haptic.commit, trigger: commitTaps)
@@ -85,9 +109,9 @@ struct PotluckView: View {
                     actions(session)
                     neededSection(session)
                     bringingSection(session)
-                    if session.takesExtras || isHost(session) { extraButton(session) }
+                    if (session.takesExtras || isHost(session)) && !isLocked { extraButton(session) }
                     notNeededSection(session)
-                    if let note = session.trimmedNote { noteCard(note, by: session.createdByName) }
+                    if let note = session.trimmedNote { noteCard(note, by: creatorName(session)) }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 120)
@@ -175,7 +199,7 @@ struct PotluckView: View {
 
     /// "Hosted by Chip", "Hosted by Chip & Sam", "Hosted by Chip, Sam & Jo".
     private func hostsLine(_ session: GroupSession) -> String {
-        let names = [session.createdByName] + session.coHosts.compactMap { id in
+        let names = [creatorName(session)] + session.coHosts.compactMap { id in
             live.members.first { $0.id == id }?.name
         }
         return "Hosted by " + Self.joined(names)
@@ -307,7 +331,7 @@ struct PotluckView: View {
     private func neededSection(_ session: GroupSession) -> some View {
         let needed = board.stillNeeded
         let host = isHost(session)
-        if !needed.isEmpty || host {
+        if !needed.isEmpty || host || isLocked {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     SectionLabel(text: "Still needed")
@@ -325,7 +349,15 @@ struct PotluckView: View {
                         .buttonStyle(.pressable)
                     }
                 }
-                if needed.isEmpty {
+                if isLocked {
+                    Label("The potluck has started, so the list is locked.", systemImage: "lock.fill")
+                        .font(Theme.body(14, .medium))
+                        .foregroundStyle(Theme.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                        .card()
+                }
+                if needed.isEmpty && !isLocked {
                     Text(board.listed.isEmpty
                          ? "Nothing on the list yet. Add the dishes you want, and friends can claim them."
                          : "Everything’s claimed. Nice.")
@@ -354,11 +386,20 @@ struct PotluckView: View {
                 Text(item.name)
                     .font(Theme.body(16, .bold))
                     .foregroundStyle(Theme.text)
-                Text("On \(item.addedBy)’s list")
+                Text(isLocked ? "Nobody claimed it" : "On \(item.addedBy)’s list")
                     .font(Theme.body(13))
                     .foregroundStyle(Theme.muted)
             }
             Spacer(minLength: 8)
+            if !isLocked { claimButton(item) }
+            if isHost(session) { hostMenu(item, session: session) }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, isHost(session) ? 4 : 16)
+        .padding(.vertical, 10)
+    }
+
+    private func claimButton(_ item: PotluckItem) -> some View {
             Button {
                 withName { claim(item) }
             } label: {
@@ -378,11 +419,6 @@ struct PotluckView: View {
             .buttonStyle(.pressable)
             .disabled(working.contains(item.id))
             .accessibilityLabel("Claim \(item.name)")
-            if isHost(session) { hostMenu(item, session: session) }
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, isHost(session) ? 4 : 16)
-        .padding(.vertical, 10)
     }
 
     // MARK: Who's bringing what
@@ -409,6 +445,10 @@ struct PotluckView: View {
         let who = item.claimedBy ?? "Someone"
         let mine = item.claimedByID != nil && item.claimedByID == me
         let host = isHost(session)
+        // After it starts, guests can't change anything; hosts can still tidy.
+        let canGiveBack = mine && !isLocked
+        let canRenameExtra = item.extra && item.addedByID == me && !isLocked
+        let hasMenu = host || canGiveBack || canRenameExtra
         return HStack(spacing: 12) {
             PersonDot(name: who, size: 36)
             VStack(alignment: .leading, spacing: 2) {
@@ -420,15 +460,15 @@ struct PotluckView: View {
                     .foregroundStyle(Theme.muted)
             }
             Spacer(minLength: 8)
-            if mine || host {
+            if hasMenu {
                 Menu {
-                    if mine {
+                    if canGiveBack {
                         Button(item.extra ? "I’m not bringing it" : "I can’t bring it",
                                systemImage: "arrow.uturn.backward") { giveBack(item) }
-                    } else if host {
+                    } else if host && !mine {
                         Button("Clear who’s bringing it", systemImage: "arrow.uturn.backward") { giveBack(item) }
                     }
-                    if host || (item.extra && item.addedByID == me) {
+                    if host || canRenameExtra {
                         Button("Edit name", systemImage: "pencil") { startRename(item) }
                     }
                     if host {
@@ -446,7 +486,7 @@ struct PotluckView: View {
             }
         }
         .padding(.leading, 16)
-        .padding(.trailing, mine || host ? 4 : 16)
+        .padding(.trailing, hasMenu ? 4 : 16)
         .padding(.vertical, 10)
     }
 
@@ -545,7 +585,9 @@ struct PotluckView: View {
 
     private func hostMenu(_ item: PotluckItem, session: GroupSession) -> some View {
         Menu {
-            Button("I’ll bring it", systemImage: "checkmark") { claim(item) }
+            if !isLocked {
+                Button("I’ll bring it", systemImage: "checkmark") { claim(item) }
+            }
             Button("Edit name", systemImage: "pencil") { startRename(item) }
             Button("Not needed anymore", systemImage: "minus.circle") { notNeededItem = item }
             Button("Remove from the list", systemImage: "trash", role: .destructive) { remove(item) }
@@ -649,6 +691,7 @@ struct PotluckView: View {
     }
 
     private func claim(_ item: PotluckItem) {
+        guard !lockedNow() else { return }
         commitTaps += 1
         let id = live.sessionID
         run(item.id) {
@@ -658,7 +701,17 @@ struct PotluckView: View {
         }
     }
 
+    /// True (and says so) if it has started and you're not a host.
+    private func lockedNow(forGuestsOnly: Bool = false) -> Bool {
+        guard let session = live.session, session.potluckStarted() else { return false }
+        if forGuestsOnly, isHost(session) { return false }
+        isLocked = true
+        errorMessage = PotluckError.started.errorDescription
+        return true
+    }
+
     private func giveBack(_ item: PotluckItem) {
+        guard !lockedNow(forGuestsOnly: true) else { return }
         let id = live.sessionID
         run(item.id) { try await GroupService.shared.giveBack(item, sessionID: id) }
     }
@@ -699,6 +752,7 @@ struct PotluckView: View {
     }
 
     fileprivate func addExtra(_ name: String, asHost: Bool) {
+        guard !lockedNow() else { return }
         let id = live.sessionID
         let count = potluck.items.count
         commitTaps += 1

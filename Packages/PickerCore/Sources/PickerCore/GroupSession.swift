@@ -219,6 +219,13 @@ public struct GroupSession: Codable, Hashable, Identifiable, Sendable {
 
     public var isPotluck: Bool { mode == .potluck }
 
+    /// Once a potluck starts, the list is locked: nobody claims, gives back,
+    /// or adds an extra (the Firestore rules agree). Hosts can still tidy it.
+    public func potluckStarted(now: Date = .now) -> Bool {
+        guard isPotluck, let meetTime else { return false }
+        return meetTime <= now
+    }
+
     /// Co-hosts besides the creator (empty when none).
     public var coHosts: [String] { hosts ?? [] }
 
