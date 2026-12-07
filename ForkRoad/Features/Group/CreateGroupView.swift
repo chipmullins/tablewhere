@@ -179,6 +179,11 @@ struct CreateGroupView: View {
         .listRowBackground(Theme.surface)
     }
 
+    private func modeChip(_ option: SetupMode) -> some View {
+        ModeChip(title: option.title, icon: option.icon,
+                 isOn: !isPotluck && setup == option) { choose(option) }
+    }
+
     /// Picks a way to plan (nil: Potluck) and shrinks the list to chips.
     private func choose(_ option: SetupMode?) {
         withAnimation(.snappy) {
@@ -198,11 +203,13 @@ struct CreateGroupView: View {
         Section {
             // Wrapped, not scrolled, so every choice (and which one is on) is in view.
             PotluckWrapLayout(spacing: 8) {
-                ForEach(SetupMode.allCases) { option in
-                    ModeChip(title: option.title, icon: option.icon,
-                             isOn: !isPotluck && setup == option) { choose(option) }
-                }
+                // Ordered so the two lines come out about even:
+                // Vote · I'll pick · Potluck, then Spin our picks · Surprise us.
+                modeChip(.vote)
+                modeChip(.plan)
                 ModeChip(title: "Potluck", icon: "fork.knife", isOn: isPotluck) { choose(nil) }
+                modeChip(.spin)
+                modeChip(.surprise)
             }
             .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
             Text(isPotluck ? PotluckModeRow.line : setup.line)
