@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.RestaurantMenu
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,7 +77,8 @@ import com.chipmullins.tablewhere.util.VisitFollowUp
 /**
  * Restaurant detail (PlaceDetailView.swift): a map hero, icon actions (Call,
  * Favorite, Try later, Blacklist/Edit, Share), one primary "Let's go ·
- * directions", menu & hours, Leave out of spins, and your note.
+ * directions", Apple's place card (hours, photos, reviews), menu, Leave out
+ * of spins, and your note.
  */
 @Composable
 fun PlaceDetailScreen(model: AppViewModel, nav: Navigator, place: Place) {
@@ -88,6 +90,9 @@ fun PlaceDetailScreen(model: AppViewModel, nav: Navigator, place: Place) {
     val hasAddress = record == null || !record.isCustom || record.hasExactLocation
     var blacklistChoice by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
+    var appleCard by remember { mutableStateOf(false) }
+    // Your own places aren't in Apple Maps.
+    val hasAppleCard = hasAddress && record?.isCustom != true && !place.id.startsWith("custom|")
     var note by remember(record?.note) { mutableStateOf(record?.note ?: "") }
     val distance = if (place.distanceMeters > 0) place.distanceLabel else String.format(java.util.Locale.US, "%.1f mi", model.distanceMiles(place))
 
@@ -130,7 +135,10 @@ fun PlaceDetailScreen(model: AppViewModel, nav: Navigator, place: Place) {
             if (hasAddress) SleekButton("Let’s go · directions", icon = Icons.Rounded.Navigation) {
                 PlaceLinks.directions(context, place); VisitFollowUp.record(context, place)
             }
-            place.websiteUrl?.let { url -> SleekRow(Icons.Rounded.RestaurantMenu, "View menu & hours", subtitle = android.net.Uri.parse(url).host) { PlaceLinks.open(context, url) } }
+            if (hasAppleCard) SleekRow(Icons.Rounded.Schedule, "Hours, photos & reviews", subtitle = "From Apple Maps") { appleCard = true }
+            // With Apple's card showing hours, the website is just the menu.
+            place.websiteUrl?.let { url -> SleekRow(Icons.Rounded.RestaurantMenu, if (hasAppleCard) "View menu" else "View menu & hours",
+                subtitle = android.net.Uri.parse(url).host) { PlaceLinks.open(context, url) } }
             if (GroupService.isConfigured && hasAddress) SleekRow(Icons.Rounded.Group, "Make it a group plan", subtitle = "Send the link, pick a time") {
                 nav.pop(); model.startPlan(place)
             }
@@ -160,4 +168,5 @@ fun PlaceDetailScreen(model: AppViewModel, nav: Navigator, place: Place) {
         SleekButton("Cancel", kind = SleekKind.PLAIN, height = 48.dp) { blacklistChoice = false }
     }
     if (editing && record != null) CustomPlaceForm(model, record.list, record) { editing = false }
+    if (appleCard) ApplePlaceCard(place) { appleCard = false }
 }

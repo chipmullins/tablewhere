@@ -572,6 +572,59 @@ await test("Potluck: shows people's current names", async () => {
   await context.close();
 });
 
+// ---------------------------------------------------------------------------
+// Apple's place card (Phase 1)
+
+const sora = near(0.05, 0.05);
+await test("Place card: finds the winner in Apple Maps and shows Apple's card", async () => {
+  const places = { "Sora Ramen": [
+    P("Sora Ramen", { lat: sora.lat + 0.0003, lon: sora.lon }, { id: "Ifar" }),      // ~33 m
+    P("Sorakaze Ramen", { lat: sora.lat, lon: sora.lon }, { id: "Iother" }),        // closer, other name
+    P("Sora Ramen", { lat: sora.lat + 0.0001, lon: sora.lon }),                     // no Place ID
+    P("The Sora Ramen", { lat: sora.lat + 0.0001, lon: sora.lon }, { id: "Ibest" }), // ~11 m: this one
+    P("Sora Ramen", { lat: sora.lat + 0.01, lon: sora.lon }, { id: "Itoofar" }),     // ~1.1 km
+  ] };
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ session: decidedSeed(30), places }), storage: named });
+  await page.waitForSelector("#apple-card:not([hidden])");
+  assert((await page.textContent("#website")) === "Menu", "website row is just the menu now");
+  const before = await page.evaluate(() => window.__mk.calls.filter((c) => c === "Sora Ramen").length);
+  assert(before === 0, "no lookup until tapped");
+  await page.click("#apple-card");
+  await page.waitForSelector("#place-card[open] .stub-place-detail");
+  const shown = await page.evaluate(() => window.__mk.placeDetail);
+  assert(shown.id === "Ibest" && shown.displaysMap === true, JSON.stringify(shown));
+  await page.click("#place-card-close");
+  await page.waitForFunction(() => !document.querySelector("#place-card").open);
+  await page.waitForFunction(() => window.__mk.placeDetailDestroyed === 1);   // the close event is async
+  await page.click("#apple-card");   // second open: no second search
+  await page.waitForSelector("#place-card[open] .stub-place-detail");
+  const after = await page.evaluate(() => window.__mk.calls.filter((c) => c === "Sora Ramen").length);
+  assert(after === 1, `searches: ${after}`);
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Place card: says so when Apple Maps doesn't have it", async () => {
+  const places = { "Sora Ramen": [P("Sora Sushi", sora, { id: "Ix" })] };
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ session: decidedSeed(30), places }), storage: named });
+  await page.click("#apple-card");
+  await page.waitForFunction(() => document.querySelector("#apple-card").textContent === "Not on Apple Maps");
+  assert(await page.isDisabled("#apple-card"), "disabled");
+  assert(!(await page.evaluate(() => document.querySelector("#place-card").open)), "no card");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Place card: hidden for your own places", async () => {
+  const mine = { ...opt("Grandma's", sora), id: "custom|abc" };
+  const session = decidedSeed(30, { options: [mine], winnerID: mine.id });
+  const { page, context } = await openPlan(browser, base, { setup: setupScript({ session }), storage: named });
+  await page.waitForSelector("#decided-step:not([hidden])");
+  assert(await page.isHidden("#apple-card"), "no Apple card for a custom place");
+  assert((await page.textContent("#website")) === "Menu & hours", "website keeps its label");
+  await context.close();
+});
+
 export { browser, base, setupScript, basePlaces, named, P, near, LEX, HOUR };
 if (!process.env.MORE_TESTS) {
   const failed = summary();

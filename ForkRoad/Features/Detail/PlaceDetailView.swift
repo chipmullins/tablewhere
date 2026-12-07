@@ -3,7 +3,8 @@ import SwiftData
 import MapKit
 import PickerCore
 
-/// Restaurant screen: Look Around street view, actions, menu, and address.
+/// Restaurant screen: Look Around street view, actions, Apple's place card
+/// (iOS 18+), menu, and address.
 struct PlaceDetailView: View {
     let place: Place
 
@@ -16,6 +17,8 @@ struct PlaceDetailView: View {
     @State private var showBlockOptions = false
     @State private var refresh = 0  // re-render after save/block
     @State private var showEdit = false
+    @State private var appleItem: MKMapItem?     // found in Apple Maps (iOS 18+)
+    @State private var appleCard: MKMapItem?     // the card on screen
 
     private var actions: ListActions { ListActions(context: context) }
 
@@ -138,6 +141,17 @@ struct PlaceDetailView: View {
                         .padding(.horizontal, 20)
                 }
 
+                if let appleItem {
+                    Button {
+                        appleCard = appleItem
+                    } label: {
+                        SleekRow(systemImage: "clock", title: "Hours, photos & reviews",
+                                 subtitle: "From Apple Maps")
+                    }
+                    .buttonStyle(.pressable)
+                    .padding(.horizontal, 20)
+                }
+
                 menuButton.padding(.horizontal, 20)
 
                 if let address = place.address {
@@ -166,6 +180,12 @@ struct PlaceDetailView: View {
         // pass a safe-area inset on to the screens pushed onto it).
         .floatingTabBarClearance()
         .task { if actions.saved(place)?.hasExactLocation ?? true { await loadLookAround() } }
+        .task {
+            if #available(iOS 18, *), actions.saved(place)?.hasExactLocation ?? true {
+                appleItem = await ApplePlaceLookup.mapItem(for: place)
+            }
+        }
+        .applePlaceCard($appleCard)
         .sheet(isPresented: $showEdit) {
             if let record = actions.saved(place) {
                 // Back to the list after saving or deleting, so nothing shows stale details.
@@ -208,7 +228,8 @@ struct PlaceDetailView: View {
         Button {
             browserURL = place.websiteURL
         } label: {
-            SleekRow(systemImage: "menucard", title: "View menu & hours",
+            // With Apple's card showing hours, the website is just the menu.
+            SleekRow(systemImage: "menucard", title: appleItem == nil ? "View menu & hours" : "View menu",
                      subtitle: place.websiteURL == nil ? "No website listed" : "Opens their website in the app")
         }
         .buttonStyle(.pressable)

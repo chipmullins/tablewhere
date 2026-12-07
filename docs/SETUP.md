@@ -138,7 +138,7 @@ The fast-food, coffee-and-sweets and not-a-restaurant lists live in Swift (`Pack
 ## Known limits
 
 - **MapKit has no cuisine data.** Cuisine chips search for phrases like "Mexican restaurant." Once a place has been labeled by a cuisine search, the app remembers that label (`Shared/Search/LabelMemory.swift`).
-- **MapKit has no hours, photos, or menus.** The restaurant screen links to the restaurant's website, and Look Around stands in for photos.
+- **Hours, photos and reviews come from Apple's place card, which the app can show but not read.** The restaurant screen opens Apple's card (iOS 18+ `mapItemDetailSheet`; MapKit JS `PlaceDetail` on Android and the web vote page), found with one name search near the saved coordinates (`PlaceNameMatch`). iOS 17 keeps Look Around and the website link. Because the app can't read hours, there's no "open now" filter, and Spin keeps its late-night "check hours before you go" note.
 - **"No fast food" matches a list of chain names** (`PickerCore/FastFood.swift`). Add names to it as you find gaps, with a test in `FastFoodTests.swift`.
 - **iMessage voting needs Tablewhere installed.** Friends without it use the web link, which is sent along with the vote.
 

@@ -55,8 +55,23 @@
   }
   Directions.Transport = { Automobile: "Automobile" };
 
+  // Apple's place card: only after mapkit.load() (it isn't in the libraries the page loads).
+  class PlaceDetail {
+    constructor(parent, place, opts) {
+      this.parent = parent; this.place = place; this.opts = opts;
+      state.placeDetail = { name: place && place.name, id: place && place.id, displaysMap: opts && opts.displaysMap };
+      const el = document.createElement("div");
+      el.className = "stub-place-detail";
+      el.textContent = (place && place.name) || "";
+      parent.append(el);
+    }
+    destroy() { state.placeDetailDestroyed = (state.placeDetailDestroyed || 0) + 1; }
+  }
+  PlaceDetail.ColorSchemes = { Light: "light", Dark: "dark" };
+
   window.mapkit = {
     init() {}, addEventListener() {},
+    load(libs) { state.loadedLibs = libs; window.mapkit.PlaceDetail = PlaceDetail; return Promise.resolve(); },
     Coordinate, CoordinateSpan, CoordinateRegion, Padding, MarkerAnnotation, Map: MapStub,
     Search, PointsOfInterestSearch, Directions,
     PointOfInterestFilter: { including: (c) => ({ c }) },

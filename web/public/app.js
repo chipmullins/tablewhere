@@ -6,6 +6,7 @@ import {
   getFirestore, doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, runTransaction, increment
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine } from "./food-filters.js?v=45";
+import { findApplePlace, ensurePlaceDetail, showPlaceDetail } from "./place-card.js?v=1";
 
 const $ = (id) => document.getElementById(id);
 const sections = ["loading", "error", "name-step", "vote-step", "decided-step", "potluck-step"];
@@ -206,6 +207,7 @@ function start() {
   }, () => {});
   wirePotluck();
   wireOnMyWay();
+  wirePlaceCard();
 
   $("rsvp-in").addEventListener("click", () => {
     const mine = rsvps.find((r) => r.userID === uid);
@@ -800,7 +802,10 @@ function renderDecided() {
     $("apple-maps").className = "btn ghost";
     $("google-maps").after($("apple-maps"));
   }
+  const hasCard = setupPlaceCard(winner);
   const site = $("website");
+  // With Apple's card showing hours, the website is just the menu.
+  site.textContent = hasCard ? "Menu" : "Menu & hours";
   if (winner.websiteURL && /^https?:\/\//i.test(winner.websiteURL)) {
     site.href = winner.websiteURL;
     site.hidden = false;
@@ -823,6 +828,73 @@ function renderDecided() {
   renderOnMyWay(winner);
   renderBreakdown(winner.id);
   show("decided-step");
+}
+
+// Apple's place card for the winner: real hours, ratings and photos. Looked
+// up only when tapped (one MapKit JS call), since the quota is shared.
+const PLACE_CARD_LABEL = "Hours, photos & reviews";
+let placeCardFor = "";
+let placeCardWinner = null;
+let placeDetail = null;
+
+function setupPlaceCard(winner) {
+  const btn = $("apple-card");
+  const lat = Number(winner.latitude), lon = Number(winner.longitude);
+  const ok = !!mapkitToken && Number.isFinite(lat) && Number.isFinite(lon) && !(lat === 0 && lon === 0)
+    && !String(winner.id || "").startsWith("custom|");   // your own places aren't in Apple Maps
+  btn.hidden = !ok;
+  placeCardWinner = ok ? winner : null;
+  const key = `${winner.id}|${lat}|${lon}`;
+  if (ok && key !== placeCardFor) {
+    placeCardFor = key;
+    btn.disabled = false;
+    btn.textContent = PLACE_CARD_LABEL;
+  }
+  return ok;
+}
+
+async function openPlaceCard() {
+  const winner = placeCardWinner;
+  const btn = $("apple-card");
+  if (!winner || btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = "Looking it up…";
+  try {
+    const mk = await loadMapKit();
+    const [applePlace, ready] = await Promise.all([findApplePlace(mk, winner), ensurePlaceDetail(mk)]);
+    if (placeCardWinner !== winner) return;   // the plan changed meanwhile
+    if (!applePlace || !ready) {
+      btn.textContent = applePlace ? "Apple’s card won’t load here" : "Not on Apple Maps";
+      return;  // stays disabled
+    }
+    const dialog = $("place-card");
+    $("place-card-body").replaceChildren();
+    if (typeof dialog.showModal === "function") dialog.showModal(); else dialog.setAttribute("open", "");
+    placeDetail = showPlaceDetail(mk, $("place-card-body"), applePlace, { dark: true });
+    btn.disabled = false;
+    btn.textContent = PLACE_CARD_LABEL;
+  } catch {
+    btn.disabled = false;
+    btn.textContent = "Couldn’t load it. Tap to try again";
+  }
+}
+
+function closePlaceCard() {
+  const dialog = $("place-card");
+  if (dialog.open && typeof dialog.close === "function") dialog.close(); else dialog.removeAttribute("open");
+}
+
+function wirePlaceCard() {
+  const dialog = $("place-card");
+  $("apple-card").addEventListener("click", openPlaceCard);
+  $("place-card-close").addEventListener("click", closePlaceCard);
+  // Tap the dimmed area to close.
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) closePlaceCard(); });
+  dialog.addEventListener("close", () => {
+    try { placeDetail?.destroy(); } catch { /* already gone */ }
+    placeDetail = null;
+    $("place-card-body").replaceChildren();
+  });
 }
 
 function toDate(ts) {
