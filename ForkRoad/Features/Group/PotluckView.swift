@@ -388,7 +388,7 @@ struct PotluckView: View {
                 Text(item.name)
                     .font(Theme.body(16, .bold))
                     .foregroundStyle(Theme.text)
-                Text(isLocked ? "Nobody claimed it" : "On \(item.addedBy)’s list")
+                Text(isLocked ? "Nobody claimed it" : "Up for grabs")
                     .font(Theme.body(13))
                     .foregroundStyle(Theme.muted)
             }
@@ -465,7 +465,7 @@ struct PotluckView: View {
             if hasMenu {
                 Menu {
                     if canGiveBack {
-                        Button(item.extra ? "I’m not bringing it" : "I can’t bring it",
+                        Button("Not bringing it",
                                systemImage: "arrow.uturn.backward") { giveBack(item) }
                     } else if host && !mine {
                         Button("Clear who’s bringing it", systemImage: "arrow.uturn.backward") { giveBack(item) }
