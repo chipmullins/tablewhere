@@ -553,6 +553,7 @@ struct AddPlaceButton: View {
         switch session.mode {
         case .spin: return "Add your pick to the wheel"
         case .plan: return "Change the place"
+        case .potluck: return "Bring something"
         case .vote:
             if let userID, session.isOwned(by: userID) { return "Add another place" }
             return "Suggest a place (one each)"

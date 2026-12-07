@@ -14,6 +14,9 @@ public enum GroupMode: String, Codable, Sendable, CaseIterable {
     /// "I'll pick": the creator already chose the place and time, and just
     /// sends the plan (optionally asking who's coming). Created decided.
     case plan
+    /// A potluck: the host lists the dishes, friends claim them (or bring an
+    /// extra). Stays open; nothing is voted on. Dishes live in items/.
+    case potluck
 
     /// The name a group gets if you don't type one (app and iMessage alike).
     public var defaultTitle: String {
@@ -21,6 +24,7 @@ public enum GroupMode: String, Codable, Sendable, CaseIterable {
         case .vote: return "Where should we eat?"
         case .spin: return "Spin for where to eat"
         case .plan: return "Dinner plans"
+        case .potluck: return "Potluck"
         }
     }
 
@@ -171,6 +175,12 @@ public struct GroupSession: Codable, Hashable, Identifiable, Sendable {
     public var expectedCount: Int?
     /// No fast food / No coffee & sweets, set by the creator (1.1). Nil: none.
     public var groupFilters: GroupFilters?
+    /// Potluck co-hosts' user IDs (up to `maxCoHosts`), besides the creator.
+    public var hosts: [String]?
+    /// Potluck: where it is (the host's address, as typed).
+    public var address: String?
+    /// Potluck: guests can add a dish of their own that isn't on the list.
+    public var allowsExtras: Bool?
 
     public init(id: String, title: String, joinCode: String, createdBy: String,
                 createdByName: String, createdAt: Date = Date(), closesAt: Date? = nil,
@@ -178,7 +188,8 @@ public struct GroupSession: Codable, Hashable, Identifiable, Sendable {
                 winnerID: String? = nil, meetTime: Date? = nil, picksBy: [String: String]? = nil,
                 note: String? = nil, area: GroupArea? = nil,
                 asksRSVP: Bool? = nil, rsvpBy: Date? = nil, surprise: Bool? = nil,
-                expectedCount: Int? = nil, groupFilters: GroupFilters? = nil) {
+                expectedCount: Int? = nil, groupFilters: GroupFilters? = nil,
+                hosts: [String]? = nil, address: String? = nil, allowsExtras: Bool? = nil) {
         self.id = id
         self.title = title
         self.joinCode = joinCode
@@ -199,7 +210,34 @@ public struct GroupSession: Codable, Hashable, Identifiable, Sendable {
         self.surprise = surprise
         self.expectedCount = expectedCount
         self.groupFilters = groupFilters
+        self.hosts = hosts
+        self.address = address
+        self.allowsExtras = allowsExtras
     }
+
+    // MARK: Potluck
+
+    public var isPotluck: Bool { mode == .potluck }
+
+    /// Co-hosts besides the creator (empty when none).
+    public var coHosts: [String] { hosts ?? [] }
+
+    /// The creator or a co-host: can change the list and the details.
+    public func isHost(_ userID: String) -> Bool { createdBy == userID || coHosts.contains(userID) }
+
+    /// The address, trimmed, or nil when it's blank.
+    public var trimmedAddress: String? {
+        let text = address?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? nil : text
+    }
+
+    /// Guests can bring something that isn't on the list.
+    public var takesExtras: Bool { allowsExtras == true }
+
+    /// Most co-hosts a potluck can have (the Firestore rules check the same).
+    public static let maxCoHosts = 3
+    /// Longest address the rules accept.
+    public static let maxAddressLength = 200
 
     /// What "How many are eating?" allows (the Firestore rules check the same).
     public static let expectedCountRange = 2...30
@@ -270,7 +308,7 @@ public struct GroupSession: Codable, Hashable, Identifiable, Sendable {
     public var acceptsChanges: Bool { status == .open && !isTimeUp }
 
     public func canAdd(userID: String) -> Bool {
-        guard mode != .plan, !isSurprise, acceptsChanges, options.count < GroupSession.maxOptions else { return false }
+        guard mode == .vote || mode == .spin, !isSurprise, acceptsChanges, options.count < GroupSession.maxOptions else { return false }
         if mode == .vote && isOwned(by: userID) { return true }
         return pick(of: userID) == nil
     }
@@ -311,7 +349,7 @@ public struct GroupSession: Codable, Hashable, Identifiable, Sendable {
 
     /// The group's filters' reason this place can't be added ("no fast food"), or nil.
     public func filterRule(for place: Place) -> String? {
-        guard mode != .plan, !isSurprise else { return nil }
+        guard mode == .vote || mode == .spin, !isSurprise else { return nil }
         return groupFilters?.rule(name: place.name, category: place.category)
     }
 
@@ -347,6 +385,8 @@ public struct GroupSession: Codable, Hashable, Identifiable, Sendable {
             return eligible.randomElement(using: &generator)?.id
         case .plan:
             return options.first?.id
+        case .potluck:
+            return nil
         }
     }
 

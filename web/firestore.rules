@@ -59,11 +59,26 @@ service cloud.firestore {
               && data.groupFilters.get('noCoffeeSweets', false) is bool);
       }
 
+      // A potluck: the host's dinner, where friends claim dishes (items/
+      // below). It stays open (nothing is voted on or spun), has a date and
+      // time and no places, and up to 3 co-hosts besides the creator.
+      function validPotluck(data) {
+        return data.get('mode', '') != 'potluck' || (
+          data.status == 'open'
+          && data.options.size() == 0
+          && data.meetTime is timestamp
+          && (!('hosts' in data) || (data.hosts is list && data.hosts.size() <= 3))
+          && (!('address' in data) || data.address == null || (data.address is string && data.address.size() <= 200))
+          && (!('allowsExtras' in data) || data.allowsExtras is bool)
+        );
+      }
+
       // You can only create a session as yourself.
       allow create: if signedIn()
         && request.resource.data.createdBy == request.auth.uid
         && validExpected(request.resource.data)
         && validFilters(request.resource.data)
+        && validPotluck(request.resource.data)
         && (request.resource.data.status == 'open' || isNewPlan(request.resource.data))
         && request.resource.data.options.size() <= 12;
 
@@ -114,11 +129,24 @@ service cloud.firestore {
       // Everyone else gets ONE pick per group, while it's open: they add one
       // place and record it under their own ID in picksBy. A second add fails,
       // but they can swap their pick for another place.
+      // A potluck's co-hosts can change its time, address, note, and whether
+      // guests can add their own dishes. Only the creator changes who hosts,
+      // and only the creator can end it.
+      function coHostEdits() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return before.get('mode', '') == 'potluck'
+          && request.auth.uid in before.get('hosts', [])
+          && after.diff(before).affectedKeys().hasOnly(['meetTime', 'meetTimeLabel', 'note', 'address', 'allowsExtras'])
+          && validPotluck(after);
+      }
+
       allow update: if signedIn() && (
         (resource.data.createdBy == request.auth.uid && validExpected(request.resource.data)
-          && validFilters(request.resource.data))
-        || addsMyOnePick()
-        || changesMyPick()
+          && validFilters(request.resource.data) && validPotluck(request.resource.data))
+        || coHostEdits()
+        // A potluck has no places to pick.
+        || (resource.data.get('mode', '') != 'potluck' && (addsMyOnePick() || changesMyPick()))
       );
 
       allow delete: if signedIn() && resource.data.createdBy == request.auth.uid;
@@ -225,6 +253,78 @@ service cloud.firestore {
         );
       }
 
+      // A potluck's dishes: what the host listed (and guests added, when the
+      // host allows it), and who's bringing each. Hosts (the creator and
+      // co-hosts) can change anything. Everyone else can claim something
+      // nobody has claimed, give back their own claim, add an extra they
+      // bring themselves, and rename or remove their own extra.
+      function isHost() {
+        let s = session(sessionId);
+        return s.createdBy == request.auth.uid || request.auth.uid in s.get('hosts', []);
+      }
+
+      function validItem(itemId) {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['id', 'name', 'addedBy', 'addedByID', 'claimedBy', 'claimedByID', 'claimedAt',
+                                 'status', 'reason', 'extra', 'createdAt', 'changedByID'])
+          && d.id == itemId
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 60
+          && d.addedBy is string && d.addedBy.size() <= 40
+          && d.addedByID is string
+          && d.status in ['needed', 'notNeeded']
+          && d.extra is bool
+          && (!('reason' in d) || d.reason == null || (d.reason is string && d.reason.size() <= 80))
+          && (!('claimedByID' in d) || d.claimedByID == null || d.claimedByID is string)
+          && (!('claimedBy' in d) || d.claimedBy == null || (d.claimedBy is string && d.claimedBy.size() <= 40))
+          && (!('changedByID' in d) || d.changedByID == null || d.changedByID is string);
+      }
+
+      function changesOnlyClaim() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy', 'claimedByID', 'claimedAt']);
+      }
+
+      // Take something nobody's bringing yet.
+      function claimsIt() {
+        return changesOnlyClaim()
+          && resource.data.status == 'needed'
+          && resource.data.get('claimedByID', null) == null
+          && request.resource.data.claimedByID == request.auth.uid;
+      }
+
+      // Give back your own claim.
+      function unclaimsIt() {
+        return changesOnlyClaim()
+          && resource.data.get('claimedByID', null) == request.auth.uid
+          && request.resource.data.get('claimedByID', null) == null;
+      }
+
+      function editsOwnExtra() {
+        return resource.data.extra == true
+          && resource.data.addedByID == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+      }
+
+      match /items/{itemId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && session(sessionId).get('mode', '') == 'potluck'
+          && validItem(itemId)
+          && request.resource.data.addedByID == request.auth.uid
+          && (isHost() || (
+            session(sessionId).get('allowsExtras', false) == true
+            && request.resource.data.extra == true
+            && request.resource.data.status == 'needed'
+            && request.resource.data.get('claimedByID', null) == request.auth.uid
+          ));
+        allow update: if signedIn()
+          && validItem(itemId)
+          && request.resource.data.addedByID == resource.data.addedByID
+          && (isHost() || claimsIt() || unclaimsIt() || editsOwnExtra());
+        allow delete: if signedIn() && (
+          isHost() || (resource.data.extra == true && resource.data.addedByID == request.auth.uid)
+        );
+      }
+
       // Members list: you can only add or edit yourself.
       match /members/{userId} {
         allow read: if signedIn();
@@ -241,7 +341,7 @@ service cloud.firestore {
     // per day (UTC). Anyone signed in can add exactly 1 to one known count,
     // for today (give or take a day for time zones). Only admins can read.
     function statFields() {
-      return ['activeDevices', 'newDevices', 'spins', 'groupsVote', 'groupsSpin', 'groupsPlan', 'rsvps',
+      return ['activeDevices', 'newDevices', 'spins', 'groupsVote', 'groupsSpin', 'groupsPlan', 'groupsPotluck', 'rsvps',
               'groupPicks', 'customPlaces', 'webVisitors', 'webVotes', 'webPicks',
               'eatInSpins', 'onMyWay', 'runningLate', 'tourFinished', 'tourSkipped'];
       // (countdownsStarted, everyoneHere, plansWithTime and mapsTokens are counted by
@@ -276,6 +376,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(statFields())
         && sameOrPlusOne('activeDevices') && sameOrPlusOne('newDevices') && sameOrPlusOne('spins')
         && sameOrPlusOne('groupsVote') && sameOrPlusOne('groupsSpin') && sameOrPlusOne('groupsPlan')
+        && sameOrPlusOne('groupsPotluck')
         && sameOrPlusOne('rsvps') && sameOrPlusOne('groupPicks') && sameOrPlusOne('customPlaces')
         && sameOrPlusOne('webVisitors') && sameOrPlusOne('webVotes') && sameOrPlusOne('webPicks')
         && sameOrPlusOne('eatInSpins') && sameOrPlusOne('onMyWay') && sameOrPlusOne('runningLate')

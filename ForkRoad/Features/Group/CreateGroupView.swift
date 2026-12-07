@@ -51,6 +51,12 @@ struct CreateGroupView: View {
     @State private var createdPlan: GroupSession?
     /// The same plan, kept until the share sheet has closed.
     @State private var sessionBeingShared: GroupSession?
+    // Potluck (its own kind of plan, not a way to pick a restaurant)
+    @State private var isPotluck = false
+    @State private var potluckItems: [String] = []
+    @State private var newPotluckItem = ""
+    @State private var address = ""
+    @State private var allowsExtras = true
 
     static let maxVoteOptions = GroupMode.maxStartingVoteOptions
     /// In a spin everyone adds one place, starting with you; a plan has one.
@@ -70,30 +76,34 @@ struct CreateGroupView: View {
                 modeSection
                 nameSection
 
-                switch setup {
-                case .surprise:
-                    SurpriseWheelSection(
-                        center: model.hasLocation ? model.center : nil,
-                        centerName: model.locationName,
-                        startingFilters: PlacePickerFilters(model.searchArea),
-                        startingNearby: model.places,
-                        rules: rules,
-                        search: model.placeSearch,
-                        area: $surpriseArea,
-                        filters: Binding(get: { surpriseFilters ?? PlacePickerFilters(model.searchArea) },
-                                         set: { surpriseFilters = $0 }),
-                        wheel: $wheel,
-                        isLoading: $isLoadingWheel
-                    )
-                case .vote, .spin, .plan:
-                    placesSection
-                    if usesGroupFilters { groupFiltersSection }
-                    if setup == .plan {
-                        PlanSetupRows(meetTime: $meetTime, note: $note, asksRSVP: $asksRSVP,
-                                      hasReplyBy: $hasReplyBy, replyBy: $replyBy)
+                if isPotluck {
+                    potluckSections
+                } else {
+                    switch setup {
+                    case .surprise:
+                        SurpriseWheelSection(
+                            center: model.hasLocation ? model.center : nil,
+                            centerName: model.locationName,
+                            startingFilters: PlacePickerFilters(model.searchArea),
+                            startingNearby: model.places,
+                            rules: rules,
+                            search: model.placeSearch,
+                            area: $surpriseArea,
+                            filters: Binding(get: { surpriseFilters ?? PlacePickerFilters(model.searchArea) },
+                                             set: { surpriseFilters = $0 }),
+                            wheel: $wheel,
+                            isLoading: $isLoadingWheel
+                        )
+                    case .vote, .spin, .plan:
+                        placesSection
+                        if usesGroupFilters { groupFiltersSection }
+                        if setup == .plan {
+                            PlanSetupRows(meetTime: $meetTime, note: $note, asksRSVP: $asksRSVP,
+                                          hasReplyBy: $hasReplyBy, replyBy: $replyBy)
+                        }
                     }
+                    if setup != .plan { PlanWhenSection(hasTime: $hasTime, meetTime: $meetTime) }
                 }
-                if setup != .plan { PlanWhenSection(hasTime: $hasTime, meetTime: $meetTime) }
 
                 if let errorMessage {
                     Section { Text(errorMessage).foregroundStyle(Theme.danger) }
@@ -109,7 +119,7 @@ struct CreateGroupView: View {
                 if isSingle && selected.count > 1 { selected = Array(selected.prefix(1)) }
             }
             // Don't lose your picks to a stray swipe.
-            .interactiveDismissDisabled(!selected.isEmpty)
+            .interactiveDismissDisabled(!selected.isEmpty || !potluckItems.isEmpty)
             // From a spin: "I'll pick" with that place, ready to set a time and send.
             .onAppear {
                 if let startingPlace, selected.isEmpty {
@@ -141,14 +151,24 @@ struct CreateGroupView: View {
         Section {
             ForEach(SetupMode.allCases) { option in
                 Button {
-                    withAnimation(.snappy) { setup = option }
+                    withAnimation(.snappy) {
+                        setup = option
+                        isPotluck = false
+                    }
                 } label: {
-                    SetupModeRow(option: option, isOn: setup == option)
+                    SetupModeRow(option: option, isOn: !isPotluck && setup == option)
                 }
                 .buttonStyle(.pressable)
-                .accessibilityAddTraits(setup == option ? .isSelected : [])
+                .accessibilityAddTraits(!isPotluck && setup == option ? .isSelected : [])
             }
-            if setup == .vote {
+            Button {
+                withAnimation(.snappy) { isPotluck = true }
+            } label: {
+                PotluckModeRow(isOn: isPotluck)
+            }
+            .buttonStyle(.pressable)
+            .accessibilityAddTraits(isPotluck ? .isSelected : [])
+            if setup == .vote && !isPotluck {
                 Picker("Voting closes", selection: $closesIn) {
                     Text("When I lock it in").tag(Int?.none)
                     Text("In 5 min").tag(Int?.some(5))
@@ -164,7 +184,7 @@ struct CreateGroupView: View {
 
     private var nameSection: some View {
         Section {
-            TextField(setup.defaultTitle, text: $title)
+            TextField(isPotluck ? GroupMode.potluck.defaultTitle : setup.defaultTitle, text: $title)
         } header: {
             Text("Name")
         }
@@ -272,6 +292,116 @@ struct CreateGroupView: View {
         .presentationBackground(Theme.night)
     }
 
+    // MARK: Potluck
+
+    private var potluckSuggestions: [String] {
+        PotluckBoard(potluckItems.map { PotluckItem(id: $0, name: $0, addedBy: "", addedByID: "") }).suggestions(limit: 10)
+    }
+
+    @ViewBuilder
+    private var potluckSections: some View {
+        Section {
+            DatePicker("Date & time", selection: $meetTime, in: Date()...,
+                       displayedComponents: [.date, .hourAndMinute])
+            TextField("Address", text: $address, axis: .vertical)
+                .textContentType(.fullStreetAddress)
+                .lineLimit(1...3)
+        } header: {
+            Text("When & where")
+        } footer: {
+            Text("Everyone in the potluck sees the address.")
+        }
+        .listRowBackground(Theme.surface)
+
+        Section {
+            ForEach(Array(potluckItems.enumerated()), id: \.offset) { index, item in
+                HStack(spacing: 12) {
+                    Text(item)
+                        .font(Theme.body(16, .semibold))
+                        .foregroundStyle(Theme.text)
+                    Spacer()
+                    Button {
+                        potluckItems.remove(at: index)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted)
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel("Remove \(item)")
+                }
+            }
+            HStack(spacing: 10) {
+                TextField("Add a dish or item…", text: $newPotluckItem)
+                    .submitLabel(.done)
+                    .onSubmit { addPotluckItem(newPotluckItem) }
+                Button("Add") { addPotluckItem(newPotluckItem) }
+                    .font(Theme.body(15, .bold))
+                    .foregroundStyle(Theme.accentText)
+                    .disabled(PotluckItem.cleanName(newPotluckItem).isEmpty)
+            }
+            if !potluckSuggestions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(potluckSuggestions, id: \.self) { dish in
+                            Chip(label: dish, isSelected: false) { addPotluckItem(dish) }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        } header: {
+            Text(potluckItems.isEmpty ? "What’s needed" : "What’s needed (\(potluckItems.count))")
+        } footer: {
+            Text("Friends claim these. Name the dish (“Mashed potatoes”), or keep it loose (“A dessert”). You can add more later.")
+        }
+        .listRowBackground(Theme.surface)
+
+        Section {
+            Toggle("Guests can add their own", isOn: $allowsExtras)
+                .tint(Theme.saffron)
+        } footer: {
+            Text("Like “I’m bringing deviled eggs”. Extras show up apart from your list.")
+        }
+        .listRowBackground(Theme.surface)
+
+        Section {
+            TextField("Optional, like “Bring a container for leftovers”", text: $note, axis: .vertical)
+                .lineLimit(1...4)
+        } header: {
+            Text("Note for the group")
+        }
+        .listRowBackground(Theme.surface)
+    }
+
+    private func addPotluckItem(_ text: String) {
+        let clean = PotluckItem.cleanName(text)
+        newPotluckItem = ""
+        guard !clean.isEmpty, potluckItems.count < PotluckItem.maxItems else { return }
+        let key = PotluckBoard.matchKey(clean)
+        guard !potluckItems.contains(where: { PotluckBoard.matchKey($0) == key }) else { return }
+        potluckItems.append(clean)
+    }
+
+    private func createPotluck(displayName: String) {
+        startTaps += 1
+        isCreating = true
+        errorMessage = nil
+        // Something typed but not added yet still counts.
+        addPotluckItem(newPotluckItem)
+        Task {
+            defer { isCreating = false }
+            do {
+                let session = try await GroupService.shared.createPotluck(
+                    title: groupTitle, meetTime: meetTime, address: address, note: note,
+                    allowsExtras: allowsExtras, items: potluckItems, displayName: displayName)
+                // Share the invite first; onCreated runs when the sheet closes.
+                sessionBeingShared = session
+                createdPlan = session
+            } catch {
+                errorMessage = GroupService.message(for: error)
+            }
+        }
+    }
+
     // MARK: Start
 
     /// Where things stand, and Start (greyed out with the reason until ready).
@@ -284,7 +414,7 @@ struct CreateGroupView: View {
             Button { create() } label: {
                 HStack(spacing: 8) {
                     if isCreating { ProgressView().tint(Theme.onSaffron) }
-                    Text(setup.startTitle)
+                    Text(isPotluck ? "Create & invite" : setup.startTitle)
                 }
                 .font(Theme.display(17))
                 .foregroundStyle(canCreate ? Theme.onSaffron : Theme.muted)
@@ -305,6 +435,13 @@ struct CreateGroupView: View {
 
     /// What's missing, or what you're about to start.
     private var statusLine: String {
+        if isPotluck {
+            if meetTime.timeIntervalSinceNow <= 0 { return "Pick a time that hasn’t passed" }
+            if address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Add the address" }
+            let count = potluckItems.count
+            return count == 0 ? MeetTimes.label(for: meetTime)
+                : "\(plural(count, "thing")) on the list · \(MeetTimes.label(for: meetTime))"
+        }
         if setup != .plan && hasTime && meetTime.timeIntervalSinceNow <= 0 { return "Pick a time that hasn’t passed" }
         if !picksBreakingFilters.isEmpty { return "A place doesn’t fit your group filters" }
         switch setup {
@@ -325,6 +462,10 @@ struct CreateGroupView: View {
     }
 
     private var canCreate: Bool {
+        if isPotluck {
+            return meetTime.timeIntervalSinceNow > 0
+                && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
         if setup != .plan && hasTime && meetTime.timeIntervalSinceNow <= 0 { return false }
         if !picksBreakingFilters.isEmpty { return false }
         switch setup {
@@ -338,7 +479,8 @@ struct CreateGroupView: View {
     /// What you typed, or the default name.
     private var groupTitle: String {
         let typed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return typed.isEmpty ? setup.defaultTitle : String(typed.prefix(60))
+        if typed.isEmpty { return isPotluck ? GroupMode.potluck.defaultTitle : setup.defaultTitle }
+        return String(typed.prefix(60))
     }
 
     private func toggle(_ place: Place) {
@@ -353,6 +495,11 @@ struct CreateGroupView: View {
 
     /// What goes to the group chat: the plan, the time, the note, and the link.
     private func planMessage(_ plan: GroupSession) -> String {
+        if plan.isPotluck {
+            var text = GroupWording.inviteText(plan)
+            if let url = GroupLinks.webURL(sessionID: plan.id, host: AppConfig.webHost) { text += "\n\(url.absoluteString)" }
+            return text
+        }
         guard let winner = plan.winner else { return plan.title }
         return GroupLobbyView.planText(plan, winner: winner, note: plan.note)
     }
@@ -379,6 +526,7 @@ struct CreateGroupView: View {
 
     private func create() {
         guard let name = Identity.displayName, canCreate else { return }
+        if isPotluck { return createPotluck(displayName: name) }
         startTaps += 1
         isCreating = true
         errorMessage = nil
@@ -486,5 +634,38 @@ private struct PickerSheetContent: View {
                 .background(Theme.night)
             }
         }
+    }
+}
+
+/// "Potluck" in the list of ways to start a plan (looks like `SetupModeRow`).
+private struct PotluckModeRow: View {
+    let isOn: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "fork.knife")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(isOn ? Theme.onSaffron : Theme.accentText)
+                .frame(width: 36, height: 36)
+                .background(isOn ? Theme.saffron : Theme.accentSoft,
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Potluck")
+                    .font(Theme.body(16, .semibold))
+                    .foregroundStyle(Theme.text)
+                Text("You host, everyone brings something")
+                    .font(Theme.body(13))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 20))
+                .foregroundStyle(isOn ? Theme.saffron : Theme.muted.opacity(0.4))
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 }

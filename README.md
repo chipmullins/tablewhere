@@ -21,6 +21,7 @@ I designed, built, and maintain it myself. It's [live on the App Store](https://
 
 - **Solo:** browse nearby restaurants on a map with cuisine, diet, distance, and fast-food filters. Spin for a random pick that skips blacklisted and recently picked places, or spin home-cooked meals instead. On iOS, lists sync through iCloud. On Android they stay on the phone for now.
 - **Groups:** four decision modes: vote, spin everyone's picks, random spin, or a fixed pick. Friends join from a link in any browser or from an iMessage thread. No account is required.
+- **Potlucks:** the host lists the dishes, and friends claim them in the app or the browser. Guests can add extras, up to three co-hosts can edit the list, and anyone who claimed an item hears when a host marks it not needed. Firestore rules enforce one person per dish.
 - **Plans:** set a meet time and get a leave-by reminder based on live traffic. The Lock Screen countdown is started by the server, and the group shares arrival times without sharing anyone's location.
 
 ## Architecture

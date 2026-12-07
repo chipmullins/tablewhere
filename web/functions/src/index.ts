@@ -8,6 +8,7 @@
  *   sessions/{sessionId}/rsvps/{uid}     { userID, name, going, guests, answeredAt }  ("I'll pick" plans)
  *   sessions/{sessionId}/devices/{uid}   Lock Screen countdown settings + ActivityKit tokens (1.1, private)
  *   sessions/{sessionId}/eta/{uid}       "On my way": { name, eta, etaLabel, status, lateMinutes, lateNote } (1.1)
+ *   sessions/{sessionId}/items/{itemId}  Potluck dishes: { name, addedBy(ID), claimedBy(ID), status, reason, extra }
  *
  * Every handler catches its own errors: a failed push is logged, never retried or thrown.
  */
@@ -356,6 +357,11 @@ export const onSessionUpdated = onDocumentUpdated({ document: "sessions/{session
     const sessionId = event.params.sessionId;
     await liveActivityChanges(event.data!.after.ref, before, after);
     await countPlan(event.data!.after.ref, after);
+    // A potluck stays open: nothing is voted on or decided.
+    if (after.mode === "potluck") {
+      await potluckSessionChanges(sessionId, before, after);
+      return;
+    }
     const creator = str(after.createdBy);
     const except = creator ? [creator] : [];
 
@@ -756,3 +762,114 @@ export const closeRSVPs = onSchedule("every 15 minutes", async () => {
     logger.error("closeRSVPs failed", { err });
   }
 });
+
+// MARK: - Potluck: who's bringing what
+
+/** The creator and co-hosts. */
+function hostIDs(session: DocumentData): string[] {
+  const creator = str(session.createdBy);
+  const coHosts = Array.isArray(session.hosts) ? (session.hosts as unknown[]).filter((h): h is string => typeof h === "string") : [];
+  return [...new Set([...(creator ? [creator] : []), ...coHosts])];
+}
+
+/** "5 of 8 claimed": the host's list (not extras), leaving out what isn't needed anymore. */
+async function potluckProgress(sessionId: string): Promise<string | undefined> {
+  const snap = await db.collection("sessions").doc(sessionId).collection("items").get();
+  const listed = snap.docs.map((d) => d.data()).filter((i) => i.extra !== true && i.status === "needed");
+  if (listed.length === 0) return undefined;
+  const claimed = listed.filter((i) => str(i.claimedByID)).length;
+  return `${claimed} of ${listed.length} claimed`;
+}
+
+/**
+ * The potluck's details changed: a new co-host hears they're one; a new
+ * time or address goes to everyone but the hosts (they made the change).
+ */
+async function potluckSessionChanges(sessionId: string, before: DocumentData, after: DocumentData): Promise<void> {
+  const title = sessionTitle(after);
+  const hosts = hostIDs(after);
+  const oldHosts = new Set(hostIDs(before));
+  const added = hosts.filter((h) => !oldHosts.has(h));
+  if (added.length > 0) {
+    const to = await recipients(sessionId, { only: added });
+    const by = str(after.createdByName) ?? "The host";
+    await send(sessionId, to, title, `${by} made you a co-host. You can change the list, the time, and the address.`);
+  }
+  const label = str(after.meetTimeLabel);
+  if (label && label !== str(before.meetTimeLabel)) {
+    const to = await recipients(sessionId, { except: hosts });
+    await send(sessionId, to, title, `New time: ${label}`, { collapse: "potluck-time" });
+  }
+  const address = str(after.address);
+  if (address && address !== str(before.address)) {
+    const to = await recipients(sessionId, { except: hosts });
+    await send(sessionId, to, title, `New address: ${address}`, { collapse: "potluck-address" });
+  }
+}
+
+/**
+ * A dish changed. Whoever was bringing something that's not needed anymore
+ * hears (unless they made the change); hosts hear, quietly, when someone
+ * claims something or gives it back; and when a host adds to the list,
+ * everyone else hears, quietly.
+ */
+export const onPotluckItemWritten = onDocumentWritten(
+  "sessions/{sessionId}/items/{itemId}",
+  async (event) => {
+    try {
+      const before = event.data?.before.data();
+      const after = event.data?.after.data();
+      if (!after) return;  // removed: no push
+      const sessionId = event.params.sessionId;
+      const session = (await db.collection("sessions").doc(sessionId).get()).data();
+      if (!session || session.mode !== "potluck") return;
+      const title = sessionTitle(session);
+      const name = str(after.name) ?? "something";
+      const hosts = hostIDs(session);
+      const claimer = str(after.claimedByID);
+      const oldClaimer = str(before?.claimedByID);
+
+      // 1. Not needed anymore.
+      if (before && before.status === "needed" && after.status === "notNeeded") {
+        if (claimer && claimer !== str(after.changedByID)) {
+          const to = await recipients(sessionId, { only: [claimer] });
+          const reason = str(after.reason);
+          await send(sessionId, to, title,
+            `${name} isn't needed anymore${reason ? ` (${reason})` : ""}. No need to bring it.`);
+        }
+        return;
+      }
+      if (after.status !== "needed") return;
+
+      // 2. Someone's bringing it.
+      if (claimer && claimer !== oldClaimer) {
+        const to = await recipients(sessionId, { only: hosts.filter((h) => h !== claimer) });
+        if (to.length === 0) return;
+        const who = str(after.claimedBy) ?? "Someone";
+        const what = after.extra === true ? `${who} is bringing ${name} (extra)` : `${who} is bringing ${name}`;
+        const progress = after.extra === true ? undefined : await potluckProgress(sessionId);
+        await send(sessionId, to, title, progress ? `${what} · ${progress}` : what, { collapse: "potluck", quiet: true });
+        return;
+      }
+
+      // 3. Given back: it's open again.
+      if (before && oldClaimer && !claimer) {
+        const to = await recipients(sessionId, { only: hosts.filter((h) => h !== oldClaimer) });
+        if (to.length === 0) return;
+        const who = str(before.claimedBy) ?? "Someone";
+        await send(sessionId, to, title, `${who} isn't bringing ${name} anymore. It's back on the list.`,
+          { collapse: "potluck", quiet: true });
+        return;
+      }
+
+      // 4. New on the host's list.
+      if (!before && after.extra !== true && !claimer) {
+        const adder = str(after.addedByID);
+        const to = await recipients(sessionId, { except: adder ? [adder] : [] });
+        await send(sessionId, to, title, `New on the list: ${name}. Tap to claim it.`, { collapse: "potluck-new", quiet: true });
+      }
+    } catch (err) {
+      logger.error("onPotluckItemWritten failed", { params: event.params, err });
+    }
+  },
+);

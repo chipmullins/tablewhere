@@ -36,6 +36,7 @@ const FIELDS = [
   ["groupsVote", "Group votes"],
   ["groupsSpin", "Group spins"],
   ["groupsPlan", "Plans sent (I’ll pick)"],
+  ["groupsPotluck", "Potlucks started"],
   ["rsvps", "RSVPs"],
   ["groupPicks", "Places added to groups"],
   ["customPlaces", "Own restaurants added"],
@@ -168,14 +169,15 @@ function renderTiles() {
   const today = rows[rows.length - 1] || {};
   const avg = rows.length ? sum("activeDevices") / rows.length : 0;
   const range = `last ${days} days`;
-  const started = sum("groupsVote") + sum("groupsSpin") + sum("groupsPlan");
+  const started = sum("groupsVote") + sum("groupsSpin") + sum("groupsPlan") + sum("groupsPotluck");
   $("tiles").replaceChildren(
     tile("Active today", fmt(today.activeDevices || 0), "devices that opened Tablewhere"),
     tile("Daily active", avg < 10 ? avg.toFixed(1) : fmt(Math.round(avg)), `average, ${range}`),
     tile("New devices", fmt(sum("newDevices")), range),
     tile("Spins", fmt(sum("spins")), range),
-    tile("Groups started", fmt(sum("groupsVote") + sum("groupsSpin") + sum("groupsPlan")),
-      `${plural(sum("groupsVote"), "vote")} · ${plural(sum("groupsSpin"), "spin")} · ${plural(sum("groupsPlan"), "plan")}`),
+    tile("Groups started", fmt(sum("groupsVote") + sum("groupsSpin") + sum("groupsPlan") + sum("groupsPotluck")),
+      `${plural(sum("groupsVote"), "vote")} · ${plural(sum("groupsSpin"), "spin")} · ${plural(sum("groupsPlan"), "plan")}` +
+      (sum("groupsPotluck") ? ` · ${plural(sum("groupsPotluck"), "potluck")}` : "")),
     tile("Web visitors", fmt(sum("webVisitors")), `friends without the app, ${range}`),
     tile("Groups that became plans", pct(sum("plansWithTime"), started),
       `${plural(sum("plansWithTime"), "plan")} with a time, of ${plural(started, "group")}`),
@@ -192,7 +194,7 @@ function renderTiles() {
 const CHARTS = [
   { title: "Active devices", key: "activeDevices" },
   { title: "Spins", key: "spins" },
-  { title: "Groups started", key: (r) => r.groupsVote + r.groupsSpin + (r.groupsPlan || 0), note: "votes + spins + plans" },
+  { title: "Groups started", key: (r) => r.groupsVote + r.groupsSpin + (r.groupsPlan || 0) + (r.groupsPotluck || 0), note: "votes + spins + plans + potlucks" },
   { title: "Web visitors", key: "webVisitors" },
   { title: "Plans with a time", key: "plansWithTime" },
   { title: "Lock Screen countdowns", key: "countdownsStarted" },

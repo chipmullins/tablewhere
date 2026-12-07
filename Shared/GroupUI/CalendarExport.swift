@@ -32,6 +32,25 @@ enum CalendarExport {
         event.calendar = store.defaultCalendarForNewEvents
         try store.save(event, span: .thisEvent)
     }
+
+    /// A potluck: the host's address, and what you're bringing in the notes.
+    static func addPotluck(session: GroupSession, meetTime: Date, bringing: [String]) async throws {
+        let store = EKEventStore()
+        guard try await store.requestWriteOnlyAccessToEvents() else { throw Failure.notAllowed }
+
+        let event = EKEvent(eventStore: store)
+        event.title = session.title
+        event.startDate = meetTime
+        event.endDate = meetTime.addingTimeInterval(3 * 3600)
+        event.location = session.trimmedAddress
+        var notes: [String] = []
+        if !bringing.isEmpty { notes.append("You’re bringing: \(bringing.joined(separator: ", "))") }
+        if let note = session.trimmedNote { notes.append("Note from \(session.createdByName): \(note)") }
+        notes.append("Potluck on Tablewhere.")
+        event.notes = notes.joined(separator: "\n")
+        event.calendar = store.defaultCalendarForNewEvents
+        try store.save(event, span: .thisEvent)
+    }
 }
 
 /// "Add to Calendar" → "Added to your calendar".
