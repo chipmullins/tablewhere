@@ -68,7 +68,7 @@ struct PotluckExtraSheet: View {
                     .disabled(clean.isEmpty)
 
                     Text(asHost
-                         ? "It goes on the list with your name on it."
+                         ? "It shows under who’s bringing what. If plans change, it comes off instead of going on the list for someone else."
                          : "Everyone in the potluck sees what you’re bringing. You can change it later.")
                         .font(Theme.body(13))
                         .foregroundStyle(Theme.muted)
@@ -294,7 +294,7 @@ struct PotluckDetailsSheet: View {
 }
 
 /// Who's coming: the hosts, then everyone else with what they're bringing.
-/// The creator makes someone a co-host (up to 3) or takes it back.
+/// The creator makes someone a planner (a co-host, up to 3) or takes it back.
 struct PotluckPeopleSheet: View {
     let session: GroupSession
     let members: [GroupMember]
@@ -324,7 +324,7 @@ struct PotluckPeopleSheet: View {
                 Section {
                     ForEach(hosts) { member in row(member) }
                 } header: {
-                    Text("Hosts · \(hosts.count) of \(GroupSession.maxCoHosts + 1)")
+                    Text(session.coHosts.isEmpty ? "Host" : "Host & planners · \(session.coHosts.count) of \(GroupSession.maxCoHosts)")
                 }
                 .listRowBackground(Theme.surface)
 
@@ -339,8 +339,8 @@ struct PotluckPeopleSheet: View {
                     Text("Guests · \(guests.count)")
                 } footer: {
                     Text(isCreator
-                         ? "Co-hosts can add to what’s needed, mark things not needed, change anyone’s dish, and edit the time, address, and note. Only you can end the potluck or change who hosts."
-                         : "Hosts can change the list and the details.")
+                         ? "Make up to \(GroupSession.maxCoHosts) people planners (tap ⋯ next to their name). Planners can add to what’s needed, mark things not needed, change anyone’s dish, and edit the time, address, and note. Only you can end the potluck or choose planners."
+                         : "The host and planners can change the list and the details.")
                 }
                 .listRowBackground(Theme.surface)
             }
@@ -374,14 +374,14 @@ struct PotluckPeopleSheet: View {
             if isTheCreator {
                 badge("Host", fill: Theme.saffron, ink: Theme.onSaffron)
             } else if isCoHost {
-                badge("Co-host", fill: Theme.accentSoft, ink: Theme.accentText)
+                badge("Planner", fill: Theme.accentSoft, ink: Theme.accentText)
             }
             if isCreator && !isTheCreator {
                 Menu {
                     if isCoHost {
-                        Button("Remove co-host", systemImage: "star.slash") { onSetHost(member.id, false) }
+                        Button("Remove as planner", systemImage: "star.slash") { onSetHost(member.id, false) }
                     } else {
-                        Button("Make co-host", systemImage: "star") { onSetHost(member.id, true) }
+                        Button("Make a planner", systemImage: "star") { onSetHost(member.id, true) }
                             .disabled(!canAddCoHost)
                     }
                 } label: {

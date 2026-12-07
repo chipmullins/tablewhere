@@ -2188,7 +2188,8 @@ function renderPotluck() {
   $("pl-title").textContent = session.title || "Potluck";
   const coHosts = (Array.isArray(session.hosts) ? session.hosts : [])
     .map((id) => members.find((m) => m.id === id)?.name).filter(Boolean);
-  $("pl-hosts").textContent = `Hosted by ${joinNames([personName(session.createdBy, session.createdByName) || "the host", ...coHosts])}`;
+  const hostName = personName(session.createdBy, session.createdByName) || "the host";
+  $("pl-hosts").textContent = coHosts.length ? `Hosted by ${hostName}, planning with ${joinNames(coHosts)}` : `Hosted by ${hostName}`;
   const name = myName();
   $("pl-you-row").hidden = !name;
   $("pl-you").textContent = name ? `You’re ${name}.` : "";
@@ -2211,8 +2212,6 @@ function renderPotluck() {
   $("pl-apple-maps").href = `https://maps.apple.com/?daddr=${q}`;
   $("pl-google-maps").href = `https://www.google.com/maps/dir/?api=1&destination=${q}`;
   if (!isApple && address) {
-    $("pl-google-maps").className = "btn light";
-    $("pl-apple-maps").className = "btn ghost";
     $("pl-google-maps").after($("pl-apple-maps"));
   }
   $("pl-calendar").hidden = !meet || meet.getTime() < Date.now() - 15 * 60 * 1000;
@@ -2258,7 +2257,7 @@ function renderPotluck() {
     const who = personName(item.claimedByID, item.claimedBy) || "Someone";
     const parts = [mine ? "You" : who];
     if (item.claimedByID === session.createdBy) parts.push("Host");
-    else if ((session.hosts || []).includes(item.claimedByID)) parts.push("Co-host");
+    else if ((session.hosts || []).includes(item.claimedByID)) parts.push("Planner");
     if (item.extra) parts.push("Extra");
     bringing.append(potluckRow({
       name: item.name,

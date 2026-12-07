@@ -793,7 +793,7 @@ async function potluckSessionChanges(sessionId: string, before: DocumentData, af
   if (added.length > 0) {
     const to = await recipients(sessionId, { only: added });
     const by = str(after.createdByName) ?? "The host";
-    await send(sessionId, to, title, `${by} made you a co-host. You can change the list, the time, and the address.`);
+    await send(sessionId, to, title, `${by} made you a planner. You can change the list, the time, and the address.`);
   }
   // New time: the day-before reminder goes out again for the new day.
   const beforeTime = before.meetTime instanceof Timestamp ? before.meetTime.toMillis() : undefined;

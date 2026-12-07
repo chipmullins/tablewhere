@@ -462,7 +462,7 @@ await test("Potluck: shows what's needed, who's bringing what, and what's not ne
   const sub = await page.$eval("#pl-bringing .pl-row .sub", (e) => e.textContent);
   assert(sub === "Chip · Host", `sub: ${sub}`);
   assert((await page.textContent("#pl-progress-line")) === "2 of 4 claimed", "progress");
-  assert((await page.textContent("#pl-hosts")) === "Hosted by Chip & Sam", "hosts");
+  assert((await page.textContent("#pl-hosts")) === "Hosted by Chip, planning with Sam", "hosts");
   assert((await page.textContent("#pl-not-needed .sub")).includes("Rob’s bringing a cooler"), "reason");
   assert(await page.isVisible("#pl-extra"), "extras on");
   assert((await page.getAttribute("#pl-apple-maps", "href")).includes("12%20Elm%20St"), "directions");
