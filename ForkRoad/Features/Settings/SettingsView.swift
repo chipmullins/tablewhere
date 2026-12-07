@@ -215,7 +215,10 @@ struct SettingsView: View {
 
     private func saveName() {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        if !trimmed.isEmpty { Identity.displayName = trimmed }
+        guard !trimmed.isEmpty, trimmed != Identity.displayName else { return }
+        Identity.displayName = trimmed
+        // Potlucks you're in show your new name on what you're bringing.
+        Task { await GroupService.shared.renameInPotlucks(to: trimmed) }
     }
 
     private func clearHistory() {

@@ -794,6 +794,12 @@ async function potluckSessionChanges(sessionId: string, before: DocumentData, af
     const by = str(after.createdByName) ?? "The host";
     await send(sessionId, to, title, `${by} made you a co-host. You can change the list, the time, and the address.`);
   }
+  // New time: the day-before reminder goes out again for the new day.
+  const beforeTime = before.meetTime instanceof Timestamp ? before.meetTime.toMillis() : undefined;
+  const afterTime = after.meetTime instanceof Timestamp ? after.meetTime.toMillis() : undefined;
+  if (beforeTime !== afterTime && after.potluckReminded === true) {
+    await db.collection("sessions").doc(sessionId).update({ potluckReminded: FieldValue.delete() });
+  }
   const label = str(after.meetTimeLabel);
   if (label && label !== str(before.meetTimeLabel)) {
     const to = await recipients(sessionId, { except: hosts });
@@ -818,15 +824,29 @@ export const onPotluckItemWritten = onDocumentWritten(
     try {
       const before = event.data?.before.data();
       const after = event.data?.after.data();
-      if (!after) return;  // removed: no push
       const sessionId = event.params.sessionId;
       const session = (await db.collection("sessions").doc(sessionId).get()).data();
       if (!session || session.mode !== "potluck") return;
       const title = sessionTitle(session);
-      const name = str(after.name) ?? "something";
       const hosts = hostIDs(session);
-      const claimer = str(after.claimedByID);
       const oldClaimer = str(before?.claimedByID);
+
+      // 0. A host took it off the list while someone was bringing it.
+      // (Removals mark removedByID first; ending the potluck or leaving doesn't.)
+      if (!after) {
+        const remover = str(before?.removedByID);
+        if (before && before.status === "needed" && oldClaimer && remover && remover !== oldClaimer) {
+          const to = await recipients(sessionId, { only: [oldClaimer] });
+          const what = str(before.name) ?? "Something you were bringing";
+          await send(sessionId, to, title, `The host took ${what} off the list. No need to bring it.`);
+        }
+        return;
+      }
+      const name = str(after.name) ?? "something";
+      const claimer = str(after.claimedByID);
+      const changer = str(after.changedByID);
+      // Only marks removedByID before a removal: nothing to say yet.
+      if (before && str(after.removedByID) && !str(before.removedByID)) return;
 
       // 1. Not needed anymore.
       if (before && before.status === "needed" && after.status === "notNeeded") {
@@ -839,6 +859,15 @@ export const onPotluckItemWritten = onDocumentWritten(
         return;
       }
       if (after.status !== "needed") return;
+
+      // 1b. A host renamed what you're bringing.
+      const oldName = str(before?.name);
+      if (before && oldName && oldName !== name && claimer && claimer === oldClaimer && changer && changer !== claimer) {
+        const to = await recipients(sessionId, { only: [claimer] });
+        await send(sessionId, to, title, `${oldName} is now “${name}” on the list. You're still bringing it.`,
+          { collapse: `potluck-rename-${event.params.itemId}` });
+        return;
+      }
 
       // 2. Someone's bringing it.
       if (claimer && claimer !== oldClaimer) {
@@ -853,7 +882,12 @@ export const onPotluckItemWritten = onDocumentWritten(
 
       // 3. Given back: it's open again.
       if (before && oldClaimer && !claimer) {
-        const to = await recipients(sessionId, { only: hosts.filter((h) => h !== oldClaimer) });
+        // A host took you off it: tell you, so you don't bring it anyway.
+        if (changer && changer !== oldClaimer) {
+          const me = await recipients(sessionId, { only: [oldClaimer] });
+          await send(sessionId, me, title, `You're off ${name}, so no need to bring it. It's back on the list.`);
+        }
+        const to = await recipients(sessionId, { only: hosts.filter((h) => h !== oldClaimer && h !== changer) });
         if (to.length === 0) return;
         const who = str(before.claimedBy) ?? "Someone";
         await send(sessionId, to, title, `${who} isn't bringing ${name} anymore. It's back on the list.`,
@@ -869,6 +903,116 @@ export const onPotluckItemWritten = onDocumentWritten(
       }
     } catch (err) {
       logger.error("onPotluckItemWritten failed", { params: event.params, err });
+    }
+  },
+);
+
+// MARK: - Potluck: the day before
+
+const HOUR = 60 * 60 * 1000;
+
+/**
+ * About a day before a potluck, everyone gets a reminder: what they're
+ * bringing, or (if nothing) what's still needed. Runs every 15 minutes and
+ * sends once per potluck; a new time sends it again for the new day.
+ * A potluck set up less than a day ahead gets no reminder.
+ */
+export const potluckReminders = onSchedule("every 15 minutes", async () => {
+  try {
+    const now = Date.now();
+    const due = await db.collection("sessions")
+      .where("meetTime", ">", Timestamp.fromMillis(now + 20 * HOUR))
+      .where("meetTime", "<=", Timestamp.fromMillis(now + 24 * HOUR))
+      .get();
+    for (const doc of due.docs) {
+      const session = doc.data();
+      if (session.mode !== "potluck" || session.status !== "open" || session.potluckReminded === true) continue;
+      const created = session.createdAt instanceof Timestamp ? session.createdAt.toMillis() : 0;
+      // Mark first, so two runs never both send it.
+      const claimed = await db.runTransaction(async (tx) => {
+        const fresh = await tx.get(doc.ref);
+        if (!fresh.exists || fresh.get("potluckReminded") === true) return false;
+        tx.update(doc.ref, { potluckReminded: true });
+        return true;
+      });
+      if (!claimed) continue;
+      // Set up less than a day ahead: they already know it's soon.
+      if (created > (session.meetTime as Timestamp).toMillis() - 24 * HOUR) continue;
+      await remindPotluck(doc.id, session);
+    }
+  } catch (err) {
+    logger.error("potluckReminders failed", { err });
+  }
+});
+
+async function remindPotluck(sessionId: string, session: DocumentData): Promise<void> {
+  const title = sessionTitle(session);
+  const items = (await db.collection("sessions").doc(sessionId).collection("items").get()).docs
+    .map((d) => d.data())
+    .filter((i) => i.status === "needed");
+  const bringing = new Map<string, string[]>();
+  for (const item of items) {
+    const who = str(item.claimedByID);
+    const name = str(item.name);
+    if (!who || !name) continue;
+    bringing.set(who, [...(bringing.get(who) ?? []), name]);
+  }
+  const open = items.filter((i) => i.extra !== true && !str(i.claimedByID)).length;
+  const everyone = await recipients(sessionId, {});
+  const where = str(session.address);
+  const hosts = new Set(hostIDs(session));
+  for (const person of everyone) {
+    const mine = bringing.get(person.uid) ?? [];
+    let body: string;
+    if (mine.length > 0) {
+      body = `Tomorrow! You're bringing ${listText(mine)}.`;
+    } else if (open > 0) {
+      body = hosts.has(person.uid)
+        ? `Tomorrow! ${open} ${open === 1 ? "dish still needs" : "dishes still need"} someone.`
+        : `Tomorrow! ${open} ${open === 1 ? "dish still needs" : "dishes still need"} someone. Tap to claim one.`;
+    } else {
+      body = "Tomorrow! Everything's claimed.";
+    }
+    if (where) body += ` ${where}`;
+    await send(sessionId, [person], title, body.slice(0, 240));
+  }
+}
+
+function listText(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+}
+
+// MARK: - Potluck: changing your name
+
+/**
+ * When someone's name changes in a potluck, their name on the dishes they
+ * added or claimed follows (the apps also show the current name as they read).
+ */
+export const onPotluckMemberRenamed = onDocumentUpdated(
+  "sessions/{sessionId}/members/{uid}",
+  async (event) => {
+    try {
+      const before = str(event.data?.before.get("name"));
+      const after = str(event.data?.after.get("name"));
+      if (!after || before === after) return;
+      const { sessionId, uid } = event.params;
+      const sessionRef = db.collection("sessions").doc(sessionId);
+      const session = (await sessionRef.get()).data();
+      if (!session || session.mode !== "potluck") return;
+      const items = sessionRef.collection("items");
+      const [claimed, added] = await Promise.all([
+        items.where("claimedByID", "==", uid).get(),
+        items.where("addedByID", "==", uid).get(),
+      ]);
+      const batch = db.batch();
+      for (const doc of claimed.docs) batch.update(doc.ref, { claimedBy: after.slice(0, 40) });
+      for (const doc of added.docs) batch.update(doc.ref, { addedBy: after.slice(0, 40) });
+      if (session.createdBy === uid) batch.update(sessionRef, { createdByName: after.slice(0, 40) });
+      await batch.commit();
+    } catch (err) {
+      logger.error("onPotluckMemberRenamed failed", { params: event.params, err });
     }
   },
 );

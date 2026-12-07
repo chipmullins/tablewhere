@@ -262,7 +262,7 @@ service cloud.firestore {
       function validItem(itemId) {
         let d = request.resource.data;
         return d.keys().hasOnly(['id', 'name', 'addedBy', 'addedByID', 'claimedBy', 'claimedByID', 'claimedAt',
-                                 'status', 'reason', 'extra', 'createdAt', 'changedByID'])
+                                 'status', 'reason', 'extra', 'createdAt', 'changedByID', 'removedByID'])
           && d.id == itemId
           && d.name is string && d.name.size() > 0 && d.name.size() <= 60
           && d.addedBy is string && d.addedBy.size() <= 40
@@ -272,16 +272,30 @@ service cloud.firestore {
           && (!('reason' in d) || d.reason == null || (d.reason is string && d.reason.size() <= 80))
           && (!('claimedByID' in d) || d.claimedByID == null || d.claimedByID is string)
           && (!('claimedBy' in d) || d.claimedBy == null || (d.claimedBy is string && d.claimedBy.size() <= 40))
-          && (!('changedByID' in d) || d.changedByID == null || d.changedByID is string);
+          && (!('changedByID' in d) || d.changedByID == null || d.changedByID is string)
+          && (!('removedByID' in d) || d.removedByID == null || d.removedByID is string);
+      }
+
+      // Who made a change is always you (so the right person hears about it).
+      function stampsMe() {
+        let keys = request.resource.data.diff(resource.data).affectedKeys();
+        return !keys.hasAny(['changedByID']) || request.resource.data.changedByID == request.auth.uid;
       }
 
       function changesOnlyClaim() {
-        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy', 'claimedByID', 'claimedAt']);
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy', 'claimedByID', 'claimedAt', 'changedByID'])
+          && stampsMe();
+      }
+
+      // Guests can't claim, give back, or add once the potluck has started.
+      function notStarted() {
+        return request.time < session(sessionId).meetTime;
       }
 
       // Take something nobody's bringing yet.
       function claimsIt() {
         return changesOnlyClaim()
+          && notStarted()
           && resource.data.status == 'needed'
           && resource.data.get('claimedByID', null) == null
           && request.resource.data.claimedByID == request.auth.uid;
@@ -290,6 +304,7 @@ service cloud.firestore {
       // Give back your own claim.
       function unclaimsIt() {
         return changesOnlyClaim()
+          && notStarted()
           && resource.data.get('claimedByID', null) == request.auth.uid
           && request.resource.data.get('claimedByID', null) == null;
       }
@@ -297,7 +312,8 @@ service cloud.firestore {
       function editsOwnExtra() {
         return resource.data.extra == true
           && resource.data.addedByID == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'changedByID'])
+          && stampsMe();
       }
 
       match /items/{itemId} {
@@ -308,6 +324,7 @@ service cloud.firestore {
           && request.resource.data.addedByID == request.auth.uid
           && (isHost() || (
             session(sessionId).get('allowsExtras', false) == true
+            && notStarted()
             && request.resource.data.extra == true
             && request.resource.data.status == 'needed'
             && request.resource.data.get('claimedByID', null) == request.auth.uid
@@ -317,7 +334,7 @@ service cloud.firestore {
           && request.resource.data.addedByID == resource.data.addedByID
           && (isHost() || claimsIt() || unclaimsIt() || editsOwnExtra());
         allow delete: if signedIn() && (
-          isHost() || (resource.data.extra == true && resource.data.addedByID == request.auth.uid)
+          isHost() || (resource.data.extra == true && resource.data.addedByID == request.auth.uid && notStarted())
         );
       }
 

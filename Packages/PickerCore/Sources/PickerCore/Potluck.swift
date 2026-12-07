@@ -89,6 +89,18 @@ public struct PotluckBoard: Sendable {
         }
     }
 
+    /// The same list with each person's current name (by ID), since someone
+    /// may have changed their name after adding or claiming a dish.
+    public func withCurrentNames(_ names: [String: String]) -> PotluckBoard {
+        guard !names.isEmpty else { return self }
+        return PotluckBoard(items.map { item in
+            var item = item
+            if let name = names[item.addedByID], !name.isEmpty { item.addedBy = name }
+            if let id = item.claimedByID, let name = names[id], !name.isEmpty { item.claimedBy = name }
+            return item
+        })
+    }
+
     /// On the list and nobody's bringing it yet.
     public var stillNeeded: [PotluckItem] { items.filter { $0.isNeeded && !$0.isClaimed } }
 

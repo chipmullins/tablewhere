@@ -91,4 +91,23 @@ final class PotluckTests: XCTestCase {
         XCTAssertNil(session.pickWinner(votes: []))
         XCTAssertEqual(GroupMode.potluck.defaultTitle, "Potluck")
     }
+
+    func testLockedOnceItStarts() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let session = GroupSession(id: "s", title: "Potluck", joinCode: "K7Q4MZ", createdBy: "host",
+                                   createdByName: "Chip", mode: .potluck, options: [], meetTime: start)
+        XCTAssertFalse(session.potluckStarted(now: start.addingTimeInterval(-60)))
+        XCTAssertTrue(session.potluckStarted(now: start))
+        XCTAssertTrue(session.potluckStarted(now: start.addingTimeInterval(3600)))
+    }
+
+    func testCurrentNames() {
+        let renamed = board.withCurrentNames(["uid-Jess": "Jessica", "host": "Chip M"])
+        let mac = renamed.items.first { $0.name == "Mac & cheese" }
+        XCTAssertEqual(mac?.claimedBy, "Jessica")
+        XCTAssertEqual(mac?.addedBy, "Chip M")
+        // Nobody renamed: unchanged.
+        XCTAssertEqual(renamed.items.first { $0.name == "Ice" }?.claimedBy, "Sam")
+        XCTAssertEqual(renamed.stillNeeded.map(\.name), board.stillNeeded.map(\.name))
+    }
 }

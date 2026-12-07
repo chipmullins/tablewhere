@@ -2170,11 +2170,25 @@ function actionButton(label, className, data, busy, ariaLabel) {
   return b;
 }
 
+/** Once it starts, guests can't claim, give back, or add (the rules agree). */
+let potluckWasStarted = false;
+function potluckStarted() {
+  const meet = toDate(session?.meetTime);
+  return !!meet && meet.getTime() <= Date.now();
+}
+
+/** Someone's name as it is now (they may have changed it since), else what was saved. */
+function personName(id, saved) {
+  return (id && members.find((m) => m.id === id)?.name) || saved || "";
+}
+
 function renderPotluck() {
+  const locked = potluckStarted();
+  potluckWasStarted = locked;
   $("pl-title").textContent = session.title || "Potluck";
   const coHosts = (Array.isArray(session.hosts) ? session.hosts : [])
     .map((id) => members.find((m) => m.id === id)?.name).filter(Boolean);
-  $("pl-hosts").textContent = `Hosted by ${joinNames([session.createdByName || "the host", ...coHosts])}`;
+  $("pl-hosts").textContent = `Hosted by ${joinNames([personName(session.createdBy, session.createdByName) || "the host", ...coHosts])}`;
   const name = myName();
   $("pl-you-row").hidden = !name;
   $("pl-you").textContent = name ? `You’re ${name}.` : "";
@@ -2215,7 +2229,13 @@ function renderPotluck() {
   // Still needed: one tap to claim.
   const needed = $("pl-needed");
   needed.replaceChildren();
-  if (!board.stillNeeded.length) {
+  if (locked) {
+    const lock = document.createElement("div");
+    lock.className = "pl-empty";
+    lock.textContent = "🔒 The potluck has started, so the list is locked.";
+    needed.append(lock);
+  }
+  if (!board.stillNeeded.length && !locked) {
     const empty = document.createElement("div");
     empty.className = "pl-empty";
     empty.textContent = board.listed.length ? "Everything’s claimed. Nice." : "Nothing on the list yet. Check back soon.";
@@ -2224,8 +2244,8 @@ function renderPotluck() {
   for (const item of board.stillNeeded) {
     needed.append(potluckRow({
       name: item.name,
-      sub: `On ${item.addedBy || "the host"}’s list`,
-      action: actionButton("Claim", "pl-claim", { claim: item.id }, potluckBusy.has(item.id), `Claim ${item.name}`),
+      sub: locked ? "Nobody claimed it" : `On ${personName(item.addedByID, item.addedBy) || "the host"}’s list`,
+      action: locked ? null : actionButton("Claim", "pl-claim", { claim: item.id }, potluckBusy.has(item.id), `Claim ${item.name}`),
     }));
   }
 
@@ -2235,7 +2255,7 @@ function renderPotluck() {
   $("pl-bringing-wrap").hidden = !board.bringing.length;
   for (const item of board.bringing) {
     const mine = item.claimedByID === uid;
-    const who = item.claimedBy || "Someone";
+    const who = personName(item.claimedByID, item.claimedBy) || "Someone";
     const parts = [mine ? "You" : who];
     if (item.claimedByID === session.createdBy) parts.push("Host");
     else if ((session.hosts || []).includes(item.claimedByID)) parts.push("Co-host");
@@ -2244,13 +2264,13 @@ function renderPotluck() {
       name: item.name,
       sub: parts.join(" · "),
       dot: who,
-      action: mine ? actionButton(item.extra ? "Remove" : "Give back", "pl-give", { give: item.id },
+      action: mine && !locked ? actionButton(item.extra ? "Remove" : "Give back", "pl-give", { give: item.id },
         potluckBusy.has(item.id), item.extra ? `Remove ${item.name}` : `Give back ${item.name}`) : null,
     }));
   }
 
   // Bring something else (when the host allows extras).
-  $("pl-extra").hidden = session.allowsExtras !== true;
+  $("pl-extra").hidden = session.allowsExtras !== true || locked;
   updateDuplicate();
 
   // Not needed anymore.
@@ -2260,14 +2280,14 @@ function renderPotluck() {
   for (const item of board.notNeeded) {
     const bits = [];
     if (typeof item.reason === "string" && item.reason.trim()) bits.push(`“${item.reason.trim()}”`);
-    if (item.claimedBy) bits.push(`${item.claimedByID === uid ? "You were" : `${item.claimedBy} was`} bringing it`);
+    if (item.claimedBy) bits.push(`${item.claimedByID === uid ? "You were" : `${personName(item.claimedByID, item.claimedBy)} was`} bringing it`);
     off.append(potluckRow({ name: item.name, sub: bits.join(" · ") || "Taken off the list", struck: true }));
   }
 
   const note = typeof session.note === "string" ? session.note.trim() : "";
   $("pl-note").hidden = !note;
   $("pl-note-text").textContent = note;
-  $("pl-note-by").textContent = note ? `— ${session.createdByName || "the host"}` : "";
+  $("pl-note-by").textContent = note ? `— ${personName(session.createdBy, session.createdByName) || "the host"}` : "";
   show("potluck-step");
 }
 
@@ -2287,7 +2307,7 @@ function updateDuplicate() {
   $("pl-dup").hidden = !match;
   if (match) {
     $("pl-dup").textContent = match.claimedBy
-      ? `${match.claimedBy} is already bringing ${match.name}. Add it anyway, or pick something else?`
+      ? `${personName(match.claimedByID, match.claimedBy)} is already bringing ${match.name}. Add it anyway, or pick something else?`
       : `${match.name} is already on the list. You can claim it instead.`;
   }
   $("pl-extra-add").disabled = !typed || potluckBusy.has("extra");
@@ -2297,6 +2317,7 @@ function updateDuplicate() {
 function dishName() { return String(myName() || "Someone").slice(0, 30); }
 
 async function claimItem(id) {
+  if (potluckStarted()) { renderPotluck(); return; }
   if (!myName()) { pendingPotluck = () => claimItem(id); render(); return; }
   if (potluckBusy.has(id)) return;
   potluckBusy.add(id);
@@ -2324,14 +2345,14 @@ async function claimItem(id) {
 
 async function giveBackItem(id) {
   const item = items.find((i) => i.id === id);
-  if (!item || item.claimedByID !== uid || potluckBusy.has(id)) return;
+  if (!item || item.claimedByID !== uid || potluckBusy.has(id) || potluckStarted()) return;
   potluckBusy.add(id);
   potluckError("");
   renderPotluck();
   try {
     const ref = doc(sessionRef, "items", id);
     if (item.extra && item.addedByID === uid) await deleteDoc(ref);
-    else await updateDoc(ref, { claimedBy: deleteField(), claimedByID: deleteField(), claimedAt: deleteField() });
+    else await updateDoc(ref, { claimedBy: deleteField(), claimedByID: deleteField(), claimedAt: deleteField(), changedByID: uid });
   } catch {
     potluckError("That didn’t go through. Check your connection and try again.");
   } finally {
@@ -2347,7 +2368,7 @@ function newItemId() {
 
 async function addExtra(text) {
   const name = cleanDish(text);
-  if (!name || session.allowsExtras !== true) return;
+  if (!name || session.allowsExtras !== true || potluckStarted()) return;
   if (!myName()) { pendingPotluck = () => addExtra(name); render(); return; }
   if (potluckBusy.has("extra")) return;
   potluckBusy.add("extra");
@@ -2435,6 +2456,9 @@ function wirePotluck() {
   setInterval(() => {
     if (!isPotluck() || $("potluck-step").hidden) return;
     const meet = toDate(session.meetTime);
-    if (meet) $("pl-countdown").textContent = countdownText(meet);
+    if (!meet) return;
+    // It just started: lock the list.
+    if (potluckStarted() !== potluckWasStarted) renderPotluck();
+    else $("pl-countdown").textContent = countdownText(meet);
   }, 30 * 1000);
 }
