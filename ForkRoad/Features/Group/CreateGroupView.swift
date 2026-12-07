@@ -53,6 +53,9 @@ struct CreateGroupView: View {
     @State private var sessionBeingShared: GroupSession?
     // Potluck (its own kind of plan, not a way to pick a restaurant)
     @State private var isPotluck = false
+    /// Until you pick how to decide, the choices are a full list; after,
+    /// they shrink to chips at the top so the rest fits on screen.
+    @State private var modeChosen = false
     @State private var potluckItems: [String] = []
     @State private var newPotluckItem = ""
     @State private var address = ""
@@ -73,10 +76,16 @@ struct CreateGroupView: View {
     var body: some View {
         NavigationStack {
             Form {
-                modeSection
-                nameSection
+                if modeChosen {
+                    modeChips
+                } else {
+                    modeSection
+                }
+                if modeChosen { nameSection }
 
-                if isPotluck {
+                if !modeChosen {
+                    EmptyView()
+                } else if isPotluck {
                     potluckSections
                 } else {
                     switch setup {
@@ -123,6 +132,7 @@ struct CreateGroupView: View {
             // From a spin: "I'll pick" with that place, ready to set a time and send.
             .onAppear {
                 if let startingPlace, selected.isEmpty {
+                    modeChosen = true
                     setup = .plan
                     selected = [startingPlace]
                 }
@@ -133,7 +143,7 @@ struct CreateGroupView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
-            .safeAreaInset(edge: .bottom) { bottomBar }
+            .safeAreaInset(edge: .bottom) { if modeChosen { bottomBar } }
             .sheet(isPresented: $showPicker) { pickerSheet }
             .sheet(item: $createdPlan, onDismiss: finishPlan) { plan in
                 ActivityView(items: [planMessage(plan)])
@@ -151,23 +161,56 @@ struct CreateGroupView: View {
         Section {
             ForEach(SetupMode.allCases) { option in
                 Button {
-                    withAnimation(.snappy) {
-                        setup = option
-                        isPotluck = false
-                    }
+                    choose(option)
                 } label: {
-                    SetupModeRow(option: option, isOn: !isPotluck && setup == option)
+                    SetupModeRow(option: option, isOn: false)
                 }
                 .buttonStyle(.pressable)
-                .accessibilityAddTraits(!isPotluck && setup == option ? .isSelected : [])
             }
             Button {
-                withAnimation(.snappy) { isPotluck = true }
+                choose(nil)
             } label: {
-                PotluckModeRow(isOn: isPotluck)
+                PotluckModeRow(isOn: false)
             }
             .buttonStyle(.pressable)
-            .accessibilityAddTraits(isPotluck ? .isSelected : [])
+        } header: {
+            Text("What are you planning?")
+        }
+        .listRowBackground(Theme.surface)
+    }
+
+    /// Picks a way to plan (nil: Potluck) and shrinks the list to chips.
+    private func choose(_ option: SetupMode?) {
+        withAnimation(.snappy) {
+            if let option {
+                setup = option
+                isPotluck = false
+            } else {
+                isPotluck = true
+            }
+            modeChosen = true
+        }
+    }
+
+    /// After choosing: the ways to plan as chips (tap another to switch),
+    /// with a line on what the chosen one means.
+    private var modeChips: some View {
+        Section {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(SetupMode.allCases) { option in
+                        ModeChip(title: option.title, icon: option.icon,
+                                 isOn: !isPotluck && setup == option) { choose(option) }
+                    }
+                    ModeChip(title: "Potluck", icon: "fork.knife", isOn: isPotluck) { choose(nil) }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 2)
+            }
+            .listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 10, trailing: 0))
+            Text(isPotluck ? PotluckModeRow.line : setup.line)
+                .font(Theme.body(13))
+                .foregroundStyle(Theme.muted)
             if setup == .vote && !isPotluck {
                 Picker("Voting closes", selection: $closesIn) {
                     Text("When I lock it in").tag(Int?.none)
@@ -176,8 +219,6 @@ struct CreateGroupView: View {
                     Text("In 30 min").tag(Int?.some(30))
                 }
             }
-        } header: {
-            Text("How do you want to decide?")
         }
         .listRowBackground(Theme.surface)
     }
@@ -368,6 +409,23 @@ struct CreateGroupView: View {
                 .lineLimit(1...4)
         } header: {
             Text("Note for the group")
+        }
+        .listRowBackground(Theme.surface)
+
+        Section {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Get help planning")
+                        .font(Theme.body(15, .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text("Once friends join, you can make up to \(GroupSession.maxCoHosts) of them planners from Who’s coming. Planners can change the list, the time, and the address.")
+                        .font(Theme.body(13))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } icon: {
+                Image(systemName: "person.2.badge.gearshape.fill").foregroundStyle(Theme.accentText)
+            }
         }
         .listRowBackground(Theme.surface)
     }
@@ -641,6 +699,8 @@ private struct PickerSheetContent: View {
 private struct PotluckModeRow: View {
     let isOn: Bool
 
+    static let line = "Everyone plans what to bring to the potluck"
+
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "fork.knife")
@@ -654,7 +714,7 @@ private struct PotluckModeRow: View {
                 Text("Potluck")
                     .font(Theme.body(16, .semibold))
                     .foregroundStyle(Theme.text)
-                Text("You host, everyone brings something")
+                Text(Self.line)
                     .font(Theme.body(13))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -667,5 +727,26 @@ private struct PotluckModeRow: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
+    }
+}
+
+/// A way to plan, as a chip (after you've chosen one).
+private struct ModeChip: View {
+    let title: String
+    let icon: String
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(Theme.body(14, .semibold))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 38)
+                .foregroundStyle(isOn ? Theme.onSaffron : Theme.text)
+                .background(isOn ? Theme.saffron : Theme.surfaceHigh, in: Capsule())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

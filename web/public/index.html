@@ -174,6 +174,20 @@
     .pl-give:disabled { opacity: .5; }
     .pl-claim:focus-visible, .pl-give:focus-visible { outline: 2px solid var(--saffron); outline-offset: 2px; }
     .dot { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font: 800 15px Outfit, sans-serif; color: #fff; flex: none; }
+    .pl-actions { display: flex; gap: 8px; margin-top: 12px; }
+    .pl-pill { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--hairline); background: var(--surface-high); color: var(--text); font: 600 13px 'DM Sans', sans-serif; text-decoration: none; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .pl-pill[hidden] { display: none; }
+    .pl-pill svg { color: var(--saffron); flex: none; }
+    @media (max-width: 370px) { .pl-pill { font-size: 12px; gap: 4px; padding: 0 6px; } .pl-actions { gap: 6px; } }
+    .pl-pill:active { opacity: .8; }
+    .pl-pill:focus-visible { outline: 2px solid var(--saffron); outline-offset: 2px; }
+    #pl-extra { display: block; }
+    #pl-extra[hidden] { display: none; }
+    #pl-extra .section-label { display: block; }
+    .pl-extra-row { display: flex; gap: 8px; align-items: center; }
+    .pl-extra-row input { flex: 1; min-width: 0; margin: 0; }
+    .pl-extra-row .pl-claim { min-height: 48px; }
+    #pl-dup { margin-top: 8px; }
     .pl-empty { padding: 14px 0; color: var(--muted); font-size: 14px; }
     .dup { margin: 0; padding: 12px 14px; border-radius: 14px; background: rgba(255,178,63,.14); color: var(--saffron); font-size: 14px; font-weight: 600; }
     [hidden] { display: none !important; }
@@ -255,28 +269,28 @@
           <div class="ph-bar"><span id="pl-bar"></span></div>
         </div>
       </div>
-      <div class="stack" style="margin-top:14px">
-        <a class="btn light" id="pl-apple-maps" target="_blank" rel="noopener">Directions in Apple Maps</a>
-        <a class="btn ghost" id="pl-google-maps" target="_blank" rel="noopener">Directions in Google Maps</a>
-        <button class="btn ghost" id="pl-calendar" type="button" hidden>Add to Calendar</button>
+      <div class="pl-actions">
+        <a class="pl-pill" id="pl-apple-maps" target="_blank" rel="noopener" aria-label="Directions in Apple Maps"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Apple Maps</a>
+        <a class="pl-pill" id="pl-google-maps" target="_blank" rel="noopener" aria-label="Directions in Google Maps"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Google Maps</a>
+        <button class="pl-pill" id="pl-calendar" type="button" hidden aria-label="Add to Calendar"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2zm12 8H5v9h14v-9z"/></svg>Calendar</button>
       </div>
       <p class="error" id="pl-error" role="alert" style="margin:14px 0 0" hidden></p>
       <div id="pl-needed-wrap">
         <div class="section-label">Still needed</div>
         <div class="list-card" id="pl-needed"></div>
       </div>
+      <form id="pl-extra" hidden>
+        <label class="section-label" for="pl-extra-input">Bring something else</label>
+        <div class="pl-extra-row">
+          <input id="pl-extra-input" maxlength="60" placeholder="Like “Deviled eggs”" autocomplete="off" enterkeyhint="done">
+          <button class="pl-claim" type="submit" id="pl-extra-add">Add</button>
+        </div>
+        <p class="dup" id="pl-dup" role="status" hidden></p>
+      </form>
       <div id="pl-bringing-wrap" hidden>
         <div class="section-label">Who’s bringing what</div>
         <div class="list-card" id="pl-bringing"></div>
       </div>
-      <form id="pl-extra" class="card stack" style="margin-top:14px" hidden>
-        <div>
-          <label for="pl-extra-input">Bring something else</label>
-          <input id="pl-extra-input" maxlength="60" placeholder="Like “Deviled eggs”" autocomplete="off" enterkeyhint="done">
-        </div>
-        <p class="dup" id="pl-dup" role="status" hidden></p>
-        <button class="btn primary" type="submit" id="pl-extra-add">Add as an extra</button>
-      </form>
       <div id="pl-not-needed-wrap" hidden>
         <div class="section-label">Not needed anymore</div>
         <div class="list-card" id="pl-not-needed"></div>
@@ -358,6 +372,6 @@
     <p class="muted" style="text-align:center;font-size:12px;margin-top:18px">Tablewhere · Created by Chip Mullins</p>
   </main>
 
-  <script type="module" src="/app.js?v=47"></script>
+  <script type="module" src="/app.js?v=48"></script>
 </body>
 </html>

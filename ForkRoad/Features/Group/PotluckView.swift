@@ -5,7 +5,7 @@ import PickerCore
 /// A potluck (1.3): when and where, what's still needed, who's bringing
 /// what, and what isn't needed anymore. Friends claim a dish with one tap or
 /// bring an extra of their own (when the host allows it). Hosts (the creator
-/// and up to 3 co-hosts) edit the list and the details.
+/// and up to 3 co-hosts, called "planners") edit the list and the details.
 ///
 /// Shown in place of the group screen for potlucks (`GroupLobbyView` hands
 /// over its `LiveSession`, so nothing is fetched twice).
@@ -107,9 +107,10 @@ struct PotluckView: View {
                     header(session)
                     hero(session)
                     actions(session)
+                    if live.isOwner && session.coHosts.isEmpty && !isLocked { plannersCard }
                     neededSection(session)
-                    bringingSection(session)
                     if (session.takesExtras || isHost(session)) && !isLocked { extraButton(session) }
+                    bringingSection(session)
                     notNeededSection(session)
                     if let note = session.trimmedNote { noteCard(note, by: creatorName(session)) }
                 }
@@ -199,10 +200,11 @@ struct PotluckView: View {
 
     /// "Hosted by Chip", "Hosted by Chip & Sam", "Hosted by Chip, Sam & Jo".
     private func hostsLine(_ session: GroupSession) -> String {
-        let names = [creatorName(session)] + session.coHosts.compactMap { id in
+        let planners = session.coHosts.compactMap { id in
             live.members.first { $0.id == id }?.name
         }
-        return "Hosted by " + Self.joined(names)
+        let host = "Hosted by " + creatorName(session)
+        return planners.isEmpty ? host : host + ", planning with " + Self.joined(planners)
     }
 
     static func joined(_ names: [String]) -> String {
@@ -490,14 +492,48 @@ struct PotluckView: View {
         .padding(.vertical, 10)
     }
 
-    /// "Chip · Host", "Sam · Co-host", "You", "Rob · Extra".
+    /// "Chip · Host", "Sam · Planner", "You", "Rob · Extra".
     private func bringingDetail(_ item: PotluckItem, session: GroupSession, mine: Bool) -> String {
         var parts = [mine ? "You" : (item.claimedBy ?? "Someone")]
         if let id = item.claimedByID {
-            if id == session.createdBy { parts.append("Host") } else if session.coHosts.contains(id) { parts.append("Co-host") }
+            if id == session.createdBy { parts.append("Host") } else if session.coHosts.contains(id) { parts.append("Planner") }
         }
         if item.extra { parts.append("Extra") }
         return parts.joined(separator: " · ")
+    }
+
+    /// For the creator until they've picked someone: you can get help.
+    private var plannersCard: some View {
+        Button { showPeople = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "person.2.badge.gearshape.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.accentText)
+                    .frame(width: 38, height: 38)
+                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Want help planning?")
+                        .font(Theme.body(15, .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(live.members.count > 1
+                         ? "Make up to \(GroupSession.maxCoHosts) people planners. They can change the list, time, and address."
+                         : "Once friends join, make up to \(GroupSession.maxCoHosts) of them planners to help with the list.")
+                        .font(Theme.body(13))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+            }
+            .padding(14)
+            .card()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityHint("Shows who’s coming, where you can choose planners")
     }
 
     private func extraButton(_ session: GroupSession) -> some View {
@@ -757,7 +793,10 @@ struct PotluckView: View {
         let count = potluck.items.count
         commitTaps += 1
         run("extra") {
-            try await GroupService.shared.addItem(name: name, sessionID: id, asHost: asHost, claim: true, count: count)
+            // Always an extra (even a host's): something you offered to bring,
+            // not something the potluck needs. Saying you can't bring it
+            // takes it away rather than putting it on the list for someone else.
+            try await GroupService.shared.addItem(name: name, sessionID: id, asHost: false, claim: true, count: count)
             await PushTokens.requestGroupAlerts()
         }
     }
