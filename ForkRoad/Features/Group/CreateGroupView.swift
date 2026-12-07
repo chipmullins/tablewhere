@@ -736,12 +736,21 @@ private struct ModeChip: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(Theme.body(14, .semibold))
-                .padding(.horizontal, 14)
-                .frame(minHeight: 38)
-                .foregroundStyle(isOn ? Theme.onSaffron : Theme.text)
-                .background(isOn ? Theme.saffron : Theme.surfaceHigh, in: Capsule())
+            // Spelled out (not a Label) and fixed in size: inside a Form, a
+            // Label in a custom layout lost its text and stretched tall.
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(Theme.body(14, .semibold))
+                    .lineLimit(1)
+            }
+            .fixedSize()
+            .padding(.horizontal, 14)
+            .frame(height: 38)
+            .foregroundStyle(isOn ? Theme.onSaffron : Theme.text)
+            .background(isOn ? Theme.saffron : Theme.surfaceHigh, in: Capsule())
         }
         .buttonStyle(.pressable)
         .accessibilityAddTraits(isOn ? .isSelected : [])
