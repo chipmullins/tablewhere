@@ -196,18 +196,15 @@ struct CreateGroupView: View {
     /// with a line on what the chosen one means.
     private var modeChips: some View {
         Section {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(SetupMode.allCases) { option in
-                        ModeChip(title: option.title, icon: option.icon,
-                                 isOn: !isPotluck && setup == option) { choose(option) }
-                    }
-                    ModeChip(title: "Potluck", icon: "fork.knife", isOn: isPotluck) { choose(nil) }
+            // Wrapped, not scrolled, so every choice (and which one is on) is in view.
+            PotluckWrapLayout(spacing: 8) {
+                ForEach(SetupMode.allCases) { option in
+                    ModeChip(title: option.title, icon: option.icon,
+                             isOn: !isPotluck && setup == option) { choose(option) }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 2)
+                ModeChip(title: "Potluck", icon: "fork.knife", isOn: isPotluck) { choose(nil) }
             }
-            .listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 10, trailing: 0))
+            .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
             Text(isPotluck ? PotluckModeRow.line : setup.line)
                 .font(Theme.body(13))
                 .foregroundStyle(Theme.muted)
