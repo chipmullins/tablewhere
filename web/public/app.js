@@ -2243,7 +2243,7 @@ function renderPotluck() {
   for (const item of board.stillNeeded) {
     needed.append(potluckRow({
       name: item.name,
-      sub: locked ? "Nobody claimed it" : `On ${personName(item.addedByID, item.addedBy) || "the host"}’s list`,
+      sub: locked ? "Nobody claimed it" : "Up for grabs",
       action: locked ? null : actionButton("Claim", "pl-claim", { claim: item.id }, potluckBusy.has(item.id), `Claim ${item.name}`),
     }));
   }
@@ -2263,8 +2263,8 @@ function renderPotluck() {
       name: item.name,
       sub: parts.join(" · "),
       dot: who,
-      action: mine && !locked ? actionButton(item.extra ? "Remove" : "Give back", "pl-give", { give: item.id },
-        potluckBusy.has(item.id), item.extra ? `Remove ${item.name}` : `Give back ${item.name}`) : null,
+      action: mine && !locked ? actionButton("Not bringing", "pl-give", { give: item.id },
+        potluckBusy.has(item.id), `Not bringing ${item.name}`) : null,
     }));
   }
 
