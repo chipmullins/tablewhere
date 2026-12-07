@@ -3,12 +3,12 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  getFirestore, doc, collection, onSnapshot, setDoc, deleteDoc, serverTimestamp, runTransaction, increment
+  getFirestore, doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, runTransaction, increment
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine } from "./food-filters.js?v=45";
 
 const $ = (id) => document.getElementById(id);
-const sections = ["loading", "error", "name-step", "vote-step", "decided-step"];
+const sections = ["loading", "error", "name-step", "vote-step", "decided-step", "potluck-step"];
 
 function show(id) {
   sections.forEach((s) => { $(s).hidden = s !== id; });
@@ -136,6 +136,7 @@ let votes = [];
 let members = [];
 let rsvps = [];
 let etas = [];          // "On my way" (sessions/{id}/eta)
+let items = [];         // potluck dishes (sessions/{id}/items)
 let busy = false;
 // An RSVP tapped before we knew your name: sent once you've typed it.
 let pendingRSVP = null;
@@ -198,6 +199,12 @@ function start() {
     etas = snap.docs.map((d) => d.data());
     render();
   }, () => {});
+
+  onSnapshot(collection(sessionRef, "items"), (snap) => {
+    items = snap.docs.map((d) => ({ ...d.data(), id: d.data().id || d.id }));
+    render();
+  }, () => {});
+  wirePotluck();
   wireOnMyWay();
 
   $("rsvp-in").addEventListener("click", () => {
@@ -262,7 +269,7 @@ function uniqueName(name) {
 // your name (or opening the link with one saved) is how you join, so you
 // show up in the group and in "N in the group".
 function joinsOnName() {
-  return !!session && (isSurprise() || (isPlan() && session.asksRSVP !== true));
+  return !!session && (isSurprise() || isPotluck() || (isPlan() && session.asksRSVP !== true));
 }
 
 let autoJoining = false;
@@ -399,7 +406,7 @@ document.addEventListener("pointercancel", endPress, true);
 // The browser tab (not the link preview, which never changes once sent).
 function updateTabTitle() {
   const decided = session.status === "decided" && session.winnerID && session.announced !== false;
-  const stage = decided ? "Results" : isPlan() ? "Plan" : isSpin() ? "Spin" : "Vote";
+  const stage = isPotluck() ? "Potluck" : decided ? "Results" : isPlan() ? "Plan" : isSpin() ? "Spin" : "Vote";
   document.title = `Tablewhere · ${stage}`;
 }
 
@@ -410,6 +417,7 @@ function render() {
   if (pressing) { renderWaiting = true; return; }
   $("code").textContent = formatCode(session.joinCode);
   $("footer").hidden = false;
+  if (isPotluck()) return renderPotluckFlow();
 
   // The organizer has the result but hasn't shared it yet (watching the spin,
   // or setting the time in iMessage): show the places, locked, for a moment.
@@ -479,6 +487,7 @@ function isSpin() { return session.mode === "spin"; }
 // "Surprise us": a spin whose wheel is places nearby; nobody adds a pick.
 function isSurprise() { return isSpin() && session.surprise === true; }
 function isPlan() { return session.mode === "plan"; }
+function isPotluck() { return !!session && session.mode === "potluck"; }
 
 // "How many are eating?" (the creator's count, or the iMessage chat's size).
 // Joins can only raise it. Null when unknown: count people as they join.
@@ -2046,4 +2055,386 @@ async function addOption(option) {
   } finally {
     adding = false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Potluck: the host lists the dishes; friends claim one, give it back, or
+// bring an extra of their own (when the host allows it). Same rules as the
+// app: one person per dish, and only your own claim can be given back.
+// Hosts edit the list in the app.
+
+let pendingPotluck = null;          // a claim or extra waiting on your name
+let askingPotluckName = false;      // "Not you? Change name" on the potluck
+const potluckBusy = new Set();      // item ids (or "extra") being written
+let potluckWired = false;
+
+function tsMillis(ts) {
+  if (!ts) return Number.MAX_SAFE_INTEGER;
+  if (ts.toMillis) return ts.toMillis();
+  if (ts.toDate) return ts.toDate().getTime();
+  const t = new Date(ts).getTime();
+  return Number.isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
+}
+
+/** Lowercased, "&" read as "and", letters and digits only (same as the app's PotluckBoard.matchKey). */
+function dishKey(name) {
+  return String(name || "").toLowerCase().replace(/&/g, " and ").split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
+}
+
+function potluckBoard() {
+  const sorted = items.slice().sort((a, b) =>
+    (tsMillis(a.createdAt) - tsMillis(b.createdAt)) || String(a.name).localeCompare(String(b.name)));
+  const needed = sorted.filter((i) => i.status === "needed");
+  const claimed = needed.filter((i) => i.claimedByID);
+  const listed = needed.filter((i) => !i.extra);
+  return {
+    stillNeeded: needed.filter((i) => !i.claimedByID),
+    bringing: [...claimed.filter((i) => !i.extra), ...claimed.filter((i) => i.extra)],
+    notNeeded: sorted.filter((i) => i.status !== "needed"),
+    listed,
+    claimedCount: listed.filter((i) => i.claimedByID).length,
+  };
+}
+
+function joinNames(names) {
+  if (names.length <= 1) return names[0] || "";
+  return `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
+}
+
+// The app's PersonDot colors (white text), picked from the name.
+const DOT_COLORS = ["#2E7D4F", "#4A5BD9", "#B5521B", "#8A3FA0", "#257070", "#A33A55", "#5C6470"];
+function dotColor(name) {
+  let h = 0;
+  for (const ch of String(name || "")) h = (h * 31 + ch.codePointAt(0)) % 2147483648;
+  return DOT_COLORS[h % DOT_COLORS.length];
+}
+
+function countdownText(date) {
+  const left = Math.floor((date.getTime() - Date.now()) / 1000);
+  if (left <= 0) return "Now";
+  if (left >= 86400) return `${Math.floor(left / 86400)}d ${Math.floor((left % 86400) / 3600)}h`;
+  if (left >= 3600) return `${Math.floor(left / 3600)}h ${Math.floor((left % 3600) / 60)}m`;
+  return `${Math.max(1, Math.floor(left / 60))} min`;
+}
+
+function renderPotluckFlow() {
+  // Tapped Claim (or Add) without a name yet: ask for it first.
+  if ((pendingPotluck || askingPotluckName) && !myName()) {
+    $("name-title").textContent = session.title || "Potluck";
+    $("name-sub").textContent = `Your name, so ${session.createdByName || "the host"} knows who’s bringing what.`;
+    show("name-step");
+    return;
+  }
+  askingPotluckName = false;
+  renderPotluck();
+  if (pendingPotluck && myName()) {
+    const next = pendingPotluck;
+    pendingPotluck = null;
+    next();
+  }
+}
+
+function potluckRow({ name, sub, dot = null, struck = false, action = null }) {
+  const row = document.createElement("div");
+  row.className = "pl-row" + (struck ? " struck" : "");
+  if (dot) {
+    const d = document.createElement("span");
+    d.className = "dot";
+    d.setAttribute("aria-hidden", "true");
+    d.style.background = dotColor(dot);
+    d.textContent = (String(dot).trim()[0] || "?").toUpperCase();
+    row.append(d);
+  }
+  const text = document.createElement("div");
+  text.className = "grow";
+  const n = document.createElement("div");
+  n.className = "name";
+  n.textContent = name;
+  const s = document.createElement("div");
+  s.className = "sub";
+  s.textContent = sub;
+  text.append(n, s);
+  row.append(text);
+  if (action) row.append(action);
+  return row;
+}
+
+function actionButton(label, className, data, busy, ariaLabel) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = className;
+  b.textContent = busy ? "…" : label;
+  b.disabled = busy;
+  if (ariaLabel) b.setAttribute("aria-label", ariaLabel);
+  for (const [k, v] of Object.entries(data)) b.dataset[k] = v;
+  return b;
+}
+
+function renderPotluck() {
+  $("pl-title").textContent = session.title || "Potluck";
+  const coHosts = (Array.isArray(session.hosts) ? session.hosts : [])
+    .map((id) => members.find((m) => m.id === id)?.name).filter(Boolean);
+  $("pl-hosts").textContent = `Hosted by ${joinNames([session.createdByName || "the host", ...coHosts])}`;
+  const name = myName();
+  $("pl-you-row").hidden = !name;
+  $("pl-you").textContent = name ? `You’re ${name}.` : "";
+
+  // When and where.
+  const meet = toDate(session.meetTime);
+  $("pl-when-row").hidden = !meet;
+  if (meet) {
+    $("pl-countdown-label").textContent = meet.getTime() > Date.now() ? "STARTS IN" : "STARTED";
+    $("pl-countdown").textContent = countdownText(meet);
+    $("pl-date").textContent = meet.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+    $("pl-time").textContent = meet.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+  const address = typeof session.address === "string" ? session.address.trim() : "";
+  $("pl-address").hidden = !address;
+  $("pl-address").textContent = address ? `🏠 ${address}` : "";
+  const q = encodeURIComponent(address);
+  $("pl-apple-maps").hidden = !address;
+  $("pl-google-maps").hidden = !address;
+  $("pl-apple-maps").href = `https://maps.apple.com/?daddr=${q}`;
+  $("pl-google-maps").href = `https://www.google.com/maps/dir/?api=1&destination=${q}`;
+  if (!isApple && address) {
+    $("pl-google-maps").className = "btn light";
+    $("pl-apple-maps").className = "btn ghost";
+    $("pl-google-maps").after($("pl-apple-maps"));
+  }
+  $("pl-calendar").hidden = !meet || meet.getTime() < Date.now() - 15 * 60 * 1000;
+
+  const board = potluckBoard();
+  $("pl-progress").hidden = board.listed.length === 0;
+  if (board.listed.length) {
+    const all = board.claimedCount === board.listed.length;
+    $("pl-progress-line").textContent = all ? "Everything’s claimed" : `${board.claimedCount} of ${board.listed.length} claimed`;
+    $("pl-needed-line").textContent = board.stillNeeded.length ? `${board.stillNeeded.length} still needed` : "";
+    $("pl-bar").style.width = `${Math.round((board.claimedCount / board.listed.length) * 100)}%`;
+  }
+
+  // Still needed: one tap to claim.
+  const needed = $("pl-needed");
+  needed.replaceChildren();
+  if (!board.stillNeeded.length) {
+    const empty = document.createElement("div");
+    empty.className = "pl-empty";
+    empty.textContent = board.listed.length ? "Everything’s claimed. Nice." : "Nothing on the list yet. Check back soon.";
+    needed.append(empty);
+  }
+  for (const item of board.stillNeeded) {
+    needed.append(potluckRow({
+      name: item.name,
+      sub: `On ${item.addedBy || "the host"}’s list`,
+      action: actionButton("Claim", "pl-claim", { claim: item.id }, potluckBusy.has(item.id), `Claim ${item.name}`),
+    }));
+  }
+
+  // Who's bringing what.
+  const bringing = $("pl-bringing");
+  bringing.replaceChildren();
+  $("pl-bringing-wrap").hidden = !board.bringing.length;
+  for (const item of board.bringing) {
+    const mine = item.claimedByID === uid;
+    const who = item.claimedBy || "Someone";
+    const parts = [mine ? "You" : who];
+    if (item.claimedByID === session.createdBy) parts.push("Host");
+    else if ((session.hosts || []).includes(item.claimedByID)) parts.push("Co-host");
+    if (item.extra) parts.push("Extra");
+    bringing.append(potluckRow({
+      name: item.name,
+      sub: parts.join(" · "),
+      dot: who,
+      action: mine ? actionButton(item.extra ? "Remove" : "Give back", "pl-give", { give: item.id },
+        potluckBusy.has(item.id), item.extra ? `Remove ${item.name}` : `Give back ${item.name}`) : null,
+    }));
+  }
+
+  // Bring something else (when the host allows extras).
+  $("pl-extra").hidden = session.allowsExtras !== true;
+  updateDuplicate();
+
+  // Not needed anymore.
+  const off = $("pl-not-needed");
+  off.replaceChildren();
+  $("pl-not-needed-wrap").hidden = !board.notNeeded.length;
+  for (const item of board.notNeeded) {
+    const bits = [];
+    if (typeof item.reason === "string" && item.reason.trim()) bits.push(`“${item.reason.trim()}”`);
+    if (item.claimedBy) bits.push(`${item.claimedByID === uid ? "You were" : `${item.claimedBy} was`} bringing it`);
+    off.append(potluckRow({ name: item.name, sub: bits.join(" · ") || "Taken off the list", struck: true }));
+  }
+
+  const note = typeof session.note === "string" ? session.note.trim() : "";
+  $("pl-note").hidden = !note;
+  $("pl-note-text").textContent = note;
+  $("pl-note-by").textContent = note ? `— ${session.createdByName || "the host"}` : "";
+  show("potluck-step");
+}
+
+function potluckError(text) {
+  $("pl-error").textContent = text;
+  $("pl-error").hidden = !text;
+}
+
+function cleanDish(text) {
+  return String(text || "").replace(/\s+/g, " ").trim().slice(0, 60);
+}
+
+function updateDuplicate() {
+  const typed = cleanDish($("pl-extra-input").value);
+  const key = dishKey(typed);
+  const match = key && items.find((i) => i.status === "needed" && dishKey(i.name) === key);
+  $("pl-dup").hidden = !match;
+  if (match) {
+    $("pl-dup").textContent = match.claimedBy
+      ? `${match.claimedBy} is already bringing ${match.name}. Add it anyway, or pick something else?`
+      : `${match.name} is already on the list. You can claim it instead.`;
+  }
+  $("pl-extra-add").disabled = !typed || potluckBusy.has("extra");
+}
+
+/** The name to put on a dish: this group's (Sam 2), kept within the rules' limit. */
+function dishName() { return String(myName() || "Someone").slice(0, 30); }
+
+async function claimItem(id) {
+  if (!myName()) { pendingPotluck = () => claimItem(id); render(); return; }
+  if (potluckBusy.has(id)) return;
+  potluckBusy.add(id);
+  potluckError("");
+  renderPotluck();
+  try {
+    await ensureJoined();
+    const ref = doc(sessionRef, "items", id);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      const d = snap.exists() ? snap.data() : null;
+      if (!d || d.status !== "needed") throw Object.assign(new Error("gone"), { kind: "gone" });
+      if (d.claimedByID && d.claimedByID !== uid) throw Object.assign(new Error("taken"), { kind: "taken", who: d.claimedBy });
+      tx.update(ref, { claimedBy: dishName(), claimedByID: uid, claimedAt: serverTimestamp() });
+    });
+  } catch (e) {
+    potluckError(e.kind === "taken" ? `${e.who || "Someone"} just claimed that. Pick something else?`
+      : e.kind === "gone" ? "That isn’t on the list anymore."
+      : "That didn’t go through. Check your connection and try again.");
+  } finally {
+    potluckBusy.delete(id);
+    renderPotluck();
+  }
+}
+
+async function giveBackItem(id) {
+  const item = items.find((i) => i.id === id);
+  if (!item || item.claimedByID !== uid || potluckBusy.has(id)) return;
+  potluckBusy.add(id);
+  potluckError("");
+  renderPotluck();
+  try {
+    const ref = doc(sessionRef, "items", id);
+    if (item.extra && item.addedByID === uid) await deleteDoc(ref);
+    else await updateDoc(ref, { claimedBy: deleteField(), claimedByID: deleteField(), claimedAt: deleteField() });
+  } catch {
+    potluckError("That didn’t go through. Check your connection and try again.");
+  } finally {
+    potluckBusy.delete(id);
+    renderPotluck();
+  }
+}
+
+function newItemId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function addExtra(text) {
+  const name = cleanDish(text);
+  if (!name || session.allowsExtras !== true) return;
+  if (!myName()) { pendingPotluck = () => addExtra(name); render(); return; }
+  if (potluckBusy.has("extra")) return;
+  potluckBusy.add("extra");
+  potluckError("");
+  updateDuplicate();
+  try {
+    await ensureJoined();
+    const id = newItemId();
+    await setDoc(doc(sessionRef, "items", id), {
+      id, name, addedBy: dishName(), addedByID: uid,
+      claimedBy: dishName(), claimedByID: uid, claimedAt: serverTimestamp(),
+      status: "needed", extra: true, createdAt: serverTimestamp(),
+    });
+    $("pl-extra-input").value = "";
+  } catch {
+    potluckError("That didn’t go through. The host may have turned off extras. Try again in a moment.");
+  } finally {
+    potluckBusy.delete("extra");
+    renderPotluck();
+  }
+}
+
+function potluckCalendar() {
+  const start = toDate(session.meetTime);
+  if (!start) return;
+  const end = new Date(start.getTime() + 3 * 60 * 60 * 1000);
+  const address = typeof session.address === "string" ? session.address.trim() : "";
+  const mine = potluckBoard().bringing.filter((i) => i.claimedByID === uid).map((i) => i.name);
+  const details = (mine.length ? `You’re bringing: ${mine.join(", ")}\n` : "") + `Details: ${location.href}`;
+  const title = session.title || "Potluck";
+  if (!isApple) {
+    const params = new URLSearchParams({
+      action: "TEMPLATE", text: title, dates: `${icsDate(start)}/${icsDate(end)}`, details, location: address,
+    });
+    window.open(`https://calendar.google.com/calendar/render?${params}`, "_blank", "noopener");
+    return;
+  }
+  const lines = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tablewhere//Potluck//EN", "BEGIN:VEVENT",
+    `UID:${sessionId}@forkroad`,
+    `DTSTAMP:${icsDate(new Date())}`,
+    `DTSTART:${icsDate(start)}`,
+    `DTEND:${icsDate(end)}`,
+    `SUMMARY:${icsText(title)}`,
+    `LOCATION:${icsText(address)}`,
+    `DESCRIPTION:${icsText(details)}`,
+    `URL:${location.href}`,
+    "END:VEVENT", "END:VCALENDAR",
+  ];
+  const blob = new Blob([lines.join("\r\n")], { type: "text/calendar" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "tablewhere-potluck.ics";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+function wirePotluck() {
+  if (potluckWired) return;
+  potluckWired = true;
+  $("potluck-step").addEventListener("click", (event) => {
+    const claim = event.target.closest("[data-claim]");
+    if (claim) return claimItem(claim.dataset.claim);
+    const give = event.target.closest("[data-give]");
+    if (give) return giveBackItem(give.dataset.give);
+  });
+  $("pl-extra").addEventListener("submit", (event) => {
+    event.preventDefault();
+    addExtra($("pl-extra-input").value);
+  });
+  $("pl-extra-input").addEventListener("input", updateDuplicate);
+  $("pl-calendar").addEventListener("click", potluckCalendar);
+  $("pl-change-name").addEventListener("click", () => {
+    store.remove(NAME_KEY);
+    store.remove(sessionNameKey());
+    $("name-input").value = "";
+    askingPotluckName = true;
+    render();
+    $("name-input").focus();
+  });
+  // The countdown ("18d 6h") stays current while the page is open.
+  setInterval(() => {
+    if (!isPotluck() || $("potluck-step").hidden) return;
+    const meet = toDate(session.meetTime);
+    if (meet) $("pl-countdown").textContent = countdownText(meet);
+  }, 30 * 1000);
 }

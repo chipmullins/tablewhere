@@ -46,7 +46,7 @@ final class GroupService {
     static let shared = GroupService()
     private init() {}
 
-    private var db: Firestore { Firestore.firestore() }
+    var db: Firestore { Firestore.firestore() }
 
     var currentUserID: String? { Auth.auth().currentUser?.uid }
 
@@ -133,7 +133,64 @@ final class GroupService {
         case .vote: UsageStats.record(.groupsVote)
         case .spin: UsageStats.record(.groupsSpin)
         case .plan: UsageStats.record(.groupsPlan)
+        case .potluck: UsageStats.record(.groupsPotluck)
         }
+        return session
+    }
+
+    /// Starts a potluck: the date and time, the address, what's needed (each
+    /// becomes a dish friends can claim), and whether guests can bring an
+    /// extra of their own. It stays open; there's nothing to decide.
+    func createPotluck(title: String, meetTime: Date, address: String, note: String?,
+                       allowsExtras: Bool, items: [String], displayName: String) async throws -> GroupSession {
+        let uid = try await userID()
+        let code = try await unusedJoinCode()
+        let ref = db.collection("sessions").document()
+        let cleanAddress = String(address.trimmingCharacters(in: .whitespacesAndNewlines)
+            .prefix(GroupSession.maxAddressLength))
+        let session = GroupSession(
+            id: ref.documentID,
+            title: title,
+            joinCode: code,
+            createdBy: uid,
+            createdByName: displayName,
+            createdAt: Date(),
+            mode: .potluck,
+            status: .open,
+            options: [],
+            meetTime: meetTime,
+            note: Self.cleanNote(note),
+            hosts: [],
+            address: cleanAddress,
+            allowsExtras: allowsExtras
+        )
+        var data = try Firestore.Encoder().encode(session)
+        // The server's "New time" push reads this label (it doesn't know time zones).
+        data["meetTimeLabel"] = MeetTimes.label(for: meetTime)
+        try await ref.setData(data)
+        try await joinCodeRef(code).setData(["sessionId": session.id, "createdBy": uid])
+        try await join(sessionID: session.id, displayName: displayName)
+        // The list, in the order you typed it (a millisecond apart keeps the order).
+        let names = items.map(PotluckItem.cleanName).filter { !$0.isEmpty }.prefix(PotluckItem.maxItems)
+        if !names.isEmpty {
+            let batch = db.batch()
+            let start = Date()
+            let host = String(Self.name(in: session.id, fallback: displayName).prefix(40))
+            for (index, name) in names.enumerated() {
+                let itemRef = ref.collection("items").document()
+                batch.setData([
+                    "id": itemRef.documentID,
+                    "name": name,
+                    "addedBy": host,
+                    "addedByID": uid,
+                    "status": PotluckItem.Status.needed.rawValue,
+                    "extra": false,
+                    "createdAt": Timestamp(date: start.addingTimeInterval(Double(index) / 1000))
+                ], forDocument: itemRef)
+            }
+            try await batch.commit()
+        }
+        UsageStats.record(.groupsPotluck)
         return session
     }
 
@@ -591,6 +648,7 @@ final class GroupService {
     /// A message people can act on, instead of Firebase's raw error text.
     nonisolated static func message(for error: Error) -> String {
         if let groupError = error as? GroupError, let text = groupError.errorDescription { return text }
+        if let potluckError = error as? PotluckError, let text = potluckError.errorDescription { return text }
         let nsError = error as NSError
         if nsError.domain == FirestoreErrorDomain {
             switch FirestoreErrorCode.Code(rawValue: nsError.code) {
@@ -628,7 +686,7 @@ final class GroupService {
         // Your own devices doc; everyone else's are private (no listing),
         // so the server ends their countdowns and deletes them (onSessionDeleted).
         try? await ref.collection("devices").document(uid).delete()
-        for name in ["votes", "rsvps", "eta", "members"] {
+        for name in ["votes", "rsvps", "eta", "items", "members"] {
             let docs = try await ref.collection(name).getDocuments().documents
             for doc in docs { try await doc.reference.delete() }
         }
@@ -644,6 +702,8 @@ final class GroupService {
         try? await ref.collection("votes").document(uid).delete()
         try? await ref.collection("rsvps").document(uid).delete()
         try? await ref.collection("eta").document(uid).delete()
+        // A potluck: what you were bringing goes back on the list (your extras go).
+        await giveBackPotluckItems(sessionID: sessionID, userID: uid)
         // The server ends your Lock Screen countdown when this goes.
         try? await ref.collection("devices").document(uid).delete()
         try await ref.collection("members").document(uid).delete()

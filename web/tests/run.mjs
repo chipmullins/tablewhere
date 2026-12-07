@@ -428,6 +428,122 @@ await test("On my way: everyone's here", async () => {
   await context.close();
 });
 
+// ---------------------------------------------------------------------------
+// Potluck: claim, give back, extras, not needed anymore
+
+function potluckSeed({ allowsExtras = true, extraItems = {} } = {}) {
+  const now = Date.now();
+  const item = (id, name, minute, fields = {}) => ({
+    [`sessions/s1/items/${id}`]: { id, name, addedBy: "Chip", addedByID: "host", status: "needed", extra: false,
+      createdAt: { __ts: now - 3600000 + minute * 60000 }, ...fields },
+  });
+  return {
+    session: { title: "Christmas dinner", mode: "potluck", status: "open", options: [], hosts: ["sam"],
+      address: "12 Elm St, Lexington", allowsExtras, meetTime: { __ts: now + 18 * 24 * HOUR }, note: "Doors at 3:30" },
+    members: { sam: { id: "sam", name: "Sam" } },
+    extra: {
+      ...item("turkey", "Turkey", 1, { claimedBy: "Chip", claimedByID: "host" }),
+      ...item("mac", "Mac & cheese", 2, { claimedBy: "Jess", claimedByID: "jess" }),
+      ...item("pie", "Apple pie", 3),
+      ...item("rolls", "Rolls", 4, { addedBy: "Sam", addedByID: "sam" }),
+      ...item("ice", "Ice", 5, { status: "notNeeded", reason: "Rob’s bringing a cooler", claimedBy: "Sam", claimedByID: "sam" }),
+      ...extraItems,
+    },
+  };
+}
+
+await test("Potluck: shows what's needed, who's bringing what, and what's not needed", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(potluckSeed()), storage: named });
+  await page.waitForSelector("#potluck-step:not([hidden])");
+  const needed = await page.$$eval("#pl-needed .pl-row .name", (els) => els.map((e) => e.textContent));
+  assert(needed.join("|") === "Apple pie|Rolls", `needed: ${needed.join("|")}`);
+  const bringing = await page.$$eval("#pl-bringing .pl-row .name", (els) => els.map((e) => e.textContent));
+  assert(bringing.join("|") === "Turkey|Mac & cheese", `bringing: ${bringing.join("|")}`);
+  const sub = await page.$eval("#pl-bringing .pl-row .sub", (e) => e.textContent);
+  assert(sub === "Chip · Host", `sub: ${sub}`);
+  assert((await page.textContent("#pl-progress-line")) === "2 of 4 claimed", "progress");
+  assert((await page.textContent("#pl-hosts")) === "Hosted by Chip & Sam", "hosts");
+  assert((await page.textContent("#pl-not-needed .sub")).includes("Rob’s bringing a cooler"), "reason");
+  assert(await page.isVisible("#pl-extra"), "extras on");
+  assert((await page.getAttribute("#pl-apple-maps", "href")).includes("12%20Elm%20St"), "directions");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Potluck: claiming joins and puts your name on it; give back clears it", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(potluckSeed()), storage: named });
+  await page.waitForSelector("#pl-needed [data-claim='pie']");
+  await page.click("#pl-needed [data-claim='pie']");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/items/pie")?.claimedByID === "web-user");
+  const pie = await page.evaluate(() => window.__fake.get("sessions/s1/items/pie"));
+  // Sam the co-host is already in the group, so this Sam is "Sam 2" (same as the app).
+  assert(pie.claimedBy === "Sam 2", `claimedBy ${pie.claimedBy}`);
+  assert(await page.evaluate(() => !!window.__fake.get("sessions/s1/members/web-user")), "joined");
+  await page.waitForSelector("#pl-bringing [data-give='pie']");
+  await page.click("#pl-bringing [data-give='pie']");
+  await page.waitForFunction(() => !window.__fake.get("sessions/s1/items/pie")?.claimedByID);
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Potluck: someone claims it first", async () => {
+  const { page, context } = await openPlan(browser, base, { setup: setupScript(potluckSeed()), storage: named });
+  await page.waitForSelector("#pl-needed [data-claim='rolls']");
+  // Claimed elsewhere a moment before the tap (the page hasn't heard yet).
+  await page.evaluate(() => {
+    const d = window.__fake.docs.get("sessions/s1/items/rolls");
+    window.__fake.docs.set("sessions/s1/items/rolls", { ...d, claimedBy: "Ana", claimedByID: "ana" });
+  });
+  await page.click("#pl-needed [data-claim='rolls']");
+  await page.waitForSelector("#pl-error:not([hidden])");
+  assert((await page.textContent("#pl-error")).startsWith("Ana just claimed that"), "taken message");
+  assert(await page.evaluate(() => window.__fake.get("sessions/s1/items/rolls").claimedByID === "ana"), "not overwritten");
+  await context.close();
+});
+
+await test("Potluck: no name yet asks for one, then claims", async () => {
+  const { page, context } = await openPlan(browser, base, { setup: setupScript(potluckSeed()) });
+  await page.waitForSelector("#potluck-step:not([hidden])");
+  await page.click("#pl-needed [data-claim='pie']");
+  await page.waitForSelector("#name-step:not([hidden])");
+  await page.fill("#name-input", "Jo");
+  await page.click("#name-form button[type=submit]");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/items/pie")?.claimedBy === "Jo");
+  await page.waitForSelector("#potluck-step:not([hidden])");
+  await context.close();
+});
+
+await test("Potluck: extras warn about duplicates and add with your name", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(potluckSeed()), storage: named });
+  await page.waitForSelector("#pl-extra:not([hidden])");
+  await page.fill("#pl-extra-input", "mac and cheese");
+  await page.waitForSelector("#pl-dup:not([hidden])");
+  assert((await page.textContent("#pl-dup")).startsWith("Jess is already bringing Mac & cheese"), "dup text");
+  await page.fill("#pl-extra-input", "Deviled eggs");
+  assert(await page.isHidden("#pl-dup"), "no dup");
+  await page.click("#pl-extra-add");
+  await page.waitForFunction(() => [...window.__fake.docs.entries()].some(([p, d]) => p.startsWith("sessions/s1/items/") && d.name === "Deviled eggs"));
+  const egg = await page.evaluate(() => [...window.__fake.docs.entries()].find(([, d]) => d.name === "Deviled eggs"));
+  const [path, d] = egg;
+  assert(path.endsWith(d.id), "doc id matches id field");
+  assert(d.extra === true && d.claimedByID === "web-user" && d.addedByID === "web-user" && d.status === "needed", JSON.stringify(d));
+  await page.waitForFunction(() => [...document.querySelectorAll("#pl-bringing .name")].some((e) => e.textContent === "Deviled eggs"));
+  const sub = await page.$$eval("#pl-bringing .pl-row .sub", (els) => els.map((e) => e.textContent));
+  assert(sub.includes("You · Extra"), `subs: ${sub.join("|")}`);
+  // Removing your own extra deletes it.
+  await page.click(`#pl-bringing [data-give='${d.id}']`);
+  await page.waitForFunction((p) => !window.__fake.get(p), path);
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Potluck: no extras when the host turned them off", async () => {
+  const { page, context } = await openPlan(browser, base, { setup: setupScript(potluckSeed({ allowsExtras: false })), storage: named });
+  await page.waitForSelector("#potluck-step:not([hidden])");
+  assert(await page.isHidden("#pl-extra"), "extra form hidden");
+  await context.close();
+});
+
 export { browser, base, setupScript, basePlaces, named, P, near, LEX, HOUR };
 if (!process.env.MORE_TESTS) {
   const failed = summary();

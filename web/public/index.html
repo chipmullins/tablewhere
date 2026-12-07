@@ -11,9 +11,9 @@
        (a sent preview never updates), so it says nothing that can go stale. -->
   <meta property="og:site_name" content="Tablewhere">
   <meta property="og:title" content="Tablewhere · Group plan">
-  <meta property="og:description" content="See the plan, vote or add a pick, and get directions. No app needed.">
+  <meta property="og:description" content="See the plan, vote, add a pick, or claim a dish. No app needed.">
   <meta property="og:image" content="https://forkroad-app.web.app/preview-icon.png">
-  <meta name="description" content="See the plan, vote or add a pick, and get directions. No app needed.">
+  <meta name="description" content="See the plan, vote, add a pick, or claim a dish. No app needed.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap">
   <style>
@@ -151,6 +151,31 @@
     .chip:disabled { opacity: .5; }
     .omw-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
     .omw-help { font-size: 12px; margin: 10px 0 0; }
+    /* Potluck: what's still needed, who's bringing what, extras. */
+    .potluck-hero { background: var(--surface-high); border: 1px solid var(--hairline); border-radius: 26px; padding: 20px; margin-top: 16px; }
+    .ph-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+    .ph-label { font-size: 11px; font-weight: 800; letter-spacing: .14em; color: var(--saffron); }
+    .ph-count { font: 800 40px/1 Outfit, sans-serif; letter-spacing: -.03em; margin-top: 6px; }
+    .ph-when { text-align: right; font: 700 17px/1.2 Outfit, sans-serif; }
+    .ph-time { font: 500 13px 'DM Sans', sans-serif; color: var(--muted); margin-top: 2px; }
+    .ph-address { margin-top: 14px; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
+    .ph-progress-line { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 700; margin-top: 14px; }
+    .ph-needed { color: var(--muted); }
+    .ph-bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden; margin-top: 8px; }
+    .ph-bar span { display: block; height: 100%; background: var(--saffron); border-radius: 4px; transition: width .4s ease; }
+    .list-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 20px; padding: 0 14px; }
+    .pl-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
+    .pl-row + .pl-row { border-top: 1px solid var(--hairline); }
+    .pl-row .grow { flex: 1; min-width: 0; }
+    .pl-row.struck .name { text-decoration: line-through; color: var(--muted); }
+    .pl-claim { border: 0; border-radius: 12px; background: var(--saffron); color: var(--on-saffron); font: 700 14px 'DM Sans', sans-serif; padding: 9px 16px; min-height: 40px; cursor: pointer; flex: none; }
+    .pl-claim:disabled { opacity: .5; cursor: default; }
+    .pl-give { background: none; border: 0; color: var(--saffron); font: 700 14px 'DM Sans', sans-serif; padding: 8px 4px; min-height: 40px; cursor: pointer; flex: none; }
+    .pl-give:disabled { opacity: .5; }
+    .pl-claim:focus-visible, .pl-give:focus-visible { outline: 2px solid var(--saffron); outline-offset: 2px; }
+    .dot { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font: 800 15px Outfit, sans-serif; color: #fff; flex: none; }
+    .pl-empty { padding: 14px 0; color: var(--muted); font-size: 14px; }
+    .dup { margin: 0; padding: 12px 14px; border-radius: 14px; background: rgba(255,178,63,.14); color: var(--saffron); font-size: 14px; font-weight: 600; }
     [hidden] { display: none !important; }
   </style>
   <link rel="icon" type="image/png" href="/favicon.png">
@@ -212,6 +237,54 @@
         </div>
       </div>
       <p class="muted" id="vote-help" style="font-size:13px;margin-top:14px">Tap a place to vote. Tap it again to take your vote back. Ties are broken fairly by the app.</p>
+    </section>
+
+    <section id="potluck-step" hidden>
+      <div class="section-label" style="margin:16px 0 0">Potluck</div>
+      <h1 id="pl-title" style="margin-top:6px"></h1>
+      <p class="muted" id="pl-hosts" style="margin:0"></p>
+      <p class="muted" id="pl-you-row" style="margin:4px 0 0;font-size:13px" hidden><span id="pl-you"></span> <button class="linkish" id="pl-change-name" type="button">Not you? Change name</button></p>
+      <div class="potluck-hero">
+        <div class="ph-top" id="pl-when-row">
+          <div><div class="ph-label" id="pl-countdown-label">STARTS IN</div><div class="ph-count" id="pl-countdown"></div></div>
+          <div class="ph-when"><div id="pl-date"></div><div class="ph-time" id="pl-time"></div></div>
+        </div>
+        <div class="ph-address" id="pl-address" hidden></div>
+        <div id="pl-progress" hidden>
+          <div class="ph-progress-line"><span id="pl-progress-line"></span><span class="ph-needed" id="pl-needed-line"></span></div>
+          <div class="ph-bar"><span id="pl-bar"></span></div>
+        </div>
+      </div>
+      <div class="stack" style="margin-top:14px">
+        <a class="btn light" id="pl-apple-maps" target="_blank" rel="noopener">Directions in Apple Maps</a>
+        <a class="btn ghost" id="pl-google-maps" target="_blank" rel="noopener">Directions in Google Maps</a>
+        <button class="btn ghost" id="pl-calendar" type="button" hidden>Add to Calendar</button>
+      </div>
+      <p class="error" id="pl-error" role="alert" style="margin:14px 0 0" hidden></p>
+      <div id="pl-needed-wrap">
+        <div class="section-label">Still needed</div>
+        <div class="list-card" id="pl-needed"></div>
+      </div>
+      <div id="pl-bringing-wrap" hidden>
+        <div class="section-label">Who’s bringing what</div>
+        <div class="list-card" id="pl-bringing"></div>
+      </div>
+      <form id="pl-extra" class="card stack" style="margin-top:14px" hidden>
+        <div>
+          <label for="pl-extra-input">Bring something else</label>
+          <input id="pl-extra-input" maxlength="60" placeholder="Like “Deviled eggs”" autocomplete="off" enterkeyhint="done">
+        </div>
+        <p class="dup" id="pl-dup" role="status" hidden></p>
+        <button class="btn primary" type="submit" id="pl-extra-add">Add as an extra</button>
+      </form>
+      <div id="pl-not-needed-wrap" hidden>
+        <div class="section-label">Not needed anymore</div>
+        <div class="list-card" id="pl-not-needed"></div>
+      </div>
+      <div class="note" id="pl-note" hidden>
+        <span aria-hidden="true">💬</span>
+        <div><div id="pl-note-text" style="font-weight:600"></div><div class="by" id="pl-note-by"></div></div>
+      </div>
     </section>
 
     <section id="decided-step" hidden>
@@ -285,6 +358,6 @@
     <p class="muted" style="text-align:center;font-size:12px;margin-top:18px">Tablewhere · Created by Chip Mullins</p>
   </main>
 
-  <script type="module" src="/app.js?v=45"></script>
+  <script type="module" src="/app.js?v=46"></script>
 </body>
 </html>

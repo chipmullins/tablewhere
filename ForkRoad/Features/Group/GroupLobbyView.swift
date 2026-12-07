@@ -51,7 +51,12 @@ struct GroupLobbyView: View {
     }
 
     var body: some View {
-        withEffects(withDialogs(withChrome(content)))
+        // A potluck has its own screen (same live session, nothing fetched twice).
+        if live.session?.mode == .potluck {
+            PotluckView(live: live)
+        } else {
+            withEffects(withDialogs(withChrome(content)))
+        }
     }
 
     /// The plan's status as this person may see it: a result the creator is
@@ -525,6 +530,7 @@ struct GroupLobbyView: View {
         case .vote: return "\(votes) of \(plural(live.tally.totalVotes, "vote"))"
         case .spin: return "Picked by the spin"
         case .plan: return "Picked by \(session.createdByName)"
+        case .potluck: return "Hosted by \(session.createdByName)"
         }
     }
 

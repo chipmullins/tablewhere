@@ -329,12 +329,17 @@ private struct RecentSessionRow: View {
         if live.isGone { return true }
         guard let session = live.session else { return false }
         if let meet = session.meetTime { return Date.now > meet.addingTimeInterval(12 * 3600) }
+        // A potluck is planned ahead: it stays until after its date.
+        if session.isPotluck { return false }
         return Date.now > session.createdAt.addingTimeInterval(3 * 24 * 3600)
     }
 
     private var subtitle: String {
         if live.isGone { return "Tap to remove it from Recent" }
         guard let session = live.session else { return live.errorMessage ?? " " }
+        if session.isPotluck, let meet = session.meetTime {
+            return "Potluck · \(MeetTimes.label(for: meet))"
+        }
         if let winner = session.winner { return "Picked \(winner.name)" }
         return "\(plural(session.options.count, "option")) · \(live.members.count) in"
     }
