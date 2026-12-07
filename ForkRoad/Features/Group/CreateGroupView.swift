@@ -203,13 +203,13 @@ struct CreateGroupView: View {
         Section {
             // Wrapped, not scrolled, so every choice (and which one is on) is in view.
             PotluckWrapLayout(spacing: 8) {
-                // Ordered so the two lines come out about even:
-                // Vote · I'll pick · Potluck, then Spin our picks · Surprise us.
+                // Ordered so the two lines come out about even, Potluck last:
+                // Vote · I'll pick · Surprise us, then Spin our picks · Potluck.
                 modeChip(.vote)
                 modeChip(.plan)
-                ModeChip(title: "Potluck", icon: "fork.knife", isOn: isPotluck) { choose(nil) }
-                modeChip(.spin)
                 modeChip(.surprise)
+                modeChip(.spin)
+                ModeChip(title: "Potluck", icon: "fork.knife", isOn: isPotluck) { choose(nil) }
             }
             .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
             Text(isPotluck ? PotluckModeRow.line : setup.line)
