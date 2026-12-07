@@ -1,0 +1,58 @@
+// node tools/fsq/test.mjs — checks the matching and category rules.
+import assert from "node:assert/strict";
+import { bestMatch, nameStrength, labelForCategory, labelForPlace, gridIndex } from "./match-lib.mjs";
+
+const D = "Dining and Drinking > Restaurant";
+const labels = {
+  [`${D} > Asian Restaurant > Japanese Restaurant > Ramen Restaurant`]: "Ramen",
+  [`${D} > Asian Restaurant > Japanese Restaurant > Sushi Restaurant`]: "Japanese",
+  [`${D} > Asian Restaurant > Korean Restaurant > Korean BBQ Restaurant`]: "Korean",
+  [`${D} > Pizzeria`]: "Pizza",
+  [`${D} > Burger Joint`]: "Burgers",
+  [`${D} > BBQ Joint`]: "BBQ",
+  [`${D} > Mexican Restaurant > Taco Restaurant`]: "Mexican",
+  [`${D} > Mexican Restaurant > Tex-Mex Restaurant`]: "Mexican",
+  [`${D} > Mediterranean Restaurant > Greek Restaurant`]: "Mediterranean",
+  [`${D} > Middle Eastern Restaurant`]: "Mediterranean",
+  [`${D} > Fast Food Restaurant`]: "Fast food",
+  [`${D} > Fried Chicken Joint`]: "Chicken",
+  [`${D} > Steakhouse`]: "Steakhouse",
+  [`${D} > Seafood Restaurant`]: "Seafood",
+  [`${D} > Breakfast Spot`]: "Breakfast",
+  [`${D} > Sandwich Spot`]: "Sandwiches",
+  [`${D} > Asian Restaurant > Thai Restaurant`]: "Thai",
+  ["Dining and Drinking > Cafe, Coffee, and Tea House > Coffee Shop"]: "Café",
+  ["Dining and Drinking > Dessert Shop > Ice Cream Parlor"]: "Dessert",
+  ["Dining and Drinking > Bakery"]: "Bakery",
+  [`${D} > American Restaurant`]: null,
+  [`${D} > Asian Restaurant`]: null,
+  [D]: null,
+  ["Dining and Drinking > Bar > Sports Bar"]: null,
+};
+for (const [path, want] of Object.entries(labels)) assert.equal(labelForCategory(path), want, path);
+assert.equal(labelForPlace([`${D} > American Restaurant`, `${D} > Burger Joint`]), "Burgers");
+
+assert.equal(nameStrength("McDonald's", "McDonalds"), "name");
+assert.equal(nameStrength("Joe's Grill", "Joe's"), "name");
+assert.equal(nameStrength("Chick-fil-A", "Chick-fil-A Hamburg Pavilion"), "name");
+assert.equal(nameStrength("Sav's Grill & West African Cuisine", "Sav's West African Grill"), "fuzzy");
+assert.equal(nameStrength("Five Guys", "Five Below"), null);
+assert.equal(nameStrength("Taco Bell", "Taco Tico"), null);
+assert.equal(nameStrength("Joe's Pizza", "Joe's Grill"), null);
+
+const at = { lat: 38.04, lon: -84.5 };
+const off = (m) => ({ lat: at.lat + m / 111_320, lon: at.lon });
+const fsq = [
+  { id: "a", name: "Sora Ramen", ...off(40) },
+  { id: "b", name: "Sora Ramen", ...off(400) },
+  { id: "c", name: "Sorakaze", ...off(5) },
+  { id: "d", name: "Sora Ramen Noodle Bar", ...off(10) },
+];
+assert.equal(bestMatch({ name: "Sora Ramen", ...at }, fsq).place.id, "d", "closest strong match");
+assert.equal(bestMatch({ name: "Kizuna Sushi", ...at }, fsq), null);
+assert.equal(bestMatch({ name: "Sav's West African Grill", ...at },
+  [{ id: "x", name: "Sav's Grill & West African Cuisine", ...off(100) }]), null, "fuzzy needs ≤60 m");
+const grid = gridIndex(fsq);
+assert.equal(grid.near(at.lat, at.lon).length, 4);
+
+console.log("fsq rules: all checks pass");
