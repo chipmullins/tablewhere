@@ -188,12 +188,13 @@ struct MapKitPlaceSearch: PlaceSearching {
         }
 
         // Labels come before LabelMemory, so a Foursquare cuisine is remembered too.
-        let grid = await CuisineTiles.value(of: cuisineTiles, waitingAtMost: 1.5)
-        let merged = LabelMemory.shared.apply(CuisineTiles.apply(Self.merge(batches.compactMap { $0 }), grid: grid))
+        let tiles = await CuisineTiles.value(of: cuisineTiles, waitingAtMost: 2.5)
+        let merged = LabelMemory.shared.apply(CuisineTiles.apply(Self.merge(batches.compactMap { $0 }), grid: tiles.grid))
         // Don't keep a partial list (some searches failed, were throttled, or
         // were skipped for the budget) for 10 minutes. A complete one is kept
         // even if the caller moved on, so those searches aren't wasted.
-        if !trimmed && !batches.contains(where: { $0 == nil }) {
+        // Nor one made before the cuisine tiles arrived: the next search will label it.
+        if !trimmed && tiles.ready && !batches.contains(where: { $0 == nil }) {
             await SearchCache.shared.store(merged, for: key, radiusMeters: radiusMeters)
         }
         try Task.checkCancellation()

@@ -30,8 +30,13 @@ actor CuisineTiles {
                                          north: center.latitude + dLat, east: center.longitude + dLon)
             .filter { index.tiles.contains($0) }
         guard !keys.isEmpty else { return nil }
-        var places: [FoursquarePlace] = []
-        for key in keys { places += await tile(key, labels: index.labels) }
+        // All at once: a 10-mile search touches a dozen tiles.
+        let places = await withTaskGroup(of: [FoursquarePlace].self) { group in
+            for key in keys { group.addTask { await self.tile(key, labels: index.labels) } }
+            var all: [FoursquarePlace] = []
+            for await batch in group { all += batch }
+            return all
+        }
         return places.isEmpty ? nil : FoursquareGrid(places)
     }
 
@@ -91,15 +96,16 @@ actor CuisineTiles {
         }
     }
 
-    /// The task's result if it's ready within `seconds`; otherwise nil (the
-    /// search shouldn't wait on a slow network for labels).
-    nonisolated static func value(of task: Task<FoursquareGrid?, Never>, waitingAtMost seconds: Double) async -> FoursquareGrid? {
-        await withCheckedContinuation { (continuation: CheckedContinuation<FoursquareGrid?, Never>) in
+    /// The task's result if it's ready within `seconds` (the search shouldn't
+    /// wait on a slow network for labels). `ready` is false when it ran out of
+    /// time, so the caller doesn't keep that unlabeled list.
+    nonisolated static func value(of task: Task<FoursquareGrid?, Never>, waitingAtMost seconds: Double) async -> (grid: FoursquareGrid?, ready: Bool) {
+        await withCheckedContinuation { (continuation: CheckedContinuation<(grid: FoursquareGrid?, ready: Bool), Never>) in
             let once = ResumeOnce(continuation)
-            Task { once.resume(await task.value) }
+            Task { once.resume((await task.value, true)) }
             Task {
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                once.resume(nil)
+                once.resume((nil, false))
             }
         }
     }
@@ -107,11 +113,11 @@ actor CuisineTiles {
 
 private final class ResumeOnce: @unchecked Sendable {
     private let lock = NSLock()
-    private var continuation: CheckedContinuation<FoursquareGrid?, Never>?
+    private var continuation: CheckedContinuation<(grid: FoursquareGrid?, ready: Bool), Never>?
 
-    init(_ continuation: CheckedContinuation<FoursquareGrid?, Never>) { self.continuation = continuation }
+    init(_ continuation: CheckedContinuation<(grid: FoursquareGrid?, ready: Bool), Never>) { self.continuation = continuation }
 
-    func resume(_ value: FoursquareGrid?) {
+    func resume(_ value: (grid: FoursquareGrid?, ready: Bool)) {
         lock.lock()
         let c = continuation
         continuation = nil

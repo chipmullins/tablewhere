@@ -89,10 +89,12 @@ class PlaceSearch(private val context: Context) {
             throw SearchFailedError()
         }
         // Labels come before LabelMemory, so a Foursquare cuisine is remembered too.
-        // Don't hold the list for a slow network: no tiles in 1.5 s, no labels this time.
-        val grid = withTimeoutOrNull(1_500) { cuisineTiles.await() }
+        // Don't hold the list for a slow network: no tiles in 2.5 s, no labels this time,
+        // and that list isn't cached, so the next search gets them.
+        var tilesReady = false
+        val grid = withTimeoutOrNull(2_500) { cuisineTiles.await().also { tilesReady = true } }
         val merged = labels.apply(CuisineTiles.apply(merge(batches.filterNotNull()), grid))
-        if (!trimmed && batches.none { it == null }) SearchCache.store(key, merged, radiusMeters)
+        if (!trimmed && tilesReady && batches.none { it == null }) SearchCache.store(key, merged, radiusMeters)
         return merged
     }
 

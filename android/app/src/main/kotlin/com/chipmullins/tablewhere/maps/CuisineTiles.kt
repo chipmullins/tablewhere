@@ -5,6 +5,9 @@ import com.chipmullins.tablewhere.core.FoursquareGrid
 import com.chipmullins.tablewhere.core.FoursquarePlace
 import com.chipmullins.tablewhere.core.Place
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -41,7 +44,8 @@ object CuisineTiles {
         val dLon = dLat / max(0.2, cos(Math.toRadians(lat)))
         val keys = CuisineMatch.tileKeys(lat - dLat, lon - dLon, lat + dLat, lon + dLon).filter { it in idx.tiles }
         if (keys.isEmpty()) return@withContext null
-        val places = keys.flatMap { tile(it, idx.labels) }
+        // All at once: a 10-mile search touches a dozen tiles.
+        val places = coroutineScope { keys.map { async { tile(it, idx.labels) } }.awaitAll().flatten() }
         if (places.isEmpty()) null else FoursquareGrid(places)
     }
 
