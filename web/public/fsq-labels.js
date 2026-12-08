@@ -5,7 +5,7 @@
 //
 // Tiles are fetched once per visit and only where the index says they exist,
 // so outside the covered area this costs one small request and does nothing.
-import { tilesFor, bestMatch, gridIndex, relabel, FAST_FOOD } from "./fsq-match.js?v=1";
+import { tilesFor, bestMatch, gridIndex, relabel, FAST_FOOD } from "./fsq-match.js?v=2";
 
 const BASE = "/fsq/v1/";
 let index;                        // Promise<{ labels, tiles: Set } | null>

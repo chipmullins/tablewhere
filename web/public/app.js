@@ -7,7 +7,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine } from "./food-filters.js?v=46";
 import { findApplePlace, ensurePlaceDetail, showPlaceDetail } from "./place-card.js?v=1";
-import { foursquareNear, applyFoursquare } from "./fsq-labels.js?v=1";
+import { foursquareNear, applyFoursquare } from "./fsq-labels.js?v=2";
 
 const $ = (id) => document.getElementById(id);
 const sections = ["loading", "error", "name-step", "vote-step", "decided-step", "potluck-step"];

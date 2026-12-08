@@ -81,10 +81,14 @@ console.log("tiles: all checks pass");
 
 import { relabel } from "../../web/public/fsq-match.js";
 assert.equal(relabel({ name: "Bella Notte", category: "Restaurant" }, { label: "Italian", fastFood: false }), "Italian");
-assert.equal(relabel({ name: "Bella Notte", category: "Pizza" }, { label: "Italian", fastFood: false }), null, "a real label stays");
+assert.equal(relabel({ name: "Bella Pizza", category: "Pizza" }, { label: "Italian", fastFood: false }), null, "a name label stays");
 assert.equal(relabel({ name: "Golden Buffet", category: "Buffet" }, { label: "Chinese", fastFood: false }), "Chinese");
 assert.equal(relabel({ name: "Local Burger Hut", category: "Restaurant" }, { label: "Burgers", fastFood: true }), "Fast food", "filter must catch it");
 assert.equal(relabel({ name: "Taco Bell", category: "Fast food" }, { label: "Mexican", fastFood: true }), "Mexican", "chain list catches it");
 assert.equal(relabel({ name: "Plain", category: "Restaurant" }, { label: null, fastFood: false }), null);
 assert.equal(relabel({ name: "Plain", category: "Restaurant" }, null), null);
+assert.equal(relabel({ name: "Bella Notte", category: "Chicken" }, { label: "Italian", fastFood: false }), "Italian", "word-search guess loses");
+assert.equal(relabel({ name: "Goodfellas Pizzeria", category: "Pizza" }, { label: "Italian", fastFood: false }), null, "the name says pizza");
+assert.equal(relabel({ name: "Blue Door", category: "Café" }, { label: "Breakfast", fastFood: false }), null, "Apple's café stays");
+assert.equal(relabel({ name: "Plain", category: "Vegan" }, { label: "Thai", fastFood: false }), null, "diet stays");
 console.log("relabel: all checks pass");

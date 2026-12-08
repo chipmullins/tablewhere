@@ -97,18 +97,25 @@ object CuisineMatch {
         return best
     }
 
-    /** Labels Foursquare may replace: they say nothing, or only the format. */
-    val REPLACEABLE = setOf("Restaurant", "Fast food", "Buffet")
+    /** Labels Foursquare never replaces: Apple's own categories and diets. */
+    val KEEP = setOf("Café", "Bakery", "Brewery", "Winery", "Market", "Vegetarian", "Vegan", "Gluten-free")
+    /** Name labels that describe the format, not the food. */
+    private val FORMAT = setOf("Fast food", "Buffet")
 
     /**
      * The label a result should show once matched, or null to keep its own.
-     * Only "Restaurant", "Fast food" and "Buffet" are replaced: a cuisine chip,
-     * a café or bakery, or a cuisine the name gives stays. Foursquare's
-     * fast-food places become "Fast food" so "No fast food" leaves them out,
-     * unless the chain list already catches the name (Taco Bell is Mexican).
+     * Kept: Apple's own category (café, bakery…), a diet, and a cuisine the
+     * name itself gives ("Taqueria" → Mexican). Everything else is a guess and
+     * Foursquare wins: "Restaurant", "Fast food", "Buffet", and labels from
+     * the app's word searches (Apple returns an Italian place for "chicken").
+     * Foursquare's fast-food places become "Fast food" so "No fast food"
+     * leaves them out, unless the chain list already catches the name
+     * (Taco Bell is Mexican).
      */
     fun relabel(name: String, category: String, match: FoursquarePlace?): String? {
-        if (match == null || category !in REPLACEABLE) return null
+        if (match == null || category in KEEP) return null
+        val fromName = CuisineLabel.guess(name)
+        if (fromName != null && fromName == category && fromName !in FORMAT) return null
         val wanted = if (match.fastFood && !FastFood.isFastFood(name)) "Fast food"
             else match.label ?: if (match.fastFood) "Fast food" else null
         return wanted?.takeIf { it != category }

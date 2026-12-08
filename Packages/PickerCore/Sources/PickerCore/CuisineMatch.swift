@@ -79,16 +79,22 @@ public enum CuisineMatch {
         return best
     }
 
-    /// Labels Foursquare may replace: they say nothing, or only the format.
-    public static let replaceable: Set<String> = ["Restaurant", "Fast food", "Buffet"]
+    /// Labels Foursquare never replaces: Apple's own categories and diets.
+    public static let keep: Set<String> = ["Café", "Bakery", "Brewery", "Winery", "Market", "Vegetarian", "Vegan", "Gluten-free"]
+    /// Name labels that describe the format, not the food.
+    static let format: Set<String> = ["Fast food", "Buffet"]
 
     /// The label a result should show once matched, or nil to keep its own.
-    /// Only "Restaurant", "Fast food" and "Buffet" are replaced: a cuisine
-    /// chip, a café or bakery, or a cuisine the name gives stays. Foursquare's
-    /// fast-food places become "Fast food" so "No fast food" leaves them out,
-    /// unless the chain list already catches the name (Taco Bell is Mexican).
+    /// Kept: Apple's own category (café, bakery…), a diet, and a cuisine the
+    /// name itself gives ("Taqueria" → Mexican). Everything else is a guess
+    /// and Foursquare wins: "Restaurant", "Fast food", "Buffet", and labels
+    /// from the app's word searches (Apple returns an Italian place for
+    /// "chicken"). Foursquare's fast-food places become "Fast food" so "No
+    /// fast food" leaves them out, unless the chain list already catches the
+    /// name (Taco Bell is Mexican).
     public static func relabel(name: String, category: String, match: FoursquarePlace?) -> String? {
-        guard let match, replaceable.contains(category) else { return nil }
+        guard let match, !keep.contains(category) else { return nil }
+        if let fromName = CuisineLabel.guess(name: name), fromName == category, !format.contains(fromName) { return nil }
         let wanted: String?
         if match.fastFood && !FastFood.isFastFood(name) {
             wanted = "Fast food"

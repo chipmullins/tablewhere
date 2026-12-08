@@ -3,7 +3,7 @@
 // match-rate test and the tile builder). Ported to Swift (PickerCore
 // CuisineMatch) and Kotlin (core CuisineMatch); keep the three in step.
 import { sameName, normalizeName } from "./place-card.js?v=1";
-import { isFastFood } from "./food-filters.js?v=46";
+import { isFastFood, guessCuisine } from "./food-filters.js?v=46";
 
 /** Exact or prefix name matches count up to this far apart. */
 export const NAME_METERS = 150;
@@ -112,19 +112,25 @@ export function tilesFor(south, west, north, east) {
 }
 
 // ---------------------------------------------------------------- Relabel
-/** Labels Foursquare may replace: they say nothing, or only the format. */
-export const REPLACEABLE = new Set(["Restaurant", "Fast food", "Buffet"]);
+/** Labels Foursquare never replaces: Apple's own categories and diets. */
+export const KEEP = new Set(["Café", "Bakery", "Brewery", "Winery", "Market", "Vegetarian", "Vegan", "Gluten-free"]);
+/** Name labels that describe the format, not the food. */
+const FORMAT = new Set(["Fast food", "Buffet"]);
 
 /**
  * The label a search result should show once matched to a Foursquare place
- * ({ label, fastFood }), or null to keep its own. Only "Restaurant", "Fast
- * food" and "Buffet" are replaced: a cuisine chip, a café or bakery, or a
- * cuisine the name gives stays. Foursquare's fast-food places become "Fast
- * food" so "No fast food" leaves them out, unless the chain list already
- * catches the name (then the cuisine shows: Taco Bell is Mexican).
+ * ({ label, fastFood }), or null to keep its own.
+ * Kept: Apple's own category (café, bakery…), a diet, and a cuisine the name
+ * itself gives ("Taqueria" → Mexican). Everything else is a guess and
+ * Foursquare wins: "Restaurant", "Fast food", "Buffet", and labels from the
+ * app's word searches (Apple returns an Italian place for "chicken").
+ * Foursquare's fast-food places become "Fast food" so "No fast food" leaves
+ * them out, unless the chain list already catches the name (Taco Bell is Mexican).
  */
 export function relabel(place, match) {
-  if (!match || !REPLACEABLE.has(place.category)) return null;
+  if (!match || KEEP.has(place.category)) return null;
+  const fromName = guessCuisine(place.name || "");
+  if (fromName && fromName === place.category && !FORMAT.has(fromName)) return null;
   const wanted = match.fastFood && !isFastFood(place.name) ? "Fast food"
     : match.label || (match.fastFood ? "Fast food" : null);
   return wanted && wanted !== place.category ? wanted : null;

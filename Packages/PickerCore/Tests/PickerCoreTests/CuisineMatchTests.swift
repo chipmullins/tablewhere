@@ -34,7 +34,11 @@ final class CuisineMatchTests: XCTestCase {
             FoursquarePlace(name: "x", latitude: 0, longitude: 0, label: label, fastFood: fast)
         }
         XCTAssertEqual(CuisineMatch.relabel(name: "Bella Notte", category: "Restaurant", match: fsq("Italian")), "Italian")
-        XCTAssertNil(CuisineMatch.relabel(name: "Bella Notte", category: "Pizza", match: fsq("Italian")))
+        XCTAssertNil(CuisineMatch.relabel(name: "Bella Pizza", category: "Pizza", match: fsq("Italian")))
+        XCTAssertEqual(CuisineMatch.relabel(name: "Bella Notte", category: "Chicken", match: fsq("Italian")), "Italian")
+        XCTAssertNil(CuisineMatch.relabel(name: "Goodfellas Pizzeria", category: "Pizza", match: fsq("Italian")))
+        XCTAssertNil(CuisineMatch.relabel(name: "Blue Door", category: "Café", match: fsq("Breakfast")))
+        XCTAssertNil(CuisineMatch.relabel(name: "Plain", category: "Vegan", match: fsq("Thai")))
         XCTAssertEqual(CuisineMatch.relabel(name: "Golden Buffet", category: "Buffet", match: fsq("Chinese")), "Chinese")
         XCTAssertEqual(CuisineMatch.relabel(name: "Speedy Joe's", category: "Restaurant", match: fsq("Burgers", fast: true)), "Fast food")
         XCTAssertEqual(CuisineMatch.relabel(name: "Taco Bell", category: "Fast food", match: fsq("Mexican", fast: true)), "Mexican")

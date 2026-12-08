@@ -38,7 +38,11 @@ class CuisineMatchTests {
     @Test fun relabel() {
         fun fsq(label: String?, fast: Boolean = false) = FoursquarePlace("x", 0.0, 0.0, label, fast)
         assertEquals("Italian", CuisineMatch.relabel("Bella Notte", "Restaurant", fsq("Italian")))
-        assertNull(CuisineMatch.relabel("Bella Notte", "Pizza", fsq("Italian")))
+        assertNull(CuisineMatch.relabel("Bella Pizza", "Pizza", fsq("Italian")))
+        assertEquals("Italian", CuisineMatch.relabel("Bella Notte", "Chicken", fsq("Italian")))
+        assertNull(CuisineMatch.relabel("Goodfellas Pizzeria", "Pizza", fsq("Italian")))
+        assertNull(CuisineMatch.relabel("Blue Door", "Café", fsq("Breakfast")))
+        assertNull(CuisineMatch.relabel("Plain", "Vegan", fsq("Thai")))
         assertEquals("Chinese", CuisineMatch.relabel("Golden Buffet", "Buffet", fsq("Chinese")))
         assertEquals("Fast food", CuisineMatch.relabel("Speedy Joe's", "Restaurant", fsq("Burgers", fast = true)))
         assertEquals("Mexican", CuisineMatch.relabel("Taco Bell", "Fast food", fsq("Mexican", fast = true)))
