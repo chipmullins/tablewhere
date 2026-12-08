@@ -78,3 +78,13 @@ import { isFastFoodCategory } from "./match-lib.mjs";
 assert.ok(isFastFoodCategory(["Dining and Drinking > Restaurant > Fast Food Restaurant", "Dining and Drinking > Restaurant > Burger Joint"]));
 assert.ok(!isFastFoodCategory(["Dining and Drinking > Restaurant > Burger Joint"]));
 console.log("tiles: all checks pass");
+
+import { relabel } from "../../web/public/fsq-match.js";
+assert.equal(relabel({ name: "Bella Notte", category: "Restaurant" }, { label: "Italian", fastFood: false }), "Italian");
+assert.equal(relabel({ name: "Bella Notte", category: "Pizza" }, { label: "Italian", fastFood: false }), null, "a real label stays");
+assert.equal(relabel({ name: "Golden Buffet", category: "Buffet" }, { label: "Chinese", fastFood: false }), "Chinese");
+assert.equal(relabel({ name: "Local Burger Hut", category: "Restaurant" }, { label: "Burgers", fastFood: true }), "Fast food", "filter must catch it");
+assert.equal(relabel({ name: "Taco Bell", category: "Fast food" }, { label: "Mexican", fastFood: true }), "Mexican", "chain list catches it");
+assert.equal(relabel({ name: "Plain", category: "Restaurant" }, { label: null, fastFood: false }), null);
+assert.equal(relabel({ name: "Plain", category: "Restaurant" }, null), null);
+console.log("relabel: all checks pass");

@@ -1,0 +1,88 @@
+package com.chipmullins.tablewhere.maps
+
+import com.chipmullins.tablewhere.core.CuisineMatch
+import com.chipmullins.tablewhere.core.FoursquareGrid
+import com.chipmullins.tablewhere.core.FoursquarePlace
+import com.chipmullins.tablewhere.core.Place
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+import kotlin.math.cos
+import kotlin.math.max
+
+/**
+ * Cuisine labels from Foursquare OS Places (Apache 2.0), served as static
+ * tiles at https://forkroad-app.web.app/fsq/v1/ (built by
+ * tools/fsq/build-tiles.mjs).
+ *
+ * Apple says only "Restaurant" for most places. When a search result matches
+ * a Foursquare place (`CuisineMatch`), it gets that place's cuisine. Tiles
+ * are fetched once per launch, and only where the index says they exist, so
+ * outside the covered area this costs one small request and does nothing.
+ */
+object CuisineTiles {
+    private const val BASE = "${MAPKIT_BASE_URL}fsq/v1/"
+    private val http = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build()
+    private val mutex = Mutex()
+
+    private class Index(val labels: List<String>, val tiles: Set<String>)
+    private var index: Index? = null
+    private val tiles = HashMap<String, List<FoursquarePlace>>()
+
+    /** The Foursquare places within about [radiusMeters] of a point, or null if none. */
+    suspend fun near(lat: Double, lon: Double, radiusMeters: Double): FoursquareGrid? = withContext(Dispatchers.IO) {
+        val idx = loadIndex() ?: return@withContext null
+        val dLat = radiusMeters / 111_000 + 0.002
+        val dLon = dLat / max(0.2, cos(Math.toRadians(lat)))
+        val keys = CuisineMatch.tileKeys(lat - dLat, lon - dLon, lat + dLat, lon + dLon).filter { it in idx.tiles }
+        if (keys.isEmpty()) return@withContext null
+        val places = keys.flatMap { tile(it, idx.labels) }
+        if (places.isEmpty()) null else FoursquareGrid(places)
+    }
+
+    private suspend fun loadIndex(): Index? = mutex.withLock {
+        index ?: runCatching {
+            http.newCall(Request.Builder().url("${BASE}index.json").build()).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                val json = JSONObject(res.body.string())
+                if (json.optInt("v") != 1) return@use null
+                val labels = json.optJSONArray("labels")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
+                val keys = json.getJSONArray("tiles").let { a -> List(a.length()) { a.getString(it) }.toSet() }
+                Index(labels, keys)
+            }
+        }.getOrNull().also { index = it }      // null (offline): try again next search
+    }
+
+    private suspend fun tile(key: String, labels: List<String>): List<FoursquarePlace> {
+        mutex.withLock { tiles[key] }?.let { return it }
+        val places = runCatching {
+            http.newCall(Request.Builder().url("$BASE$key.json").build()).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                val rows = JSONObject(res.body.string()).getJSONArray("p")
+                List(rows.length()) { i ->
+                    val row = rows.getJSONArray(i)
+                    val code = row.getInt(3)
+                    val flags = if (row.length() > 4) row.getInt(4) else 0
+                    FoursquarePlace(row.getString(0), row.getDouble(1), row.getDouble(2),
+                        labels.getOrNull(code), flags and 1 != 0)
+                }
+            }
+        }.getOrNull() ?: return emptyList()     // failed: try again next search
+        mutex.withLock { tiles[key] = places }
+        return places
+    }
+
+    /** Relabels results Apple only calls "Restaurant" (or "Fast food"/"Buffet") with the matching cuisine. */
+    fun apply(places: List<Place>, grid: FoursquareGrid?): List<Place> {
+        if (grid == null) return places
+        return places.map { p ->
+            val match = CuisineMatch.bestMatch(p.name, p.latitude, p.longitude, grid.near(p.latitude, p.longitude))
+            CuisineMatch.relabel(p.name, p.category, match)?.let { p.copy(category = it) } ?: p
+        }
+    }
+}

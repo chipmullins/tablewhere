@@ -2,89 +2,13 @@
 // turning a Foursquare category into one of the app's existing cuisine labels.
 // Used by match.mjs (the Lexington match-rate test) and, later, by the tile
 // builder. Pure functions only; tested by test.mjs.
-import { sameName, normalizeName } from "../../web/public/place-card.js";
 import { guessCuisine } from "../../web/public/food-filters.js";
+import { normalizeName } from "../../web/public/place-card.js";
 
+// The matching rules live with the web page, which uses them too.
+export { NAME_METERS, FUZZY_METERS, meters, wordOverlap, nameStrength, bestMatch, gridIndex }
+  from "../../web/public/fsq-match.js";
 export { normalizeName };
-
-/** Exact or prefix name matches count up to this far apart. */
-export const NAME_METERS = 150;
-/** Looser "most of the words match" names must be this close. */
-export const FUZZY_METERS = 60;
-
-export function meters(a, b) {
-  const R = 6371000, toR = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * toR, dLon = (b.lon - a.lon) * toR;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
-
-// Words that say what kind of place it is, not which one it is.
-const FILLER = new Set(["restaurant", "restaurants", "grill", "bar", "and", "cafe", "kitchen", "eatery",
-  "co", "company", "inc", "llc", "lexington", "ky", "of", "at", "on", "express"]);
-
-function words(name) {
-  return normalizeName(name).split(" ").filter((w) => w && !FILLER.has(w));
-}
-
-/** Share of the shorter name's meaningful words found in the other name (0…1). */
-export function wordOverlap(a, b) {
-  const x = words(a), y = new Set(words(b));
-  const shorter = x.length <= y.size ? x : [...y];
-  const other = x.length <= y.size ? y : new Set(x);
-  if (!shorter.length) return 0;
-  return shorter.filter((w) => other.has(w)).length / shorter.length;
-}
-
-/**
- * How strongly two names say "same place": "name" (same or whole-word prefix,
- * the place-card rules), "fuzzy" (most meaningful words shared), or null.
- */
-export function nameStrength(a, b) {
-  if (sameName(a, b)) return "name";
-  const x = words(a), y = words(b);
-  if (x.length && y.length && x.join(" ") === y.join(" ")) return "name";  // "Joe's Grill" = "Joe's"
-  // Two or more words, so "Joe's Pizza" isn't "Joe's Grill".
-  if (wordOverlap(a, b) >= 0.67 && Math.min(x.length, y.length) >= 2) return "fuzzy";
-  return null;
-}
-
-/**
- * The Foursquare place that is this Apple place, or null.
- * apple: { name, lat, lon }; candidates: [{ name, lat, lon, ... }].
- * Strong name matches win over fuzzy ones; then the closest.
- */
-export function bestMatch(apple, candidates) {
-  let best = null, bestRank = Infinity;
-  for (const c of candidates) {
-    const strength = nameStrength(apple.name, c.name);
-    if (!strength) continue;
-    const m = meters(apple, c);
-    if (m > (strength === "name" ? NAME_METERS : FUZZY_METERS)) continue;
-    const rank = (strength === "name" ? 0 : 1_000_000) + m;
-    if (rank < bestRank) { best = { place: c, meters: Math.round(m), strength }; bestRank = rank; }
-  }
-  return best;
-}
-
-/** A simple grid so matching 10,000 places doesn't compare every pair. */
-export function gridIndex(places, cellDegrees = 0.005) {
-  const cells = new Map();
-  const key = (lat, lon) => `${Math.floor(lat / cellDegrees)}:${Math.floor(lon / cellDegrees)}`;
-  for (const p of places) {
-    const k = key(p.lat, p.lon);
-    if (!cells.has(k)) cells.set(k, []);
-    cells.get(k).push(p);
-  }
-  return {
-    near(lat, lon) {
-      const r = Math.floor(lat / cellDegrees), c = Math.floor(lon / cellDegrees);
-      const out = [];
-      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) out.push(...(cells.get(`${r + dr}:${c + dc}`) || []));
-      return out;
-    },
-  };
-}
 
 // Foursquare names the existing cuisine rules don't catch. Checked before them,
 // on each level of the category path from most specific up.

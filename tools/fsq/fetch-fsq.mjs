@@ -84,4 +84,4 @@ mkdirSync(dataPath(""), { recursive: true });
 const out = dataPath(`${area.name}-fsq.json`);
 writeFileSync(out, JSON.stringify({ area: area.name, bbox: area.bbox, source, fetched: new Date().toISOString(), places }, null, 1));
 console.log(`Wrote ${places.length} Foursquare food and drink places (of ${rows.length} in the area) to ${out}.`);
-console.log("Next: node tools/fsq/fetch-apple.mjs ~/Keys/AuthKey_6GP6SL584A.p8");
+console.log("Next: node build-tiles.mjs (or fetch-apple.mjs for the match-rate test)");

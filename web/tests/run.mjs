@@ -69,6 +69,47 @@ await test("Panel opens with the list ready, merged and nearest first", async ()
   await context.close();
 });
 
+await test("Foursquare tiles give a cuisine where Apple only says Restaurant", async () => {
+  const bella = near(0.003, -0.001), hut = near(0.005, 0.002);
+  const places = { ...basePlaces, restaurant: [...basePlaces.restaurant, P("Bella Notte", bella), P("Speedy Joe's", hut)] };
+  const key = (pt) => `${Math.floor(pt.lat * 10)}_${Math.floor(pt.lon * 10)}`;
+  const tiles = {};
+  const add = (k, row) => { (tiles[k] ||= []).push(row); };
+  add(key(bella), ["Bella Notte", bella.lat + 0.0002, bella.lon, 12, 0]);            // Italian, ~20 m off
+  add(key(hut), ["Speedy Joe's", hut.lat, hut.lon, 13, 1]);                        // Burgers, fast food
+  add(key(LEX), ["Sora Ramen", LEX.lat, LEX.lon, 4, 0]);                               // name says Ramen: kept
+  const context = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  let tileRequests = 0;
+  await context.route(/\/fsq\/v1\/index\.json/, (r) => r.fulfill({ contentType: "application/json",
+    body: JSON.stringify({ v: 1, labels: ["Hot dogs", "Buffet", "Korean", "Ramen", "Japanese", "Vietnamese", "Thai", "Indian", "Chinese", "Mexican", "Latin", "Pizza", "Italian", "Burgers", "BBQ", "Steakhouse", "Seafood", "Chicken", "Sandwiches", "Mediterranean", "Breakfast", "Dessert", "Bakery", "Café", "Fast food"], tiles: Object.keys(tiles) }) }));
+  await context.route(/\/fsq\/v1\/(-?\d+_-?\d+)\.json/, (r) => {
+    tileRequests++;
+    const k = r.request().url().match(/(-?\d+_-?\d+)\.json/)[1];
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ v: 1, p: tiles[k] || [] }) });
+  });
+  const { page, errors } = await openPlan(browser, base, { context, setup: setupScript({ places }), storage: named });
+  await page.waitForFunction(() => window.__mk.calls.length >= 5);
+  await page.click("#suggest-open");
+  const sub = (id) => page.$eval(`#suggest-results .result[data-id^="${id}"] .sub`, (e) => e.textContent);
+  await page.waitForFunction(() => document.querySelector('#suggest-results .result[data-id^="bella"] .sub')?.textContent.startsWith("Italian"));
+  assert((await sub("speedy")).startsWith("Fast food"), `fast-food flag: ${await sub("speedy")}`);
+  assert((await sub("sora")).startsWith("Ramen"), `name label kept: ${await sub("sora")}`);
+  assert((await sub("goodfellas")).startsWith("Pizza"), "unmatched keeps its label");
+  assert(tileRequests >= 1 && tileRequests <= 4, `tiles fetched: ${tileRequests}`);
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("No Foursquare tiles: nothing changes, no errors", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places: basePlaces }), storage: named });
+  await page.waitForFunction(() => window.__mk.calls.length >= 5);
+  await page.click("#suggest-open");
+  const sub = await page.$eval('#suggest-results .result[data-id^="mcdonald"] .sub', (e) => e.textContent);
+  assert(sub.startsWith("Fast food"), sub);
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
 await test("Skeleton rows while loading, then rows as batches land; pins added once", async () => {
   const delay = { restaurant: 150, __poi: 400, burgers: 700, pizza: 700, "fast food": 700 };
   const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places: basePlaces, delay }), storage: named });

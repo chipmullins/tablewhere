@@ -123,6 +123,9 @@ struct MapKitPlaceSearch: PlaceSearching {
             return cached
         }
 
+        // Foursquare cuisines (CuisineTiles), loading alongside the searches.
+        let cuisineTiles = Task { await CuisineTiles.shared.near(center, radiusMeters: radiusMeters) }
+
         let list = CuisineFilter.ordered(cuisines).filter { $0 != .all }
         let boxes = Self.boxes(center: center, radiusMeters: radiusMeters)
         let outer = Array(boxes.dropFirst())
@@ -184,7 +187,9 @@ struct MapKitPlaceSearch: PlaceSearching {
             throw URLError(.cannotLoadFromNetwork)
         }
 
-        let merged = LabelMemory.shared.apply(Self.merge(batches.compactMap { $0 }))
+        // Labels come before LabelMemory, so a Foursquare cuisine is remembered too.
+        let grid = await CuisineTiles.value(of: cuisineTiles, waitingAtMost: 1.5)
+        let merged = LabelMemory.shared.apply(CuisineTiles.apply(Self.merge(batches.compactMap { $0 }), grid: grid))
         // Don't keep a partial list (some searches failed, were throttled, or
         // were skipped for the budget) for 10 minutes. A complete one is kept
         // even if the caller moved on, so those searches aren't wasted.
@@ -391,7 +396,8 @@ struct MapKitPlaceSearch: PlaceSearching {
     private static let genericTypes: Set<String> = ["Restaurant"]
 
     /// MapKit has no cuisine data, so we use the cuisine chip or the type
-    /// search that found it; otherwise MapKit's broad category.
+    /// search that found it; otherwise MapKit's broad category. Foursquare
+    /// fills in many "Restaurant"s afterwards (`CuisineTiles`).
     private static func categoryName(for item: MKMapItem, job: Job) -> String {
         if job.cuisine != .all { return job.cuisine.label }
         if job.diet != .none { return job.diet.label }

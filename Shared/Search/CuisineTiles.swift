@@ -1,0 +1,121 @@
+import Foundation
+import CoreLocation
+import PickerCore
+
+/// Cuisine labels from Foursquare OS Places (Apache 2.0), served as static
+/// tiles at https://<webHost>/fsq/v1/ (built by tools/fsq/build-tiles.mjs).
+///
+/// Apple says only "Restaurant" for most places. When a search result matches
+/// a Foursquare place (`CuisineMatch`), it gets that place's cuisine. Tiles
+/// are fetched once per launch, and only where the index says they exist, so
+/// outside the covered area this costs one small request and does nothing.
+actor CuisineTiles {
+    static let shared = CuisineTiles()
+
+    private struct Index: Sendable {
+        let labels: [String]
+        let tiles: Set<String>
+    }
+
+    private let base = URL(string: "https://\(AppConfig.webHost)/fsq/v1/")!
+    private var index: Task<Index?, Never>?
+    private var tiles: [String: Task<[FoursquarePlace]?, Never>] = [:]
+
+    /// The Foursquare places within about `radiusMeters` of `center`, or nil if none.
+    func near(_ center: CLLocationCoordinate2D, radiusMeters: Double) async -> FoursquareGrid? {
+        guard let index = await loadIndex() else { return nil }
+        let dLat = radiusMeters / 111_000 + 0.002
+        let dLon = dLat / max(0.2, cos(center.latitude * .pi / 180))
+        let keys = CuisineMatch.tileKeys(south: center.latitude - dLat, west: center.longitude - dLon,
+                                         north: center.latitude + dLat, east: center.longitude + dLon)
+            .filter { index.tiles.contains($0) }
+        guard !keys.isEmpty else { return nil }
+        var places: [FoursquarePlace] = []
+        for key in keys { places += await tile(key, labels: index.labels) }
+        return places.isEmpty ? nil : FoursquareGrid(places)
+    }
+
+    private func loadIndex() async -> Index? {
+        if index == nil {
+            let url = base.appendingPathComponent("index.json")
+            index = Task {
+                guard let (data, response) = try? await URLSession.shared.data(from: url),
+                      (response as? HTTPURLResponse)?.statusCode == 200,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      json["v"] as? Int == 1,
+                      let tiles = json["tiles"] as? [String] else { return nil }
+                return Index(labels: json["labels"] as? [String] ?? [], tiles: Set(tiles))
+            }
+        }
+        let result = await index?.value
+        if result == nil { index = nil }      // offline: try again next search
+        return result
+    }
+
+    private func tile(_ key: String, labels: [String]) async -> [FoursquarePlace] {
+        if tiles[key] == nil {
+            let url = base.appendingPathComponent("\(key).json")
+            tiles[key] = Task {
+                guard let (data, response) = try? await URLSession.shared.data(from: url),
+                      (response as? HTTPURLResponse)?.statusCode == 200,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let rows = json["p"] as? [[Any]] else { return nil }
+                return rows.compactMap { row -> FoursquarePlace? in
+                    guard row.count >= 4, let name = row[0] as? String,
+                          let lat = (row[1] as? NSNumber)?.doubleValue,
+                          let lon = (row[2] as? NSNumber)?.doubleValue,
+                          let code = (row[3] as? NSNumber)?.intValue else { return nil }
+                    let flags = row.count > 4 ? (row[4] as? NSNumber)?.intValue ?? 0 : 0
+                    let label = code >= 0 && code < labels.count ? labels[code] : nil
+                    return FoursquarePlace(name: name, latitude: lat, longitude: lon, label: label, fastFood: flags & 1 != 0)
+                }
+            }
+        }
+        guard let places = await tiles[key]?.value else {
+            tiles[key] = nil                  // failed: try again next search
+            return []
+        }
+        return places
+    }
+
+    /// Relabels results Apple only calls "Restaurant" (or "Fast food"/"Buffet")
+    /// with the matching Foursquare place's cuisine.
+    nonisolated static func apply(_ places: [Place], grid: FoursquareGrid?) -> [Place] {
+        guard let grid else { return places }
+        return places.map { place in
+            let candidates = grid.near(latitude: place.latitude, longitude: place.longitude)
+            let match = CuisineMatch.bestMatch(name: place.name, latitude: place.latitude,
+                                               longitude: place.longitude, in: candidates)
+            guard let label = CuisineMatch.relabel(name: place.name, category: place.category, match: match) else { return place }
+            return place.relabeled(label)
+        }
+    }
+
+    /// The task's result if it's ready within `seconds`; otherwise nil (the
+    /// search shouldn't wait on a slow network for labels).
+    nonisolated static func value(of task: Task<FoursquareGrid?, Never>, waitingAtMost seconds: Double) async -> FoursquareGrid? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<FoursquareGrid?, Never>) in
+            let once = ResumeOnce(continuation)
+            Task { once.resume(await task.value) }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                once.resume(nil)
+            }
+        }
+    }
+}
+
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<FoursquareGrid?, Never>?
+
+    init(_ continuation: CheckedContinuation<FoursquareGrid?, Never>) { self.continuation = continuation }
+
+    func resume(_ value: FoursquareGrid?) {
+        lock.lock()
+        let c = continuation
+        continuation = nil
+        lock.unlock()
+        c?.resume(returning: value)
+    }
+}

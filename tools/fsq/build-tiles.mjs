@@ -58,5 +58,16 @@ for (const [key, places] of tiles) {
 }
 const index = { v: 1, release, built: new Date().toISOString(), labels: LABELS, tiles: [...tiles.keys()].sort() };
 writeFileSync(join(outDir, "index.json"), JSON.stringify(index));
+// Apache 2.0: ship the license and say what changed (the apps link here).
+const apache = readFileSync(join(here, "../../Licenses/Apache-2.0.txt"), "utf8");
+writeFileSync(join(outDir, "LICENSE.txt"), `Cuisine data in Tablewhere comes from Foursquare Open Source Places
+(${release || "latest release"}), Copyright 2024 Foursquare Labs, Inc., licensed under the
+Apache License, Version 2.0 (below).
+
+Changes: places were limited to food and drink in the covered areas, their
+categories were mapped to Tablewhere's cuisine labels, and the data was cut
+into map tiles that the apps match against Apple Maps results.
+
+${apache}`);
 console.log(`${kept} of ${total} Foursquare places have a cuisine label or fast-food flag; wrote ${tiles.size} tiles (${Math.round(bytes / 1024)} KB) to ${outDir}.`);
 console.log("Next: firebase deploy --only hosting (from the web folder).");

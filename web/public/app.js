@@ -7,6 +7,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine } from "./food-filters.js?v=46";
 import { findApplePlace, ensurePlaceDetail, showPlaceDetail } from "./place-card.js?v=1";
+import { foursquareNear, applyFoursquare } from "./fsq-labels.js?v=1";
 
 const $ = (id) => document.getElementById(id);
 const sections = ["loading", "error", "name-step", "vote-step", "decided-step", "potluck-step"];
@@ -1658,12 +1659,20 @@ function runNearby(mk, mine) {
     ...NEARBY_TYPES.map(([query, label]) => ({ run: () => text(query), label })),
   ];
   mine.batches = jobs.map(() => undefined);   // undefined: still searching
+  // Foursquare cuisines for places Apple only calls "Restaurant" (fsq-labels.js).
+  foursquareNear(center.lat, center.lon, NEARBY_RADIUS_M).then((lookup) => {
+    mine.fsq = lookup;
+    if (!lookup || !mine.places) return;
+    if (applyFoursquare(mine.places, lookup) && nearby === mine) onNearbyChange();
+    if (mine.done && !mine.batches.includes(null)) writeNearbyCache(mine.key, mine.places);
+  });
   const finished = jobs.map((job, index) => job.run().then((raw) => {
     mine.batches[index] = raw === null ? null
       : raw.map((p) => fromMapKit(p, job.label))
         .filter((p) => p && !isNotARestaurant(p.name))
         .filter((p) => milesBetween(center, { lat: p.latitude, lon: p.longitude }) * 1609.34 <= NEARBY_RADIUS_M);
     mine.places = mergePlaces(mine.batches.filter(Array.isArray), center);
+    applyFoursquare(mine.places, mine.fsq);
     if (nearby === mine) onNearbyChange();
   }));
   Promise.all(finished).then(() => {

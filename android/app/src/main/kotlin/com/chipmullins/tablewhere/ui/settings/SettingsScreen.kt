@@ -135,6 +135,8 @@ fun SettingsScreen(model: AppViewModel, nav: Navigator) {
             Link("Take the tour") { prefs.resetHints(); prefs.didOnboard.value = false; nav.pop() }
             Link("Privacy Policy") { PlaceLinks.open(context, "https://forkroad-app.web.app/privacy") }
             Link("Support") { PlaceLinks.open(context, "https://forkroad-app.web.app/support") }
+            // Foursquare's Apache 2.0 license and notice, published with the tiles (tools/fsq/build-tiles.mjs).
+            Link("Cuisine data: Foursquare Open Source Places") { PlaceLinks.open(context, "https://forkroad-app.web.app/fsq/v1/LICENSE.txt") }
         }
         Text("Created by Chip Mullins\nMade with ♥ in Lexington, KY.", style = body(13), color = p.muted)
     }

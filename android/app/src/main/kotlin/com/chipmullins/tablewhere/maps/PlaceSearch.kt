@@ -7,6 +7,8 @@ import com.chipmullins.tablewhere.core.DietFilter
 import com.chipmullins.tablewhere.core.NotARestaurant
 import com.chipmullins.tablewhere.core.Place
 import com.chipmullins.tablewhere.data.Geo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -14,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.IOException
 import kotlin.coroutines.coroutineContext
@@ -50,6 +53,8 @@ class PlaceSearch(private val context: Context) {
     suspend fun nearby(lat: Double, lon: Double, radiusMeters: Double, cuisines: Set<CuisineFilter>, diet: DietFilter): List<Place> {
         val key = SearchCache.key(lat, lon, cuisines, diet)
         SearchCache.places(key, radiusMeters)?.let { return it }
+        // Foursquare cuisines (CuisineTiles), loading alongside the searches.
+        val cuisineTiles = CoroutineScope(Dispatchers.IO).async { CuisineTiles.near(lat, lon, radiusMeters) }
 
         val list = CuisineFilter.ordered(cuisines).filter { it != CuisineFilter.ALL }
         val boxes = boxes(lat, lon, radiusMeters)
@@ -83,7 +88,10 @@ class PlaceSearch(private val context: Context) {
             if (engine.lastError.contains(Regex("too many|429|quota|limit|throttl", RegexOption.IGNORE_CASE))) throw SearchBusyError()
             throw SearchFailedError()
         }
-        val merged = labels.apply(merge(batches.filterNotNull()))
+        // Labels come before LabelMemory, so a Foursquare cuisine is remembered too.
+        // Don't hold the list for a slow network: no tiles in 1.5 s, no labels this time.
+        val grid = withTimeoutOrNull(1_500) { cuisineTiles.await() }
+        val merged = labels.apply(CuisineTiles.apply(merge(batches.filterNotNull()), grid))
         if (!trimmed && batches.none { it == null }) SearchCache.store(key, merged, radiusMeters)
         return merged
     }
