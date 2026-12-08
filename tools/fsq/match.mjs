@@ -21,6 +21,12 @@ const load = (file) => {
 const fsq = load(`${name}-fsq.json`);
 const apple = load(`${name}-apple.json`);
 
+if (!apple.places.length) {
+  console.error("Apple returned no places, so there's nothing to score. Rerun fetch-apple.mjs and send Claude what it prints.");
+  if (apple.firstError) console.error(`Apple's first error: ${apple.firstError}`);
+  process.exit(1);
+}
+
 const index = gridIndex(fsq.places);
 const rows = apple.places.map((a) => {
   const m = bestMatch(a, index.near(a.lat, a.lon));

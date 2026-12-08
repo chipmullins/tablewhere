@@ -50,16 +50,50 @@ async function api(path, token) {
   calls++;
   const res = await fetch(`https://maps-api.apple.com${path}`, { headers: { Authorization: `Bearer ${token}` } });
   if (res.status === 429) throw new Error("Apple says too many requests (daily quota?). Try again tomorrow or lower --max.");
-  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 300)}`);
   return res.json();
 }
 
 const { accessToken } = await api("/v1/token", authToken());
 
+// Find which search options Apple accepts before spending ~350 calls: try the
+// full set on the middle of the area, then drop options one at a time.
+const mid = { lat: (area.bbox.south + area.bbox.north) / 2, lon: (area.bbox.west + area.bbox.east) / 2 };
+const OPTIONAL = ["includePoiCategories", "resultTypeFilter", "searchRegion", "limitToCountries", "lang"];
+function paramsFor(q, center, box, drop) {
+  const all = {
+    q, searchLocation: center, searchRegion: `${box.n},${box.e},${box.s},${box.w}`,
+    resultTypeFilter: "Poi", includePoiCategories: CATEGORIES, limitToCountries: "US", lang: "en-US",
+  };
+  for (const k of drop) delete all[k];
+  return new URLSearchParams(all);
+}
+const probeBox = { n: mid.lat + 0.02, s: mid.lat - 0.02, e: mid.lon + 0.025, w: mid.lon - 0.025 };
+const tries = [[], ...OPTIONAL.map((k) => [k]), ["includePoiCategories", "resultTypeFilter"], OPTIONAL];
+let drop = null;
+console.log("Checking which search options Apple accepts…");
+for (const t of tries) {
+  const label = t.length ? `without ${t.join(", ")}` : "all options";
+  try {
+    const data = await api(`/v1/search?${paramsFor("restaurant", `${mid.lat.toFixed(5)},${mid.lon.toFixed(5)}`, probeBox, t)}`, accessToken);
+    const results = data.results || [];
+    console.log(`  ${label}: ${results.length} results${results[0] ? ` (e.g. ${results[0].name})` : ""}`);
+    if (results.length) { drop = t; break; }
+  } catch (e) {
+    if (String(e.message).includes("quota")) throw e;
+    console.log(`  ${label}: error ${e.message}`);
+  }
+}
+if (!drop) {
+  console.error("\nApple returned no restaurants with any options. Send Claude everything printed above.");
+  process.exit(1);
+}
+if (drop.length) console.log(`Searching ${`without ${drop.join(", ")}`}.`);
+
 const { south, west, north, east } = area.bbox;
 const latStep = (north - south) / grid, lonStep = (east - west) / grid;
 const found = new Map();
-let failures = 0;
+let failures = 0, firstError = null, raw = 0, outside = 0, stores = 0;
 
 outer: for (let r = 0; r < grid; r++) {
   for (let c = 0; c < grid; c++) {
@@ -67,22 +101,27 @@ outer: for (let r = 0; r < grid; r++) {
     const center = `${((box.s + box.n) / 2).toFixed(5)},${((box.w + box.e) / 2).toFixed(5)}`;
     for (const q of QUERIES) {
       if (calls >= maxCalls) { console.log(`Stopped at --max ${maxCalls} calls.`); break outer; }
-      const params = new URLSearchParams({
-        q, searchLocation: center, searchRegion: `${box.n},${box.e},${box.s},${box.w}`,
-        resultTypeFilter: "Poi", includePoiCategories: CATEGORIES, limitToCountries: "US", lang: "en-US",
-      });
+      const params = paramsFor(q, center, box, drop);
       let data;
       try { data = await api(`/v1/search?${params}`, accessToken); }
-      catch (e) { if (String(e.message).includes("quota")) throw e; failures++; continue; }
+      catch (e) {
+        if (String(e.message).includes("quota")) throw e;
+        failures++;
+        firstError ??= e.message;
+        continue;
+      }
       for (const p of data.results || []) {
+        raw++;
         const lat = p.coordinate?.latitude, lon = p.coordinate?.longitude;
-        if (!p.name || lat == null || lat < south || lat > north || lon < west || lon > east) continue;
-        if (isNotARestaurant(p.name)) continue;   // the app drops these too
+        if (!p.name || lat == null || lat < south || lat > north || lon < west || lon > east) { outside++; continue; }
+        if (isNotARestaurant(p.name)) { stores++; continue; }   // the app drops these too
+        // Without the category filter, keep only Apple's food categories (or none given).
+        if (drop.includes("includePoiCategories") && p.poiCategory && !CATEGORIES.split(",").includes(p.poiCategory)) { stores++; continue; }
         const key = p.id || `${p.name}|${lat.toFixed(4)}|${lon.toFixed(4)}`;
         if (!found.has(key)) found.set(key, { id: p.id || null, name: p.name, lat, lon, category: p.poiCategory || null,
           address: (p.formattedAddressLines || [])[0] || null, query: q });
       }
-      await new Promise((ok) => setTimeout(ok, 120));   // be gentle
+      await new Promise((ok) => setTimeout(ok, process.env.FAST ? 0 : 120));   // be gentle
     }
     process.stdout.write(`\rBox ${r * grid + c + 1}/${grid * grid}: ${found.size} places, ${calls} calls`);
   }
@@ -90,6 +129,9 @@ outer: for (let r = 0; r < grid; r++) {
 
 mkdirSync(dataPath(""), { recursive: true });
 const out = dataPath(`${area.name}-apple.json`);
-writeFileSync(out, JSON.stringify({ area: area.name, bbox: area.bbox, fetched: new Date().toISOString(), calls, places: [...found.values()] }, null, 1));
+writeFileSync(out, JSON.stringify({ area: area.name, bbox: area.bbox, fetched: new Date().toISOString(), calls,
+  dropped: drop, failures, firstError, raw, outside, stores, places: [...found.values()] }, null, 1));
 console.log(`\nWrote ${found.size} Apple places to ${out} (${calls} calls${failures ? `, ${failures} failed` : ""}).`);
+console.log(`Apple sent ${raw} results: ${outside} outside the area, ${stores} not restaurants, the rest kept (duplicates merged).`);
+if (firstError) console.log(`First error: ${firstError}`);
 console.log("Next: node tools/fsq/match.mjs");
