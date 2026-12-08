@@ -62,7 +62,8 @@ final class LabelMemory: @unchecked Sendable {
     }
 }
 
-private extension Place {
+extension Place {
+    /// The same place with another label (also used by CuisineTiles).
     func relabeled(_ category: String) -> Place {
         Place(id: id, name: name, category: category, latitude: latitude, longitude: longitude,
               distanceMeters: distanceMeters, phoneNumber: phoneNumber, websiteURL: websiteURL,
