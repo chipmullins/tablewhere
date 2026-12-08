@@ -11,6 +11,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import android.util.Log
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -46,20 +48,22 @@ object CuisineTiles {
         if (keys.isEmpty()) return@withContext null
         // All at once: a 10-mile search touches a dozen tiles.
         val places = coroutineScope { keys.map { async { tile(it, idx.labels) } }.awaitAll().flatten() }
+        Log.i(TAG, "${keys.size} tiles, ${places.size} places near $lat, $lon")
         if (places.isEmpty()) null else FoursquareGrid(places)
     }
 
     private suspend fun loadIndex(): Index? = mutex.withLock {
         index ?: runCatching {
-            http.newCall(Request.Builder().url("${BASE}index.json").build()).execute().use { res ->
-                if (!res.isSuccessful) return@use null
+            http.newCall(Request.Builder().url("${BASE}index.json").cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { res ->
+                if (!res.isSuccessful) { Log.w(TAG, "index: HTTP ${res.code}"); return@use null }
                 val json = JSONObject(res.body.string())
                 if (json.optInt("v") != 1) return@use null
                 val labels = json.optJSONArray("labels")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
                 val keys = json.getJSONArray("tiles").let { a -> List(a.length()) { a.getString(it) }.toSet() }
+                Log.i(TAG, "index: ${keys.size} tiles")
                 Index(labels, keys)
             }
-        }.getOrNull().also { index = it }      // null (offline): try again next search
+        }.onFailure { Log.w(TAG, "index failed: ${it.message}") }.getOrNull().also { index = it }      // null (offline): try again next search
     }
 
     private suspend fun tile(key: String, labels: List<String>): List<FoursquarePlace> {
@@ -83,10 +87,16 @@ object CuisineTiles {
 
     /** Relabels results Apple only calls "Restaurant" (or "Fast food"/"Buffet") with the matching cuisine. */
     fun apply(places: List<Place>, grid: FoursquareGrid?): List<Place> {
-        if (grid == null) return places
-        return places.map { p ->
+        if (grid == null) { Log.i(TAG, "no tiles for this search: labels unchanged"); return places }
+        var changed = 0
+        val out = places.map { p ->
             val match = CuisineMatch.bestMatch(p.name, p.latitude, p.longitude, grid.near(p.latitude, p.longitude))
-            CuisineMatch.relabel(p.name, p.category, match)?.let { p.copy(category = it) } ?: p
+            CuisineMatch.relabel(p.name, p.category, match)?.let { changed++; p.copy(category = it) } ?: p
         }
+        Log.i(TAG, "relabeled $changed of ${places.size} results")
+        return out
     }
+
+    /** Logcat filter: tag:CuisineTiles */
+    private const val TAG = "CuisineTiles"
 }

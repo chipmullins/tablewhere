@@ -1,5 +1,6 @@
 import Foundation
 import MapKit
+import OSLog
 import PickerCore
 
 /// Anything that can find restaurants. The app uses MapKit; previews and
@@ -189,6 +190,7 @@ struct MapKitPlaceSearch: PlaceSearching {
 
         // Labels come before LabelMemory, so a Foursquare cuisine is remembered too.
         let tiles = await CuisineTiles.value(of: cuisineTiles, waitingAtMost: 2.5)
+        if !tiles.ready { Logger(subsystem: "com.chipmullins.forkroad", category: "CuisineTiles").info("tiles not ready in 2.5 s: this list isn't cached") }
         let merged = LabelMemory.shared.apply(CuisineTiles.apply(Self.merge(batches.compactMap { $0 }), grid: tiles.grid))
         // Don't keep a partial list (some searches failed, were throttled, or
         // were skipped for the budget) for 10 minutes. A complete one is kept

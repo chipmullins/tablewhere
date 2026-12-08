@@ -1,6 +1,10 @@
 import Foundation
 import CoreLocation
+import OSLog
 import PickerCore
+
+/// Xcode console: filter on "CuisineTiles".
+private let log = Logger(subsystem: "com.chipmullins.forkroad", category: "CuisineTiles")
 
 /// Cuisine labels from Foursquare OS Places (Apache 2.0), served as static
 /// tiles at https://<webHost>/fsq/v1/ (built by tools/fsq/build-tiles.mjs).
@@ -37,19 +41,33 @@ actor CuisineTiles {
             for await batch in group { all += batch }
             return all
         }
+        log.info("\(keys.count) tiles, \(places.count) places near \(center.latitude), \(center.longitude)")
         return places.isEmpty ? nil : FoursquareGrid(places)
     }
 
     private func loadIndex() async -> Index? {
         if index == nil {
-            let url = base.appendingPathComponent("index.json")
+            // Always fresh: a "not found" saved from before a deploy would
+            // otherwise hide the tiles for up to an hour.
+            let request = URLRequest(url: base.appendingPathComponent("index.json"), cachePolicy: .reloadIgnoringLocalCacheData)
             index = Task {
-                guard let (data, response) = try? await URLSession.shared.data(from: url),
-                      (response as? HTTPURLResponse)?.statusCode == 200,
-                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      json["v"] as? Int == 1,
-                      let tiles = json["tiles"] as? [String] else { return nil }
-                return Index(labels: json["labels"] as? [String] ?? [], tiles: Set(tiles))
+                let status: Int
+                do {
+                    let (data, response) = try await URLSession.shared.data(for: request)
+                    status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    if status == 200,
+                       let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       json["v"] as? Int == 1,
+                       let tiles = json["tiles"] as? [String] {
+                        log.info("index: \(tiles.count) tiles")
+                        return Index(labels: json["labels"] as? [String] ?? [], tiles: Set(tiles))
+                    }
+                } catch {
+                    log.error("index failed: \(error.localizedDescription)")
+                    return nil
+                }
+                log.error("index: HTTP \(status)")
+                return nil
             }
         }
         let result = await index?.value
@@ -86,14 +104,21 @@ actor CuisineTiles {
     /// Relabels results Apple only calls "Restaurant" (or "Fast food"/"Buffet")
     /// with the matching Foursquare place's cuisine.
     nonisolated static func apply(_ places: [Place], grid: FoursquareGrid?) -> [Place] {
-        guard let grid else { return places }
-        return places.map { place in
+        guard let grid else {
+            log.info("no tiles for this search: labels unchanged")
+            return places
+        }
+        var changed = 0
+        let result = places.map { place in
             let candidates = grid.near(latitude: place.latitude, longitude: place.longitude)
             let match = CuisineMatch.bestMatch(name: place.name, latitude: place.latitude,
                                                longitude: place.longitude, in: candidates)
             guard let label = CuisineMatch.relabel(name: place.name, category: place.category, match: match) else { return place }
+            changed += 1
             return place.relabeled(label)
         }
+        log.info("relabeled \(changed) of \(places.count) results")
+        return result
     }
 
     /// The task's result if it's ready within `seconds` (the search shouldn't
