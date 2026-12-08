@@ -140,13 +140,16 @@ export function labelForPlace(categoryPaths) {
  * The label a place shows. Order (from the Lexington test, Dec 7): Apple's
  * own category when it says something (Cafe, Bakery), then the name rules
  * (they won the disagreements 7 to 4, and the 4 were name-rule bugs since
- * fixed), then the Foursquare label to fill the gap. A chain's "Fast food"
- * name label gives way to a Foursquare cuisine (a taco chain is Mexican),
- * matching the app's rule that cuisine beats "fast food".
+ * fixed), then the Foursquare label to fill the gap. A "Fast food" or
+ * "Buffet" name label gives way to a Foursquare cuisine (a taco chain is
+ * Mexican), matching the app's rule that cuisine beats "fast food".
  */
+const FORMAT_LABELS = new Set(["Fast food", "Buffet"]);
 export function pickLabel({ appleCategory, nameLabel, fsqLabel }) {
   if (appleCategory === "Cafe") return "Café";
   if (appleCategory === "Bakery") return "Bakery";
-  if (nameLabel && !(nameLabel === "Fast food" && fsqLabel)) return nameLabel;
+  // "Fast food" and "Buffet" describe the format, not the food, so a
+  // Foursquare cuisine beats them ("Golden Buffet" → Chinese).
+  if (nameLabel && !(FORMAT_LABELS.has(nameLabel) && fsqLabel)) return nameLabel;
   return fsqLabel || nameLabel || null;
 }

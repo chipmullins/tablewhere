@@ -62,6 +62,8 @@ assert.equal(pickLabel({ appleCategory: "Restaurant", nameLabel: "Mexican", fsqL
 assert.equal(pickLabel({ appleCategory: "Restaurant", nameLabel: null, fsqLabel: "Indian" }), "Indian");
 assert.equal(pickLabel({ appleCategory: "Restaurant", nameLabel: "Fast food", fsqLabel: "Chicken" }), "Chicken");
 assert.equal(pickLabel({ appleCategory: "Cafe", nameLabel: null, fsqLabel: "Breakfast" }), "Café");
+assert.equal(pickLabel({ appleCategory: "Restaurant", nameLabel: "Buffet", fsqLabel: "Chinese" }), "Chinese");
+assert.equal(pickLabel({ appleCategory: "Restaurant", nameLabel: "Buffet", fsqLabel: null }), "Buffet");
 assert.equal(pickLabel({ appleCategory: null, nameLabel: null, fsqLabel: null }), null);
 console.log("label order: all checks pass");
 
