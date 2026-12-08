@@ -32,6 +32,7 @@ if (!keyPath || keyPath.startsWith("--")) {
   process.exit(1);
 }
 const area = areaFromArgs();
+if (!area.bbox) { console.error("fetch-apple.mjs needs a city-sized area (--area lexington or --bbox), not a whole country."); process.exit(1); }
 const grid = Math.max(1, Math.min(10, Number(arg("--grid", 5))));
 const maxCalls = Number(arg("--max", 400));
 

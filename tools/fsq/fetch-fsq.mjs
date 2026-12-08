@@ -55,33 +55,42 @@ if (source.startsWith("hf://")) {
 
 // Food and drink categories, with their full paths ("Dining and Drinking > Restaurant > …").
 console.log("Reading categories…");
-const categories = await run(`
+await run(`
+  CREATE TABLE cats AS
   SELECT category_id, category_label
   FROM read_parquet(${quote(`${source}/categories/parquet/*.parquet`)})
   WHERE level1_category_name = 'Dining and Drinking'`);
-const paths = new Map(categories.map((c) => [c.category_id, c.category_label]));
-if (!paths.size) throw new Error("No 'Dining and Drinking' categories found; the schema may have changed.");
+const [{ n: catCount }] = await run("SELECT count(*)::INTEGER AS n FROM cats");
+if (!catCount) throw new Error("No 'Dining and Drinking' categories found; the schema may have changed.");
 
-const { south, west, north, east } = area.bbox;
-console.log(`Reading places in ${area.name} (this is the slow part)…`);
-const rows = await run(`
-  SELECT fsq_place_id AS id, name, CAST(latitude AS DOUBLE) AS lat, CAST(longitude AS DOUBLE) AS lon,
-         address, fsq_category_ids AS ids, CAST(date_refreshed AS VARCHAR) AS refreshed, unresolved_flags AS flags
-  FROM read_parquet(${quote(`${source}/places/parquet/*.parquet`)})
-  WHERE latitude BETWEEN ${Number(south)} AND ${Number(north)}
-    AND longitude BETWEEN ${Number(west)} AND ${Number(east)}
-    AND date_closed IS NULL`);
+const where = area.country
+  ? `country = ${quote(area.country)}`
+  : `latitude BETWEEN ${Number(area.bbox.south)} AND ${Number(area.bbox.north)}
+     AND longitude BETWEEN ${Number(area.bbox.west)} AND ${Number(area.bbox.east)}`;
+console.log(`Reading places in ${area.name} (this is the slow part${area.country ? "; a whole country can take an hour" : ""})…`);
 
-const places = [];
-for (const r of rows) {
-  const cats = (r.ids || []).map((id) => paths.get(id)).filter(Boolean);
-  if (!cats.length) continue;                                     // not food or drink
-  if ((r.flags || []).some((f) => /closed|doesnt_exist|delete/i.test(f))) continue;
-  places.push({ id: r.id, name: r.name, lat: r.lat, lon: r.lon, address: r.address || null, categories: cats, refreshed: r.refreshed });
-}
-
+// DuckDB does the filtering and writes one place per line straight to disk,
+// so even the whole US never has to fit in memory here.
 mkdirSync(dataPath(""), { recursive: true });
-const out = dataPath(`${area.name}-fsq.json`);
-writeFileSync(out, JSON.stringify({ area: area.name, bbox: area.bbox, source, fetched: new Date().toISOString(), places }, null, 1));
-console.log(`Wrote ${places.length} Foursquare food and drink places (of ${rows.length} in the area) to ${out}.`);
-console.log("Next: node build-tiles.mjs (or fetch-apple.mjs for the match-rate test)");
+const out = dataPath(`${area.name}-fsq.jsonl`);
+await run(`
+  COPY (
+    WITH food AS (
+      SELECT fsq_place_id AS id, name, CAST(latitude AS DOUBLE) AS lat, CAST(longitude AS DOUBLE) AS lon,
+             address, UNNEST(fsq_category_ids) AS cid
+      FROM read_parquet(${quote(`${source}/places/parquet/*.parquet`)})
+      WHERE ${where}
+        AND date_closed IS NULL
+        AND latitude IS NOT NULL AND longitude IS NOT NULL
+        AND NOT regexp_matches(coalesce(array_to_string(unresolved_flags, ','), ''), 'closed|doesnt_exist|delete')
+    )
+    SELECT id, any_value(name) AS name, any_value(lat) AS lat, any_value(lon) AS lon,
+           any_value(address) AS address, list(category_label) AS categories
+    FROM food JOIN cats ON cats.category_id = food.cid
+    GROUP BY id
+  ) TO ${quote(out)} (FORMAT json)`);
+const [{ n }] = await run(`SELECT count(*)::INTEGER AS n FROM read_json_auto(${quote(out)})`);
+writeFileSync(dataPath(`${area.name}-fsq.meta.json`), JSON.stringify({ area: area.name, bbox: area.bbox || null,
+  country: area.country || null, source, fetched: new Date().toISOString(), places: n }, null, 1));
+console.log(`Wrote ${n} Foursquare food and drink places to ${out}.`);
+console.log("Next: node build-tiles.mjs --area " + area.name);

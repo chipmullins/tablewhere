@@ -10,7 +10,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { guessCuisine } from "../../web/public/food-filters.js";
 import { bestMatch, gridIndex, labelForPlace } from "./match-lib.mjs";
-import { arg, dataPath } from "./areas.mjs";
+import { arg, dataPath, savedPlaces } from "./areas.mjs";
 
 const PASS = 0.8;
 const name = arg("--area", "lexington");
@@ -18,7 +18,10 @@ const load = (file) => {
   try { return JSON.parse(readFileSync(dataPath(file), "utf8")); }
   catch { console.error(`Missing ${dataPath(file)}. Run the fetch scripts first (see tools/fsq/README.md).`); process.exit(1); }
 };
-const fsq = load(`${name}-fsq.json`);
+const saved = savedPlaces(name);
+if (!saved) { console.error(`No saved Foursquare places for ${name}. Run fetch-fsq.mjs first (see tools/fsq/README.md).`); process.exit(1); }
+const fsq = { source: saved.source || "", places: [] };
+for await (const p of saved.places()) fsq.places.push(p);
 const apple = load(`${name}-apple.json`);
 
 if (!apple.places.length) {

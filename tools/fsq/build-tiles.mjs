@@ -4,6 +4,7 @@
 //
 //   node tools/fsq/build-tiles.mjs                 (Lexington)
 //   node tools/fsq/build-tiles.mjs --area lexington,kentucky
+//   node tools/fsq/build-tiles.mjs --area us
 //
 // Tiles hold Foursquare data only (name, coordinates, label), so no Apple
 // data is stored. Only places with a useful label or Foursquare's fast-food
@@ -16,7 +17,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { labelForPlace, isFastFoodCategory } from "./match-lib.mjs";
-import { arg, dataPath } from "./areas.mjs";
+import { arg, savedPlaces } from "./areas.mjs";
 import { LABELS, FAST_FOOD, tileKey } from "./tiles.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,11 +28,10 @@ const seen = new Set();
 const tiles = new Map();
 let total = 0, kept = 0, release = null;
 for (const area of areas) {
-  let data;
-  try { data = JSON.parse(readFileSync(dataPath(`${area}-fsq.json`), "utf8")); }
-  catch { console.error(`Missing ${dataPath(`${area}-fsq.json`)}. Run: HF_TOKEN=hf_... node fetch-fsq.mjs --area ${area}`); process.exit(1); }
+  const data = savedPlaces(area);
+  if (!data) { console.error(`No saved places for ${area}. Run: HF_TOKEN=hf_... node fetch-fsq.mjs --area ${area}`); process.exit(1); }
   release = data.source?.split("/").pop() || release;
-  for (const p of data.places) {
+  for await (const p of data.places()) {
     if (seen.has(p.id)) continue;        // overlapping areas
     seen.add(p.id);
     total++;

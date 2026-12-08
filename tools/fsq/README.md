@@ -82,13 +82,21 @@ Apple's terms limit keeping its search results, so delete
 
 ## Build the tiles
 
-After `fetch-fsq.mjs` (any areas you want covered):
+The whole US (about an hour for the pull, a few minutes to build):
 
 ```
-node build-tiles.mjs                          # Lexington
-node build-tiles.mjs --area lexington,kentucky
-cd ../../web && firebase deploy --only hosting
+HF_TOKEN=hf_... node fetch-fsq.mjs --area us
+node build-tiles.mjs --area us
 ```
+
+Smaller areas work the same way (`--area kentucky`, `--area lexington`,
+or `--bbox south,west,north,east`). List several to combine them:
+`--area us,kentucky`. Places are saved as JSON Lines
+(`data/<area>-fsq.jsonl`), so a whole country never has to fit in memory.
+
+Deploy the tiles from a `main` checkout so the live site doesn't change:
+copy `web/public/fsq` into the real repo's `web/public/`, then run
+`firebase deploy --only hosting` from `web/`.
 
 ## The build
 
