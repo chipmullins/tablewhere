@@ -31,6 +31,8 @@ const labels = {
 };
 for (const [path, want] of Object.entries(labels)) assert.equal(labelForCategory(path), want, path);
 assert.equal(labelForPlace([`${D} > American Restaurant`, `${D} > Burger Joint`]), "Burgers");
+assert.equal(labelForPlace([`${D} > Fast Food Restaurant`, `${D} > Burger Joint`]), "Burgers");
+assert.equal(labelForPlace([`${D} > Fast Food Restaurant`]), "Fast food");
 
 assert.equal(nameStrength("McDonald's", "McDonalds"), "name");
 assert.equal(nameStrength("Joe's Grill", "Joe's"), "name");

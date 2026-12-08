@@ -134,11 +134,14 @@ export function isFastFoodCategory(categoryPaths) {
 /** The most useful label across a place's categories (most specific path first). */
 export function labelForPlace(categoryPaths) {
   const sorted = [...(categoryPaths || [])].sort((a, b) => b.split(">").length - a.split(">").length);
+  let fallback = null;
   for (const path of sorted) {
     const label = labelForCategory(path);
-    if (label) return label;
+    // A cuisine beats "Fast food" (the tile's fast-food flag keeps that signal).
+    if (label && label !== "Fast food") return label;
+    fallback ??= label;
   }
-  return null;
+  return fallback;
 }
 
 /**
