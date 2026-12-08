@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 export const AREAS = {
   // Fayette County, KY (Lexington), with a little margin.
   lexington: { south: 37.90, west: -84.66, north: 38.16, east: -84.32 },
+  // The whole state (a bigger pull: expect 10+ minutes in fetch-fsq.mjs).
+  kentucky: { south: 36.49, west: -89.58, north: 39.15, east: -81.96 },
 };
 
 export function arg(name, fallback) {

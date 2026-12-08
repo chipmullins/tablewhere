@@ -1,0 +1,61 @@
+#!/usr/bin/env node
+// Turns Foursquare places (from fetch-fsq.mjs) into small static tiles the
+// apps download to label Apple's results with a cuisine.
+//
+//   node tools/fsq/build-tiles.mjs                 (Lexington)
+//   node tools/fsq/build-tiles.mjs --area lexington,kentucky
+//
+// Tiles hold Foursquare data only (name, coordinates, label), so no Apple
+// data is stored. Only places that get a useful label are kept: an unlabeled
+// match adds nothing. Each tile covers 0.1° × 0.1° (about 7 by 5 miles here).
+//
+// Writes web/public/fsq/v1/<lat10>_<lon10>.json and web/public/fsq/v1/index.json,
+// which Firebase Hosting serves at /fsq/v1/... after `firebase deploy --only hosting`.
+// The folder isn't committed (it's generated and can grow large).
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { labelForPlace } from "./match-lib.mjs";
+import { arg, dataPath } from "./areas.mjs";
+import { LABELS, tileKey } from "./tiles.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const outDir = arg("--out", join(here, "../../web/public/fsq/v1"));
+const areas = arg("--area", "lexington").split(",").map((s) => s.trim()).filter(Boolean);
+
+const seen = new Set();
+const tiles = new Map();
+let total = 0, kept = 0, release = null;
+for (const area of areas) {
+  let data;
+  try { data = JSON.parse(readFileSync(dataPath(`${area}-fsq.json`), "utf8")); }
+  catch { console.error(`Missing ${dataPath(`${area}-fsq.json`)}. Run: HF_TOKEN=hf_... node fetch-fsq.mjs --area ${area}`); process.exit(1); }
+  release = data.source?.split("/").pop() || release;
+  for (const p of data.places) {
+    if (seen.has(p.id)) continue;        // overlapping areas
+    seen.add(p.id);
+    total++;
+    const label = labelForPlace(p.categories);
+    if (!label) continue;
+    const code = LABELS.indexOf(label);
+    if (code < 0) throw new Error(`Label "${label}" isn't in tiles.mjs LABELS; add it there (at the end).`);
+    const key = tileKey(p.lat, p.lon);
+    if (!tiles.has(key)) tiles.set(key, []);
+    tiles.get(key).push([p.name, Math.round(p.lat * 1e5) / 1e5, Math.round(p.lon * 1e5) / 1e5, code]);
+    kept++;
+  }
+}
+
+rmSync(outDir, { recursive: true, force: true });
+mkdirSync(outDir, { recursive: true });
+let bytes = 0;
+for (const [key, places] of tiles) {
+  places.sort((a, b) => a[1] - b[1] || a[2] - b[2]);
+  const body = JSON.stringify({ v: 1, p: places });
+  bytes += body.length;
+  writeFileSync(join(outDir, `${key}.json`), body);
+}
+const index = { v: 1, release, built: new Date().toISOString(), labels: LABELS, tiles: [...tiles.keys()].sort() };
+writeFileSync(join(outDir, "index.json"), JSON.stringify(index));
+console.log(`${kept} of ${total} Foursquare places have a cuisine label; wrote ${tiles.size} tiles (${Math.round(bytes / 1024)} KB) to ${outDir}.`);
+console.log("Next: firebase deploy --only hosting (from the web folder).");

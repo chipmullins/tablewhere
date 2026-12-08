@@ -68,11 +68,34 @@ Apple's terms limit keeping its search results, so delete
 - `fetch-fsq.mjs`, `fetch-apple.mjs`, `match.mjs`: the three steps above.
 - `areas.mjs`: area boxes (`--area lexington`, or `--bbox south,west,north,east`).
 
-## If it passes: the build
+## Result (Dec 7): PASS, 87.4%
 
-- **Tiles:** a script turns the Foursquare data into small static files by
-  area, holding only Foursquare data (name, coordinates, label). They go in
-  Cloud Storage or Firebase Hosting. No Apple data is stored.
+- 228 of 261 Apple places matched (217 by name, 11 by most words; the fuzzy
+  ones all looked right).
+- 46 of the 87 places the app shows as plain "Restaurant" today get a real
+  cuisine (52.9%).
+- **Label order:** Apple's category (Cafe, Bakery), then the name rules, then
+  Foursquare (`pickLabel`). The name rules won the disagreements 7 to 4. The
+  4 were name-rule bugs, now fixed: "Frank & Dino's" isn't hot dogs, and Steak
+  'n Shake and Freddy's Steakburgers are Burgers. A chain's "Fast food" gives
+  way to a Foursquare cuisine.
+
+## Build the tiles
+
+After `fetch-fsq.mjs` (any areas you want covered):
+
+```
+node build-tiles.mjs                          # Lexington
+node build-tiles.mjs --area lexington,kentucky
+cd ../../web && firebase deploy --only hosting
+```
+
+## The build
+
+- **Tiles (built):** `build-tiles.mjs` writes 0.1° tiles of labeled
+  Foursquare places only (name, coordinates, label code) to
+  `web/public/fsq/v1/`, served by Firebase Hosting. Format in `tiles.mjs`.
+  No Apple data is stored.
 - **Apps:** after an Apple search, each app loads the tile for the area and
   matches on the device with these same rules. Apple's category comes first;
   then the Foursquare label; then the name rules.

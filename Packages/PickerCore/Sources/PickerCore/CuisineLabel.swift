@@ -7,7 +7,7 @@ public enum CuisineLabel {
     /// Checked in order; the first rule with a matching word or phrase wins.
     /// Phrases are written with spaces and matched on whole words.
     static let rules: [(label: String, keys: [String])] = [
-        ("Hot dogs", ["hot dog", "hot dogs", "hotdog", "hotdogs", "frank", "franks", "coney"]),
+        ("Hot dogs", ["hot dog", "hot dogs", "hotdog", "hotdogs", "coney"]),
         ("Buffet", ["buffet"]),
         ("Korean", ["korean", "kangnam", "gangnam", "seoul", "kbbq", "bulgogi", "bibimbap", "kimchi"]),
         ("Ramen", ["ramen"]),
@@ -24,7 +24,7 @@ public enum CuisineLabel {
                    "criollo", "criolla", "dominican", "puerto rican"]),
         ("Pizza", ["pizza", "pizzeria"]),
         ("Italian", ["italian", "trattoria", "ristorante", "osteria", "pasta"]),
-        ("Burgers", ["burger", "burgers"]),
+        ("Burgers", ["burger", "burgers", "steakburger", "steakburgers", "steak n shake"]),
         ("BBQ", ["bbq", "barbecue", "smokehouse", "brisket"]),
         ("Steakhouse", ["steakhouse", "steak", "steaks", "chophouse"]),
         ("Seafood", ["seafood", "fish", "crab", "oyster", "oysters", "lobster", "shrimp", "crawfish", "poke"]),

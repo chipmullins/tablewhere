@@ -306,7 +306,7 @@ internal object FoodFilterLists {
     )
 
     val cuisineRules: List<Pair<String, List<String>>> = listOf(
-        "Hot dogs" to listOf("hot dog", "hot dogs", "hotdog", "hotdogs", "frank", "franks", "coney"),
+        "Hot dogs" to listOf("hot dog", "hot dogs", "hotdog", "hotdogs", "coney"),
         "Buffet" to listOf("buffet"),
         "Korean" to listOf("korean", "kangnam", "gangnam", "seoul", "kbbq", "bulgogi", "bibimbap", "kimchi"),
         "Ramen" to listOf("ramen"),
@@ -319,7 +319,7 @@ internal object FoodFilterLists {
         "Latin" to listOf("sabor", "latin", "latino", "cuban", "cubano", "peruvian", "colombian", "venezuelan", "salvadoran", "arepa", "arepas", "empanada", "empanadas", "pupusa", "pupuseria", "criollo", "criolla", "dominican", "puerto rican"),
         "Pizza" to listOf("pizza", "pizzeria"),
         "Italian" to listOf("italian", "trattoria", "ristorante", "osteria", "pasta"),
-        "Burgers" to listOf("burger", "burgers"),
+        "Burgers" to listOf("burger", "burgers", "steakburger", "steakburgers", "steak n shake"),
         "BBQ" to listOf("bbq", "barbecue", "smokehouse", "brisket"),
         "Steakhouse" to listOf("steakhouse", "steak", "steaks", "chophouse"),
         "Seafood" to listOf("seafood", "fish", "crab", "oyster", "oysters", "lobster", "shrimp", "crawfish", "poke"),

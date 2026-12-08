@@ -56,3 +56,18 @@ const grid = gridIndex(fsq);
 assert.equal(grid.near(at.lat, at.lon).length, 4);
 
 console.log("fsq rules: all checks pass");
+
+import { pickLabel } from "./match-lib.mjs";
+assert.equal(pickLabel({ appleCategory: "Restaurant", nameLabel: "Mexican", fsqLabel: "Latin" }), "Mexican");
+assert.equal(pickLabel({ appleCategory: "Restaurant", nameLabel: null, fsqLabel: "Indian" }), "Indian");
+assert.equal(pickLabel({ appleCategory: "Restaurant", nameLabel: "Fast food", fsqLabel: "Chicken" }), "Chicken");
+assert.equal(pickLabel({ appleCategory: "Cafe", nameLabel: null, fsqLabel: "Breakfast" }), "Café");
+assert.equal(pickLabel({ appleCategory: null, nameLabel: null, fsqLabel: null }), null);
+console.log("label order: all checks pass");
+
+import { tileKey, tilesFor, LABELS } from "./tiles.mjs";
+assert.equal(tileKey(38.04, -84.5), "380_-845");
+assert.equal(tileKey(38.04, -84.51), "380_-846");
+assert.deepEqual(tilesFor(38.01, -84.52, 38.12, -84.49), ["380_-846", "380_-845", "381_-846", "381_-845"]);
+for (const path of Object.keys(labels)) { const l = labelForCategory(path); if (l) assert.ok(LABELS.includes(l), l); }
+console.log("tiles: all checks pass");

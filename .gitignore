@@ -30,3 +30,6 @@ ForkRoadWidgets/Info.plist
 ForkRoadWidgets/ForkRoadWidgets.entitlements
 web/functions/node_modules/
 web/functions/lib/
+
+# Foursquare cuisine tiles, built by tools/fsq/build-tiles.mjs (deployed, not committed)
+web/public/fsq/

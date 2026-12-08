@@ -39,6 +39,10 @@ class FastCasualTests {
         assertEquals("Korean", CuisineLabel.guess("Kangnam Style"))
         assertEquals("Latin", CuisineLabel.guess("Sabor A Miel"))
         assertEquals("Fast food", CuisineLabel.guess("DQ Grill & Chill"))
+        // From the Lexington Foursquare test (Dec 7).
+        assertEquals("Burgers", CuisineLabel.guess("Steak 'n Shake"))
+        assertEquals("Burgers", CuisineLabel.guess("Freddy's Frozen Custard & Steakburgers"))
+        assertEquals(null, CuisineLabel.guess("Frank & Dino's"))
         assertNull(CuisineLabel.guess("The Blue Door"))
     }
 }

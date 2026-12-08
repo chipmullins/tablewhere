@@ -47,5 +47,9 @@ final class FastCasualTests: XCTestCase {
         XCTAssertEqual(CuisineLabel.guess(name: "Sabor A Miel"), "Latin")
         XCTAssertEqual(CuisineLabel.guess(name: "DQ Grill & Chill"), "Fast food")
         XCTAssertNil(CuisineLabel.guess(name: "The Blue Door"))
+        // From the Lexington Foursquare test (Dec 7).
+        XCTAssertEqual(CuisineLabel.guess(name: "Steak 'n Shake"), "Burgers")
+        XCTAssertEqual(CuisineLabel.guess(name: "Freddy's Frozen Custard & Steakburgers"), "Burgers")
+        XCTAssertNil(CuisineLabel.guess(name: "Frank & Dino's"))
     }
 }
