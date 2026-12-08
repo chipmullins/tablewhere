@@ -72,4 +72,7 @@ assert.equal(tileKey(38.04, -84.5), "380_-845");
 assert.equal(tileKey(38.04, -84.51), "380_-846");
 assert.deepEqual(tilesFor(38.01, -84.52, 38.12, -84.49), ["380_-846", "380_-845", "381_-846", "381_-845"]);
 for (const path of Object.keys(labels)) { const l = labelForCategory(path); if (l) assert.ok(LABELS.includes(l), l); }
+import { isFastFoodCategory } from "./match-lib.mjs";
+assert.ok(isFastFoodCategory(["Dining and Drinking > Restaurant > Fast Food Restaurant", "Dining and Drinking > Restaurant > Burger Joint"]));
+assert.ok(!isFastFoodCategory(["Dining and Drinking > Restaurant > Burger Joint"]));
 console.log("tiles: all checks pass");

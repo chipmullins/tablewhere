@@ -126,6 +126,11 @@ export function labelForCategory(path) {
   return null;
 }
 
+/** Foursquare files it as fast food, whatever cuisine it also has. */
+export function isFastFoodCategory(categoryPaths) {
+  return (categoryPaths || []).some((p) => /(^|>)\s*Fast Food Restaurant\s*($|>)/i.test(p));
+}
+
 /** The most useful label across a place's categories (most specific path first). */
 export function labelForPlace(categoryPaths) {
   const sorted = [...(categoryPaths || [])].sort((a, b) => b.split(">").length - a.split(">").length);
