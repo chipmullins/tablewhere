@@ -44,12 +44,25 @@ object CuisineTiles {
         val idx = loadIndex() ?: return@withContext null
         val dLat = radiusMeters / 111_000 + 0.002
         val dLon = dLat / max(0.2, cos(Math.toRadians(lat)))
-        val keys = CuisineMatch.tileKeys(lat - dLat, lon - dLon, lat + dLat, lon + dLon).filter { it in idx.tiles }
-        if (keys.isEmpty()) return@withContext null
+        grid(CuisineMatch.tileKeys(lat - dLat, lon - dLon, lat + dLat, lon + dLon), idx, lat, lon)
+    }
+
+    /** Just the tiles under these results (a name search can reach far out). */
+    suspend fun around(places: List<Place>): FoursquareGrid? = withContext(Dispatchers.IO) {
+        if (places.isEmpty()) return@withContext null
+        val idx = loadIndex() ?: return@withContext null
+        // A little margin, so a twin just across a tile edge is found.
+        val keys = places.flatMap { CuisineMatch.tileKeys(it.latitude - 0.002, it.longitude - 0.003, it.latitude + 0.002, it.longitude + 0.003) }.distinct()
+        grid(keys, idx, places[0].latitude, places[0].longitude)
+    }
+
+    private suspend fun grid(all: List<String>, idx: Index, lat: Double, lon: Double): FoursquareGrid? {
+        val keys = all.filter { it in idx.tiles }
+        if (keys.isEmpty()) return null
         // All at once: a 10-mile search touches a dozen tiles.
         val places = coroutineScope { keys.map { async { tile(it, idx.labels) } }.awaitAll().flatten() }
         Log.i(TAG, "${keys.size} tiles, ${places.size} places near $lat, $lon")
-        if (places.isEmpty()) null else FoursquareGrid(places)
+        return if (places.isEmpty()) null else FoursquareGrid(places)
     }
 
     private suspend fun loadIndex(): Index? = mutex.withLock {

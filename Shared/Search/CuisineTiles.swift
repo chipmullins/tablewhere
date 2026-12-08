@@ -32,7 +32,25 @@ actor CuisineTiles {
         let dLon = dLat / max(0.2, cos(center.latitude * .pi / 180))
         let keys = CuisineMatch.tileKeys(south: center.latitude - dLat, west: center.longitude - dLon,
                                          north: center.latitude + dLat, east: center.longitude + dLon)
-            .filter { index.tiles.contains($0) }
+        return await grid(keys: keys, index: index, near: center)
+    }
+
+    /// Just the tiles under these results (a name search can reach far out).
+    func around(_ places: [Place]) async -> FoursquareGrid? {
+        guard !places.isEmpty, let index = await loadIndex() else { return nil }
+        var keys: [String] = []
+        for p in places {
+            // A little margin, so a twin just across a tile edge is found.
+            for key in CuisineMatch.tileKeys(south: p.latitude - 0.002, west: p.longitude - 0.003,
+                                             north: p.latitude + 0.002, east: p.longitude + 0.003)
+                where !keys.contains(key) { keys.append(key) }
+        }
+        return await grid(keys: keys, index: index,
+                          near: CLLocationCoordinate2D(latitude: places[0].latitude, longitude: places[0].longitude))
+    }
+
+    private func grid(keys all: [String], index: Index, near center: CLLocationCoordinate2D) async -> FoursquareGrid? {
+        let keys = all.filter { index.tiles.contains($0) }
         guard !keys.isEmpty else { return nil }
         // All at once: a 10-mile search touches a dozen tiles.
         let places = await withTaskGroup(of: [FoursquarePlace].self) { group in

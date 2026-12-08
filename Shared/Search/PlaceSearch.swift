@@ -216,13 +216,13 @@ struct MapKitPlaceSearch: PlaceSearching {
         // search MapKit will refuse.
         await SearchCache.shared.waitForSlot()
         do {
-            return LabelMemory.shared.apply(try await run(job, center: center, radiusMeters: radiusMeters))
+            return LabelMemory.shared.apply(await Self.foursquareLabels(try await run(job, center: center, radiusMeters: radiusMeters)))
         } catch let error as NSError where error.domain == MKErrorDomain && error.code == Int(MKError.loadingThrottled.rawValue) {
             // Throttled anyway (other searches got there first): one more try in a few seconds.
             try await Task.sleep(for: .seconds(4))
             await SearchCache.shared.waitForSlot()
             do {
-                return LabelMemory.shared.apply(try await run(job, center: center, radiusMeters: radiusMeters))
+                return LabelMemory.shared.apply(await Self.foursquareLabels(try await run(job, center: center, radiusMeters: radiusMeters)))
             } catch let again as NSError where again.domain == MKErrorDomain && again.code == Int(MKError.loadingThrottled.rawValue) {
                 throw SearchBusyError()
             }
@@ -230,6 +230,14 @@ struct MapKitPlaceSearch: PlaceSearching {
     }
 
     // MARK: Pieces
+
+    /// Foursquare cuisines for a name search's results (CuisineTiles). The
+    /// tiles are usually already loaded by the nearby search.
+    private static func foursquareLabels(_ places: [Place]) async -> [Place] {
+        guard !places.isEmpty else { return places }
+        let tiles = Task { await CuisineTiles.shared.around(places) }
+        return CuisineTiles.apply(places, grid: await CuisineTiles.value(of: tiles, waitingAtMost: 2.5).grid)
+    }
 
     /// A place from an unfiltered search that belongs on a food list: one of
     /// Apple's food categories (or a close variant, if Apple renames them),

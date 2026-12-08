@@ -110,7 +110,10 @@ class PlaceSearch(private val context: Context) {
             SearchCache.waitForSlot()
             run(job, lat, lon, radiusMeters)
         }
-        return labels.apply(dropFarOff(found))
+        // Foursquare cuisines (CuisineTiles); the tiles are usually already loaded by the nearby search.
+        val kept = dropFarOff(found)
+        val grid = withTimeoutOrNull(2_500) { CuisineTiles.around(kept) }
+        return labels.apply(CuisineTiles.apply(kept, grid))
     }
 
     private suspend fun run(job: Job, cLat: Double, cLon: Double, radiusMeters: Double): List<Place> {
