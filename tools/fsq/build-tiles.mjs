@@ -17,7 +17,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { labelForPlace, isFastFoodCategory } from "./match-lib.mjs";
-import { arg, savedPlaces } from "./areas.mjs";
+import { arg, savedPlaces, skippedLines } from "./areas.mjs";
 import { LABELS, FAST_FOOD, tileKey } from "./tiles.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -69,5 +69,6 @@ categories were mapped to Tablewhere's cuisine labels, and the data was cut
 into map tiles that the apps match against Apple Maps results.
 
 ${apache}`);
+if (skippedLines()) console.log(`Skipped ${skippedLines()} unreadable lines.`);
 console.log(`${kept} of ${total} Foursquare places have a cuisine label or fast-food flag; wrote ${tiles.size} tiles (${Math.round(bytes / 1024)} KB) to ${outDir}.`);
 console.log("Next: firebase deploy --only hosting (from the web folder).");

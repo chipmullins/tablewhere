@@ -77,7 +77,7 @@ await run(`
   COPY (
     WITH food AS (
       SELECT fsq_place_id AS id, name, CAST(latitude AS DOUBLE) AS lat, CAST(longitude AS DOUBLE) AS lon,
-             address, UNNEST(fsq_category_ids) AS cid
+             UNNEST(fsq_category_ids) AS cid
       FROM read_parquet(${quote(`${source}/places/parquet/*.parquet`)})
       WHERE ${where}
         AND date_closed IS NULL
@@ -85,7 +85,7 @@ await run(`
         AND NOT regexp_matches(coalesce(array_to_string(unresolved_flags, ','), ''), 'closed|doesnt_exist|delete')
     )
     SELECT id, any_value(name) AS name, any_value(lat) AS lat, any_value(lon) AS lon,
-           any_value(address) AS address, list(category_label) AS categories
+           list(category_label) AS categories
     FROM food JOIN cats ON cats.category_id = food.cid
     GROUP BY id
   ) TO ${quote(out)} (FORMAT json)`);

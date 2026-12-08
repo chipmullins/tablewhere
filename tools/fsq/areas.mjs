@@ -40,7 +40,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const dataPath = (file) => join(here, "data", file);
 
 import { existsSync, readFileSync, createReadStream } from "node:fs";
-import { createInterface } from "node:readline";
 
 /**
  * The places fetch-fsq.mjs saved for an area: { source, places() }, where
@@ -55,8 +54,30 @@ export function savedPlaces(area) {
     return {
       source: meta.source || null,
       async *places() {
-        const rl = createInterface({ input: createReadStream(lines), crlfDelay: Infinity });
-        for await (const line of rl) if (line.trim()) yield JSON.parse(line);
+        // Split on "\n" only: some addresses hold a raw carriage return or
+        // Unicode line separator, which readline would treat as a line break.
+        // A record split by a raw line break inside a string is joined back up.
+        let rest = "", pending = "", joins = 0;
+        const take = (line) => {
+          const text = pending ? `${pending} ${line}` : line;
+          let place = parseLine(text);
+          if (place === undefined && pending) {
+            // The broken piece wasn't the start of this record: drop it, keep this line.
+            const alone = parseLine(line);
+            if (alone !== undefined) { skipped++; pending = ""; joins = 0; return alone; }
+          }
+          if (place !== undefined || joins >= 4) { pending = ""; joins = 0; if (place === undefined) skipped++; return place || null; }
+          pending = text; joins++;
+          return null;
+        };
+        for await (const chunk of createReadStream(lines, { encoding: "utf8" })) {
+          const parts = (rest + chunk).split("\n");
+          rest = parts.pop();
+          for (const line of parts) { const place = take(line); if (place) yield place; }
+        }
+        const last = take(rest);
+        if (last) yield last;
+        if (pending) skipped++;
       },
     };
   }
@@ -66,3 +87,14 @@ export function savedPlaces(area) {
   }
   return null;
 }
+
+/** One JSON Lines record (stray control characters become spaces): the place, null if blank, undefined if it doesn't parse. */
+function parseLine(line) {
+  const text = line.replace(/[\u0000-\u001f\u2028\u2029]/g, " ").trim();
+  if (!text) return null;
+  try { return JSON.parse(text); }
+  catch { return undefined; }
+}
+let skipped = 0;
+/** How many saved lines couldn't be read (shown by build-tiles.mjs). */
+export const skippedLines = () => skipped;
