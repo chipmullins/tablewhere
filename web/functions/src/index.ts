@@ -8,7 +8,8 @@
  *   sessions/{sessionId}/rsvps/{uid}     { userID, name, going, guests, answeredAt }  ("I'll pick" plans)
  *   sessions/{sessionId}/devices/{uid}   Lock Screen countdown settings + ActivityKit tokens (1.1, private)
  *   sessions/{sessionId}/eta/{uid}       "On my way": { name, eta, etaLabel, status, lateMinutes, lateNote } (1.1)
- *   sessions/{sessionId}/items/{itemId}  Potluck dishes: { name, addedBy(ID), claimedBy(ID), status, reason, extra }
+ *   sessions/{sessionId}/items/{itemId}  Potluck dishes: { name, addedBy(ID), claimedBy(ID), status, reason, extra,
+ *                                        spots (a category: "Desserts × 3"), spotOf (someone's spot in one), tbd }
  *
  * Every handler catches its own errors: a failed push is logged, never retried or thrown.
  */
@@ -18,6 +19,7 @@ import { getMessaging, type MulticastMessage } from "firebase-admin/messaging";
 import { logger, setGlobalOptions } from "firebase-functions/v2";
 import { onDocumentCreated, onDocumentDeleted, onDocumentUpdated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { bumpStat } from "./stats";
+export { personalLink, useLink, mergeMembers } from "./identity";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { Timestamp } from "firebase-admin/firestore";
 import { APNS_KEY_ID, APNS_KEY_P8 } from "./apns";
@@ -775,10 +777,34 @@ function hostIDs(session: DocumentData): string[] {
 /** "5 of 8 claimed": the host's list (not extras), leaving out what isn't needed anymore. */
 async function potluckProgress(sessionId: string): Promise<string | undefined> {
   const snap = await db.collection("sessions").doc(sessionId).collection("items").get();
-  const listed = snap.docs.map((d) => d.data()).filter((i) => i.extra !== true && i.status === "needed");
-  if (listed.length === 0) return undefined;
-  const claimed = listed.filter((i) => str(i.claimedByID)).length;
-  return `${claimed} of ${listed.length} claimed`;
+  const { total, claimed } = potluckCounts(snap.docs.map((d) => d.data()));
+  if (total === 0) return undefined;
+  return `${claimed} of ${total} claimed`;
+}
+
+/** Spots in a category (1.4): each counts as one place on the list. */
+function spotsOf(item: DocumentData): number {
+  return typeof item.spots === "number" && item.spots > 1 ? item.spots : 1;
+}
+
+/**
+ * Places on the host's list and how many are taken: 1 per dish, each spot
+ * in a category ("4 of 3" counts as 3). Same as PotluckBoard on iOS.
+ */
+function potluckCounts(items: DocumentData[]): { total: number; claimed: number; open: number } {
+  const listed = items.filter((i) => i.extra !== true && i.status === "needed" && !str(i.spotOf));
+  let total = 0;
+  let claimed = 0;
+  for (const item of listed) {
+    const spots = spotsOf(item);
+    total += spots;
+    if (spots > 1) {
+      claimed += Math.min(spots, items.filter((s) => s.spotOf === item.id && s.status === "needed").length);
+    } else if (str(item.claimedByID)) {
+      claimed += 1;
+    }
+  }
+  return { total, claimed, open: total - claimed };
 }
 
 /**
@@ -836,6 +862,20 @@ export const onPotluckItemWritten = onDocumentWritten(
       // (Removals mark removedByID first; ending the potluck or leaving doesn't.)
       if (!after) {
         const remover = str(before?.removedByID);
+        // Someone gave back their spot in a category: the hosts hear a spot's open.
+        if (before && str(before.spotOf) && oldClaimer && !remover) {
+          const category = (await db.collection("sessions").doc(sessionId).collection("items")
+            .doc(str(before.spotOf)!).get()).data();
+          if (!category || category.status !== "needed") return;
+          const to = await recipients(sessionId, { only: hosts.filter((h) => h !== oldClaimer) });
+          if (to.length === 0) return;
+          const who = str(before.claimedBy) ?? "Someone";
+          const what = before.tbd === true ? "" : ` ${str(before.name) ?? ""}`.trimEnd();
+          await send(sessionId, to, title,
+            `${who} isn't bringing${what || " anything"} for ${str(category.name) ?? "the list"} anymore. A spot is open again.`,
+            { collapse: "potluck", quiet: true });
+          return;
+        }
         if (before && before.status === "needed" && oldClaimer && remover && remover !== oldClaimer) {
           const to = await recipients(sessionId, { only: [oldClaimer] });
           const what = str(before.name) ?? "Something you were bringing";
@@ -875,7 +915,14 @@ export const onPotluckItemWritten = onDocumentWritten(
         const to = await recipients(sessionId, { only: hosts.filter((h) => h !== claimer) });
         if (to.length === 0) return;
         const who = str(after.claimedBy) ?? "Someone";
-        const what = after.extra === true ? `${who} is bringing ${name} (extra)` : `${who} is bringing ${name}`;
+        let what = after.extra === true ? `${who} is bringing ${name} (extra)` : `${who} is bringing ${name}`;
+        // A spot in a category: "Sam is bringing brownies for Desserts", or "Jo took a spot in Desserts".
+        if (str(after.spotOf)) {
+          const category = (await db.collection("sessions").doc(sessionId).collection("items")
+            .doc(str(after.spotOf)!).get()).data();
+          const group = str(category?.name) ?? "the list";
+          what = after.tbd === true ? `${who} took a spot in ${group}` : `${who} is bringing ${name} for ${group}`;
+        }
         const progress = after.extra === true ? undefined : await potluckProgress(sessionId);
         await send(sessionId, to, title, progress ? `${what} · ${progress}` : what, { collapse: "potluck", quiet: true });
         return;
@@ -900,7 +947,10 @@ export const onPotluckItemWritten = onDocumentWritten(
       if (!before && after.extra !== true && !claimer) {
         const adder = str(after.addedByID);
         const to = await recipients(sessionId, { except: adder ? [adder] : [] });
-        await send(sessionId, to, title, `New on the list: ${name}. Tap to claim it.`, { collapse: "potluck-new", quiet: true });
+        const spots = spotsOf(after);
+        await send(sessionId, to, title,
+          spots > 1 ? `New on the list: ${name} (${spots} spots). Tap to claim one.` : `New on the list: ${name}. Tap to claim it.`,
+          { collapse: "potluck-new", quiet: true });
       }
     } catch (err) {
       logger.error("onPotluckItemWritten failed", { params: event.params, err });
@@ -954,11 +1004,17 @@ async function remindPotluck(sessionId: string, session: DocumentData): Promise<
   const bringing = new Map<string, string[]>();
   for (const item of items) {
     const who = str(item.claimedByID);
-    const name = str(item.name);
+    let name = str(item.name);
     if (!who || !name) continue;
+    // A spot with nothing named yet: "something for Desserts".
+    if (str(item.spotOf) && item.tbd === true) {
+      const category = items.find((i) => i.id === item.spotOf);
+      if (!category) continue;
+      name = `something for ${str(category.name) ?? "the potluck"}`;
+    }
     bringing.set(who, [...(bringing.get(who) ?? []), name]);
   }
-  const open = items.filter((i) => i.extra !== true && !str(i.claimedByID)).length;
+  const open = potluckCounts(items).open;
   const everyone = await recipients(sessionId, {});
   const where = str(session.address);
   const hosts = new Set(hostIDs(session));

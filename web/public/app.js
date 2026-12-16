@@ -1,7 +1,8 @@
 // Tablewhere web vote page: https://<host>/v/<sessionId>
 // Same Firestore data as the app and iMessage extension.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 import {
   getFirestore, doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, runTransaction, increment
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -130,6 +131,7 @@ try {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const functions = getFunctions(app, "us-central1");
 const sessionRef = doc(db, "sessions", sessionId);
 
 let uid = null;
@@ -153,10 +155,29 @@ const store = {
   remove(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } memoryStore.delete(k); },
 };
 
-onAuthStateChanged(auth, (user) => {
-  if (user) { uid = user.uid; start(); }
-});
-signInAnonymously(auth).catch(() => fail("Couldn’t connect. Check your connection and try again.", true));
+// Your personal link (/v/{id}?me={secret}, from "Open on another device")
+// signs this browser in as you, with your name, votes, and dishes.
+// Otherwise you're an anonymous guest, remembered by this browser.
+let linkNotice = null;
+(async () => {
+  await auth.authStateReady();
+  const secret = new URLSearchParams(location.search).get("me");
+  if (secret) {
+    // Keep the secret out of the address bar (and out of anything shared from it).
+    history.replaceState(null, "", location.pathname + location.hash);
+    try {
+      const { data } = await httpsCallable(functions, "useLink")({ secret });
+      if (data && data.sessionId === sessionId && data.token) await signInWithCustomToken(auth, data.token);
+      else linkNotice = "That personal link is for a different plan.";
+    } catch {
+      linkNotice = "That personal link didn’t work, so you’re joining as someone new.";
+    }
+  }
+  if (!auth.currentUser) await signInAnonymously(auth);
+  onAuthStateChanged(auth, (user) => {
+    if (user) { uid = user.uid; start(); }
+  });
+})().catch(() => fail("Couldn’t connect. Check your connection and try again.", true));
 
 // Anonymous daily counts for the stats page (stats/{yyyy-mm-dd}, UTC): one
 // number per thing per day, nothing about who. Same as UsageStats in the app.
@@ -228,6 +249,13 @@ function start() {
   onSnapshot(collection(sessionRef, "members"), (snap) => {
     members = snap.docs.map((d) => d.data());
     membersLoaded = true;
+    // Already in this plan (a personal link, or this browser joined before):
+    // go by the name you have here.
+    const me = members.find((m) => m.id === uid);
+    if (me && me.name && !store.get(sessionNameKey())) {
+      store.set(sessionNameKey(), me.name);
+      if (!store.get(NAME_KEY)) store.set(NAME_KEY, me.name);
+    }
     render();
     refreshRuledOut();
     autoJoin();
@@ -237,6 +265,10 @@ function start() {
     event.preventDefault();
     const name = $("name-input").value.trim().slice(0, 30);
     if (!name) return;
+    // Someone by this name is already in: probably you on another device.
+    const twin = !members.some((m) => m.id === uid) && sameNameMember(name);
+    if (twin && differentPersonOK !== name.toLowerCase()) { askSameName(twin, name); return; }
+    $("same-name").hidden = true;
     store.set(NAME_KEY, name);
     // You join the group when you vote, add a pick, or RSVP (just looking
     // doesn't put you on the "waiting on" list). A rename updates it now.
@@ -245,6 +277,8 @@ function start() {
     render();
     autoJoin();
   });
+
+  wireAround();
 
   // "Not you? Change name": back to the name step (a shared phone, a typo).
   $("change-name").addEventListener("click", () => {
@@ -257,6 +291,102 @@ function start() {
 }
 
 function sessionNameKey() { return `forkroad.name.${sessionId}`; }
+
+// MARK: The same you on every device
+
+/** A typed name that's already in the plan ("Dana", or "Dana 2"), not you. */
+let differentPersonOK = null;   // a name you said is a different person
+function sameNameMember(name) {
+  const key = name.trim().toLowerCase();
+  return members.find((m) => m.id !== uid && String(m.name || "").trim().toLowerCase().replace(/ \d+$/, "") === key) || null;
+}
+
+function askSameName(member, name) {
+  const bringing = items.filter((i) => i.claimedByID === member.id && i.status === "needed").map(dishLabel);
+  const doing = bringing.length ? ` (bringing ${joinNames(bringing)})`
+    : votes.some((v) => v.voterID === member.id) ? " (they’ve voted)" : "";
+  $("same-name-q").textContent = `There’s already a ${member.name} here${doing}. Is that you?`;
+  $("same-no").textContent = `No, I’m a different ${name}`;
+  $("same-name-ask").hidden = false;
+  $("same-name-help").hidden = true;
+  $("same-name").hidden = false;
+}
+
+let personalURL = null;
+async function openDevicePanel() {
+  const panel = $("device-panel");
+  if (!panel.hidden) { panel.hidden = true; return; }
+  $("device-error").hidden = true;
+  panel.hidden = false;
+  try {
+    if (!personalURL) {
+      const { data } = await httpsCallable(functions, "personalLink")({ sessionId });
+      personalURL = data.url;
+    }
+    $("device-email").href = `mailto:?subject=${encodeURIComponent(`My link for ${session?.title || "the plan"}`)}`
+      + `&body=${encodeURIComponent(`Open this on my laptop: ${personalURL}`)}`;
+    drawQR(personalURL);
+  } catch {
+    $("device-error").textContent = "Couldn’t get your link right now. Try again in a moment.";
+    $("device-error").hidden = false;
+  }
+}
+
+async function drawQR(url) {
+  try {
+    const { default: qrcode } = await import("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/+esm");
+    const qr = qrcode(0, "M");
+    qr.addData(url);
+    qr.make();
+    const canvas = $("device-qr");
+    const n = qr.getModuleCount();
+    const size = canvas.width;
+    const cell = size / n;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = "#15171A";
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (qr.isDark(r, c)) ctx.fillRect(Math.floor(c * cell), Math.floor(r * cell), Math.ceil(cell), Math.ceil(cell));
+    }
+  } catch { $("device-qr").hidden = true; }
+}
+
+const isAndroid = /Android/i.test(navigator.userAgent);
+function updateAround() {
+  // Your personal link, once you're in the plan.
+  $("device-link").hidden = !members.some((m) => m.id === uid);
+  $("link-notice").hidden = !linkNotice;
+  $("link-notice").textContent = linkNotice || "";
+  // The app card: iPhone now, Android soon.
+  $("get-app").hidden = false;
+  if (isAndroid) {
+    $("get-app").removeAttribute("href");
+    $("get-app").querySelector(".get-app-kicker").textContent = "ON IPHONE · ANDROID COMING SOON";
+    $("get-app-cta").hidden = true;
+  }
+}
+
+function wireAround() {
+  $("device-open").addEventListener("click", openDevicePanel);
+  $("device-copy").addEventListener("click", async () => {
+    if (!personalURL) return;
+    try { await navigator.clipboard.writeText(personalURL); $("device-copy").textContent = "Copied"; }
+    catch { window.prompt("Copy your link:", personalURL); }
+    setTimeout(() => { $("device-copy").textContent = "Copy link"; }, 2000);
+  });
+  $("same-yes").addEventListener("click", () => {
+    $("same-name-ask").hidden = true;
+    $("same-name-help").hidden = false;
+  });
+  const asNew = () => {
+    differentPersonOK = $("name-input").value.trim().slice(0, 30).toLowerCase();
+    $("same-name").hidden = true;
+    $("name-form").requestSubmit();
+  };
+  $("same-no").addEventListener("click", asNew);
+  $("same-new").addEventListener("click", asNew);
+}
 
 // Two Sams in one group become "Sam" and "Sam 2" (same as the app).
 function uniqueName(name) {
@@ -420,6 +550,7 @@ function render() {
   if (pressing) { renderWaiting = true; return; }
   $("code").textContent = formatCode(session.joinCode);
   $("footer").hidden = false;
+  updateAround();
   if (isPotluck()) return renderPotluckFlow();
 
   // The organizer has the result but hasn't shared it yet (watching the spin,
@@ -2162,18 +2293,41 @@ function dishKey(name) {
   return String(name || "").toLowerCase().replace(/&/g, " and ").split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
 }
 
+// Categories (1.4): "Desserts × 3" has `spots`; each claimed spot is its own
+// item with `spotOf` (named for what that person brings, or the category's
+// name with `tbd`). Same as PotluckBoard in the app.
+const isCategory = (i) => !i.spotOf && typeof i.spots === "number" && i.spots > 1;
+const spotsIn = (category) => items.filter((i) => i.spotOf === category.id && i.status === "needed");
+const openSpots = (category) => Math.max(0, category.spots - spotsIn(category).length);
+const categoryOf = (spot) => items.find((i) => i.id === spot.spotOf);
+
+/** What a dish shows: "Brownies", or "Desserts, TBD" before they say. */
+function dishLabel(item) {
+  if (item.spotOf && item.tbd === true) return `${categoryOf(item)?.name || item.name}, TBD`;
+  return item.name;
+}
+
 function potluckBoard() {
   const sorted = items.slice().sort((a, b) =>
     (tsMillis(a.createdAt) - tsMillis(b.createdAt)) || String(a.name).localeCompare(String(b.name)));
   const needed = sorted.filter((i) => i.status === "needed");
-  const claimed = needed.filter((i) => i.claimedByID);
-  const listed = needed.filter((i) => !i.extra);
+  // A spot counts while its category is on the list.
+  const live = (i) => !i.spotOf || categoryOf(i)?.status === "needed";
+  const claimed = needed.filter((i) => i.claimedByID && !isCategory(i) && live(i));
+  const listed = needed.filter((i) => !i.extra && !i.spotOf);
+  let total = 0;
+  let claimedCount = 0;
+  for (const item of listed) {
+    if (isCategory(item)) { total += item.spots; claimedCount += Math.min(item.spots, spotsIn(item).length); }
+    else { total += 1; if (item.claimedByID) claimedCount += 1; }
+  }
   return {
-    stillNeeded: needed.filter((i) => !i.claimedByID),
+    stillNeeded: listed.filter((i) => (isCategory(i) ? openSpots(i) > 0 : !i.claimedByID)),
     bringing: [...claimed.filter((i) => !i.extra), ...claimed.filter((i) => i.extra)],
-    notNeeded: sorted.filter((i) => i.status !== "needed"),
+    notNeeded: sorted.filter((i) => i.status !== "needed" && !i.spotOf),
     listed,
-    claimedCount: listed.filter((i) => i.claimedByID).length,
+    total,
+    claimedCount,
   };
 }
 
@@ -2298,12 +2452,20 @@ function renderPotluck() {
   $("pl-calendar").hidden = !meet || meet.getTime() < Date.now() - 15 * 60 * 1000;
 
   const board = potluckBoard();
-  $("pl-progress").hidden = board.listed.length === 0;
-  if (board.listed.length) {
-    const all = board.claimedCount === board.listed.length;
-    $("pl-progress-line").textContent = all ? "Everything’s claimed" : `${board.claimedCount} of ${board.listed.length} claimed`;
-    $("pl-needed-line").textContent = board.stillNeeded.length ? `${board.stillNeeded.length} still needed` : "";
-    $("pl-bar").style.width = `${Math.round((board.claimedCount / board.listed.length) * 100)}%`;
+  // No list at all: everyone just says what they're bringing.
+  const open = board.listed.length === 0;
+  $("pl-progress").hidden = board.total === 0;
+  const people = new Set(board.bringing.map((i) => i.claimedByID).filter(Boolean)).size;
+  $("pl-open-line").hidden = !open;
+  $("pl-open-line").textContent = people === 0 ? "No list. Everyone brings what they like."
+    : people === 1 ? "1 person is bringing something" : `${people} people are bringing something`;
+  $("pl-needed-wrap").hidden = open && !locked && session.allowsExtras === true;
+  if (board.total) {
+    const all = board.claimedCount === board.total;
+    const left = board.total - board.claimedCount;
+    $("pl-progress-line").textContent = all ? "Everything’s claimed" : `${board.claimedCount} of ${board.total} claimed`;
+    $("pl-needed-line").textContent = left > 0 ? `${left} still needed` : "";
+    $("pl-bar").style.width = `${Math.round((board.claimedCount / board.total) * 100)}%`;
   }
 
   // Still needed: one tap to claim.
@@ -2318,10 +2480,24 @@ function renderPotluck() {
   if (!board.stillNeeded.length && !locked) {
     const empty = document.createElement("div");
     empty.className = "pl-empty";
-    empty.textContent = board.listed.length ? "Everything’s claimed. Nice." : "Nothing on the list yet. Check back soon.";
+    empty.textContent = board.listed.length ? "Everything’s claimed. Nice." : "The host hasn’t added what’s needed yet. Check back soon.";
     needed.append(empty);
   }
   for (const item of board.stillNeeded) {
+    if (isCategory(item)) {
+      // "Desserts · 1 of 3": claim a spot and (optionally) say what you're bringing.
+      const taken = spotsIn(item).length;
+      const open = openSpots(item);
+      const sub = locked ? `${open} ${open === 1 ? "spot" : "spots"} nobody took`
+        : taken ? `${taken} of ${item.spots} · ${open} ${open === 1 ? "spot" : "spots"} open` : `${item.spots} spots open`;
+      needed.append(potluckRow({
+        name: item.name, sub,
+        action: locked || spotFormFor === item.id ? null
+          : actionButton("Claim", "pl-claim", { spot: item.id }, potluckBusy.has(item.id), `Claim a spot in ${item.name}`),
+      }));
+      if (spotFormFor === item.id && !locked) needed.append(spotForm(item));
+      continue;
+    }
     needed.append(potluckRow({
       name: item.name,
       sub: locked ? "Nobody claimed it" : "Up for grabs",
@@ -2339,18 +2515,28 @@ function renderPotluck() {
     const parts = [mine ? "You" : who];
     if (item.claimedByID === session.createdBy) parts.push("Host");
     else if ((session.hosts || []).includes(item.claimedByID)) parts.push("Planner");
-    if (item.extra) parts.push("Extra");
-    bringing.append(potluckRow({
-      name: item.name,
-      sub: parts.join(" · "),
-      dot: who,
-      action: mine && !locked ? actionButton("Not bringing", "pl-give", { give: item.id },
-        potluckBusy.has(item.id), `Not bringing ${item.name}`) : null,
-    }));
+    if (item.extra && !open) parts.push("Extra");
+    if (item.spotOf) parts.push(categoryOf(item)?.name || "");
+    let action = null;
+    if (mine && !locked && item.spotOf) {
+      // Your spot: say (or change) what you're bringing, or give it back.
+      action = document.createElement("span");
+      action.className = "pl-two";
+      action.append(
+        actionButton(item.tbd === true ? "Say what" : "Change", "pl-give", { editSpot: item.id }, false, `Change what you’re bringing for ${dishLabel(item)}`),
+        actionButton("Not bringing", "pl-give", { give: item.id }, potluckBusy.has(item.id), `Not bringing ${dishLabel(item)}`),
+      );
+    } else if (mine && !locked) {
+      action = actionButton("Not bringing", "pl-give", { give: item.id }, potluckBusy.has(item.id), `Not bringing ${item.name}`);
+    }
+    bringing.append(potluckRow({ name: dishLabel(item), sub: parts.filter(Boolean).join(" · "), dot: who, action }));
+    if (spotFormFor === item.id && mine && !locked) bringing.append(spotForm(categoryOf(item), item));
   }
 
   // Bring something else (when the host allows extras).
   $("pl-extra").hidden = session.allowsExtras !== true || locked;
+  $("pl-extra-label").textContent = !open ? "Bring something else"
+    : board.bringing.some((i) => i.claimedByID === uid) ? "Bringing something else too?" : "What are you bringing?";
   updateDuplicate();
 
   // Not needed anymore.
@@ -2383,7 +2569,7 @@ function cleanDish(text) {
 function updateDuplicate() {
   const typed = cleanDish($("pl-extra-input").value);
   const key = dishKey(typed);
-  const match = key && items.find((i) => i.status === "needed" && dishKey(i.name) === key);
+  const match = key && items.find((i) => i.status === "needed" && !i.spotOf && dishKey(i.name) === key);
   $("pl-dup").hidden = !match;
   if (match) {
     $("pl-dup").textContent = match.claimedBy
@@ -2431,7 +2617,7 @@ async function giveBackItem(id) {
   renderPotluck();
   try {
     const ref = doc(sessionRef, "items", id);
-    if (item.extra && item.addedByID === uid) await deleteDoc(ref);
+    if ((item.extra && item.addedByID === uid) || item.spotOf) await deleteDoc(ref);
     else await updateDoc(ref, { claimedBy: deleteField(), claimedByID: deleteField(), claimedAt: deleteField(), changedByID: uid });
   } catch {
     potluckError("That didn’t go through. Check your connection and try again.");
@@ -2471,12 +2657,88 @@ async function addExtra(text) {
   }
 }
 
+// MARK: Spots in a category
+
+let spotFormFor = null;   // the category (or your spot) with "What are you bringing?" open
+
+/** "What are you bringing? (optional)" + Claim, under a category (or your spot, to change it). */
+function spotForm(category, editing = null) {
+  const form = document.createElement("form");
+  form.className = "pl-spot-form";
+  form.dataset.category = category?.id || "";
+  if (editing) form.dataset.editing = editing.id;
+  const input = document.createElement("input");
+  input.id = "pl-spot-input";
+  input.maxLength = 60;
+  input.autocomplete = "off";
+  input.enterKeyHint = "done";
+  input.placeholder = `What are you bringing? (optional)`;
+  input.setAttribute("aria-label", `What you’re bringing for ${category?.name || "this"}`);
+  if (editing && editing.tbd !== true) input.value = editing.name;
+  const go = document.createElement("button");
+  go.type = "submit";
+  go.className = "pl-claim";
+  go.textContent = editing ? "Save" : "Claim";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "linkish";
+  cancel.dataset.spotCancel = "1";
+  cancel.textContent = "Cancel";
+  form.append(input, go, cancel);
+  return form;
+}
+
+async function claimSpot(categoryId, what) {
+  const category = items.find((i) => i.id === categoryId);
+  if (!category || potluckStarted()) { spotFormFor = null; renderPotluck(); return; }
+  if (!myName()) { pendingPotluck = () => claimSpot(categoryId, what); render(); return; }
+  if (potluckBusy.has(categoryId)) return;
+  const named = cleanDish(what);
+  potluckBusy.add(categoryId);
+  potluckError("");
+  spotFormFor = null;
+  renderPotluck();
+  try {
+    await ensureJoined();
+    const id = newItemId();
+    await setDoc(doc(sessionRef, "items", id), {
+      id, name: named || category.name, addedBy: dishName(), addedByID: uid,
+      claimedBy: dishName(), claimedByID: uid, claimedAt: serverTimestamp(),
+      status: "needed", extra: false, createdAt: serverTimestamp(),
+      spotOf: categoryId, ...(named ? {} : { tbd: true }),
+    });
+  } catch {
+    potluckError("That didn’t go through. Check your connection and try again.");
+  } finally {
+    potluckBusy.delete(categoryId);
+    renderPotluck();
+  }
+}
+
+async function editSpot(spotId, what) {
+  const spot = items.find((i) => i.id === spotId);
+  spotFormFor = null;
+  if (!spot || spot.claimedByID !== uid || potluckStarted()) { renderPotluck(); return; }
+  const named = cleanDish(what);
+  const category = categoryOf(spot);
+  potluckError("");
+  try {
+    await updateDoc(doc(sessionRef, "items", spotId), named
+      ? { name: named, tbd: false, changedByID: uid }
+      : { name: category?.name || spot.name, tbd: true, changedByID: uid });
+  } catch {
+    potluckError("That didn’t go through. Check your connection and try again.");
+  } finally {
+    renderPotluck();
+  }
+}
+
 function potluckCalendar() {
   const start = toDate(session.meetTime);
   if (!start) return;
   const end = new Date(start.getTime() + 3 * 60 * 60 * 1000);
   const address = typeof session.address === "string" ? session.address.trim() : "";
-  const mine = potluckBoard().bringing.filter((i) => i.claimedByID === uid).map((i) => i.name);
+  const mine = potluckBoard().bringing.filter((i) => i.claimedByID === uid).map(dishLabel);
   const details = (mine.length ? `You’re bringing: ${mine.join(", ")}\n` : "") + `Details: ${location.href}`;
   const title = session.title || "Potluck";
   if (!isApple) {
@@ -2517,6 +2779,19 @@ function wirePotluck() {
     if (claim) return claimItem(claim.dataset.claim);
     const give = event.target.closest("[data-give]");
     if (give) return giveBackItem(give.dataset.give);
+    const spot = event.target.closest("[data-spot]");
+    if (spot) { spotFormFor = spot.dataset.spot; renderPotluck(); $("pl-spot-input")?.focus(); return; }
+    const edit = event.target.closest("[data-edit-spot]");
+    if (edit) { spotFormFor = edit.dataset.editSpot; renderPotluck(); $("pl-spot-input")?.focus(); return; }
+    if (event.target.closest("[data-spot-cancel]")) { spotFormFor = null; renderPotluck(); }
+  });
+  $("potluck-step").addEventListener("submit", (event) => {
+    const form = event.target.closest(".pl-spot-form");
+    if (!form) return;
+    event.preventDefault();
+    const what = $("pl-spot-input").value;
+    if (form.dataset.editing) editSpot(form.dataset.editing, what);
+    else claimSpot(form.dataset.category, what);
   });
   $("pl-extra").addEventListener("submit", (event) => {
     event.preventDefault();

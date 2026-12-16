@@ -142,7 +142,7 @@ final class GroupService {
     /// becomes a dish friends can claim), and whether guests can bring an
     /// extra of their own. It stays open; there's nothing to decide.
     func createPotluck(title: String, meetTime: Date, address: String, note: String?,
-                       allowsExtras: Bool, items: [String], displayName: String) async throws -> GroupSession {
+                       allowsExtras: Bool, items: [PotluckDraft], displayName: String) async throws -> GroupSession {
         let uid = try await userID()
         let code = try await unusedJoinCode()
         let ref = db.collection("sessions").document()
@@ -171,22 +171,26 @@ final class GroupService {
         try await joinCodeRef(code).setData(["sessionId": session.id, "createdBy": uid])
         try await join(sessionID: session.id, displayName: displayName)
         // The list, in the order you typed it (a millisecond apart keeps the order).
-        let names = items.map(PotluckItem.cleanName).filter { !$0.isEmpty }.prefix(PotluckItem.maxItems)
-        if !names.isEmpty {
+        let drafts = items.map { PotluckDraft(name: PotluckItem.cleanName($0.name), spots: $0.spots) }
+            .filter { !$0.name.isEmpty }.prefix(PotluckItem.maxItems)
+        if !drafts.isEmpty {
             let batch = db.batch()
             let start = Date()
             let host = String(Self.name(in: session.id, fallback: displayName).prefix(40))
-            for (index, name) in names.enumerated() {
+            for (index, draft) in drafts.enumerated() {
                 let itemRef = ref.collection("items").document()
-                batch.setData([
+                var data: [String: Any] = [
                     "id": itemRef.documentID,
-                    "name": name,
+                    "name": draft.name,
                     "addedBy": host,
                     "addedByID": uid,
                     "status": PotluckItem.Status.needed.rawValue,
                     "extra": false,
                     "createdAt": Timestamp(date: start.addingTimeInterval(Double(index) / 1000))
-                ], forDocument: itemRef)
+                ]
+                // A category ("Desserts × 3"): friends each take a spot.
+                if draft.spots > 1 { data["spots"] = min(draft.spots, PotluckItem.maxSpots) }
+                batch.setData(data, forDocument: itemRef)
             }
             try await batch.commit()
         }

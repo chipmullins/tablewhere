@@ -56,7 +56,7 @@ struct CreateGroupView: View {
     /// Until you pick how to decide, the choices are a full list; after,
     /// they shrink to chips at the top so the rest fits on screen.
     @State private var modeChosen = false
-    @State private var potluckItems: [String] = []
+    @State private var potluckItems: [PotluckDraft] = []
     @State private var newPotluckItem = ""
     @State private var address = ""
     @State private var allowsExtras = true
@@ -340,7 +340,7 @@ struct CreateGroupView: View {
     // MARK: Potluck
 
     private var potluckSuggestions: [String] {
-        PotluckBoard(potluckItems.map { PotluckItem(id: $0, name: $0, addedBy: "", addedByID: "") }).suggestions(limit: 10)
+        PotluckBoard(potluckItems.map { PotluckItem(id: $0.name, name: $0.name, addedBy: "", addedByID: "") }).suggestions(limit: 10)
     }
 
     @ViewBuilder
@@ -361,17 +361,25 @@ struct CreateGroupView: View {
         Section {
             ForEach(Array(potluckItems.enumerated()), id: \.offset) { index, item in
                 HStack(spacing: 12) {
-                    Text(item)
-                        .font(Theme.body(16, .semibold))
-                        .foregroundStyle(Theme.text)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name)
+                            .font(Theme.body(16, .semibold))
+                            .foregroundStyle(Theme.text)
+                        if item.spots > 1 {
+                            Text("\(item.spots) people each bring one")
+                                .font(Theme.body(12))
+                                .foregroundStyle(Theme.muted)
+                        }
+                    }
                     Spacer()
+                    spotsMenu(index)
                     Button {
                         potluckItems.remove(at: index)
                     } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted)
                     }
                     .buttonStyle(.pressable)
-                    .accessibilityLabel("Remove \(item)")
+                    .accessibilityLabel("Remove \(item.name)")
                 }
             }
             HStack(spacing: 10) {
@@ -396,15 +404,18 @@ struct CreateGroupView: View {
         } header: {
             Text(potluckItems.isEmpty ? "What’s needed" : "What’s needed (\(potluckItems.count))")
         } footer: {
-            Text("Friends claim these. Name the dish (“Mashed potatoes”), or keep it loose (“A dessert”). You can add more later.")
+            Text("Friends claim these. Name the dish (“Mashed potatoes”), or keep it loose (“A dessert”). Need more than one? Tap ×1 to make it “Desserts × 3”, and each person says what they’re bringing. You can add more later.")
         }
         .listRowBackground(Theme.surface)
 
         Section {
-            Toggle("Guests can add their own", isOn: $allowsExtras)
+            Toggle("Guests can add their own", isOn: potluckItems.isEmpty ? .constant(true) : $allowsExtras)
                 .tint(Theme.saffron)
+                .disabled(potluckItems.isEmpty)
         } footer: {
-            Text("Like “I’m bringing deviled eggs”. Extras show up apart from your list.")
+            Text(potluckItems.isEmpty
+                 ? "No list? That’s fine. Everyone just says what they’re bringing, and you’ll see it all in one place."
+                 : "Like “I’m bringing deviled eggs”. Extras show up apart from your list.")
         }
         .listRowBackground(Theme.surface)
 
@@ -439,8 +450,29 @@ struct CreateGroupView: View {
         newPotluckItem = ""
         guard !clean.isEmpty, potluckItems.count < PotluckItem.maxItems else { return }
         let key = PotluckBoard.matchKey(clean)
-        guard !potluckItems.contains(where: { PotluckBoard.matchKey($0) == key }) else { return }
-        potluckItems.append(clean)
+        guard !potluckItems.contains(where: { PotluckBoard.matchKey($0.name) == key }) else { return }
+        potluckItems.append(PotluckDraft(name: clean))
+    }
+
+    /// The tucked-away "×1": tap it to let several people each bring one.
+    private func spotsMenu(_ index: Int) -> some View {
+        let spots = potluckItems.indices.contains(index) ? potluckItems[index].spots : 1
+        return Menu {
+            Picker("How many people bring one?", selection: Binding(
+                get: { potluckItems.indices.contains(index) ? potluckItems[index].spots : 1 },
+                set: { if potluckItems.indices.contains(index) { potluckItems[index].spots = $0 } })) {
+                Text("Just one").tag(1)
+                ForEach(2...PotluckItem.maxSpots, id: \.self) { Text("\($0) people").tag($0) }
+            }
+        } label: {
+            Text("×\(spots)")
+                .font(Theme.body(14, .bold))
+                .foregroundStyle(spots > 1 ? Theme.onSaffron : Theme.muted)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 30)
+                .background(spots > 1 ? Theme.saffron : Theme.surfaceHigh, in: Capsule())
+        }
+        .accessibilityLabel(spots > 1 ? "\(spots) people each bring one" : "How many people bring one")
     }
 
     private func createPotluck(displayName: String) {
@@ -454,7 +486,7 @@ struct CreateGroupView: View {
             do {
                 let session = try await GroupService.shared.createPotluck(
                     title: groupTitle, meetTime: meetTime, address: address, note: note,
-                    allowsExtras: allowsExtras, items: potluckItems, displayName: displayName)
+                    allowsExtras: allowsExtras || potluckItems.isEmpty, items: potluckItems, displayName: displayName)
                 // Share the invite first; onCreated runs when the sheet closes.
                 sessionBeingShared = session
                 createdPlan = session

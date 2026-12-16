@@ -36,7 +36,7 @@ export function serve() {
 }
 
 /** A new page with the stubs routed in. `before` runs in the page before app.js (seed data there). */
-export async function openPlan(browser, base, { id = "s1", setup = "", storage = {}, context: existing, geo = null } = {}) {
+export async function openPlan(browser, base, { id = "s1", setup = "", storage = {}, context: existing, geo = null, query = "", callables = "" } = {}) {
   const context = existing || await browser.newContext({
     viewport: { width: 420, height: 900 },
     ...(geo ? { geolocation: geo, permissions: ["geolocation"] } : {}),
@@ -44,6 +44,9 @@ export async function openPlan(browser, base, { id = "s1", setup = "", storage =
   await context.route(/gstatic\.com\/firebasejs/, (r) => r.fulfill({ contentType: "text/javascript", body: stub("firebase.js") }));
   await context.route(/apple-mapkit\.com/, (r) => r.fulfill({ contentType: "text/javascript", body: stub("mapkit.js") }));
   await context.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ body: "" }));
+  // The QR code library for "On another device?": a tiny fake that draws nothing.
+  await context.route(/cdn\.jsdelivr\.net\/npm\/qrcode-generator/, (r) => r.fulfill({ contentType: "text/javascript",
+    body: "export default function qrcode(){return {addData(){},make(){},getModuleCount(){return 21},isDark(r,c){return (r+c)%3===0}}}" }));
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
@@ -51,7 +54,9 @@ export async function openPlan(browser, base, { id = "s1", setup = "", storage =
     for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, v);
   }, { storage });
   if (setup) await page.addInitScript(setup);
-  await page.goto(`${base}/v/${id}`);
+  // Callable functions, as JS source: window.__callables = { name: (data) => result }.
+  if (callables) await page.addInitScript(`window.__callables = ${callables};`);
+  await page.goto(`${base}/v/${id}${query}`);
   return { page, context, errors };
 }
 

@@ -37,6 +37,13 @@ struct PotluckView: View {
     @State private var removeTaps = 0
     /// Once it starts, the list is locked (see `GroupSession.potluckStarted`).
     @State private var isLocked = false
+    // Categories: taking a spot ("What are you bringing?") or changing what's in yours.
+    @State private var spotCategory: PotluckItem?
+    @State private var editingSpot: PotluckItem?
+    @State private var spotText = ""
+    @State private var spotsItem: PotluckItem?
+    @State private var personalLink: URL?
+    @State private var gettingLink = false
 
     init(live: LiveSession) {
         self.live = live
@@ -110,6 +117,7 @@ struct PotluckView: View {
                     if live.isOwner && session.coHosts.isEmpty && !isLocked { plannersCard }
                     neededSection(session)
                     if (session.takesExtras || isHost(session)) && !isLocked { extraButton(session) }
+                    if isOpenPotluck && !session.takesExtras && !isHost(session) && !isLocked { waitingForListCard }
                     bringingSection(session)
                     notNeededSection(session)
                     if let note = session.trimmedNote { noteCard(note, by: creatorName(session)) }
@@ -276,6 +284,11 @@ struct PotluckView: View {
                         .frame(height: 8)
                         .accessibilityHidden(true)
                     }
+                } else {
+                    // No list (an open potluck): count what people are bringing instead.
+                    Text(openLine)
+                        .font(Theme.body(13, .semibold))
+                        .foregroundStyle(Theme.onInk)
                 }
             }
             .padding(22)
@@ -361,7 +374,7 @@ struct PotluckView: View {
                 }
                 if needed.isEmpty && !isLocked {
                     Text(board.listed.isEmpty
-                         ? "Nothing on the list yet. Add the dishes you want, and friends can claim them."
+                         ? "No list, so everyone just says what they’re bringing. Want specific dishes? Add them here, or a category like “Desserts × 3”."
                          : "Everything’s claimed. Nice.")
                         .font(Theme.body(14))
                         .foregroundStyle(Theme.muted)
@@ -388,7 +401,7 @@ struct PotluckView: View {
                 Text(item.name)
                     .font(Theme.body(16, .bold))
                     .foregroundStyle(Theme.text)
-                Text(isLocked ? "Nobody claimed it" : "Up for grabs")
+                Text(neededDetail(item))
                     .font(Theme.body(13))
                     .foregroundStyle(Theme.muted)
             }
@@ -401,9 +414,44 @@ struct PotluckView: View {
         .padding(.vertical, 10)
     }
 
+    /// No list, and the host turned off guests adding their own.
+    private var waitingForListCard: some View {
+        Label("The host hasn’t added what’s needed yet. Check back soon.", systemImage: "clock")
+            .font(Theme.body(14, .medium))
+            .foregroundStyle(Theme.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .card()
+    }
+
+    /// No list: everyone just brings something.
+    private var isOpenPotluck: Bool { board.listed.isEmpty }
+
+    /// "3 people are bringing something", for a potluck with no list.
+    private var openLine: String {
+        let people = Set(board.bringing.compactMap(\.claimedByID)).count
+        switch people {
+        case 0: return "No list. Everyone brings what they like."
+        case 1: return "1 person is bringing something"
+        default: return "\(people) people are bringing something"
+        }
+    }
+
+    /// "Up for grabs", or for a category "2 of 3 · 1 spot open".
+    private func neededDetail(_ item: PotluckItem) -> String {
+        guard item.isCategory else { return isLocked ? "Nobody claimed it" : "Up for grabs" }
+        let total = item.spots ?? 1
+        let open = board.openSpots(in: item)
+        let taken = total - open
+        let spots = open == 1 ? "1 spot open" : "\(open) spots open"
+        return taken == 0 ? spots : "\(taken) of \(total) · \(spots)"
+    }
+
     private func claimButton(_ item: PotluckItem) -> some View {
             Button {
-                withName { claim(item) }
+                withName {
+                    if item.isCategory { startSpot(in: item) } else { claim(item) }
+                }
             } label: {
                 Group {
                     if working.contains(item.id) {
@@ -454,7 +502,7 @@ struct PotluckView: View {
         return HStack(spacing: 12) {
             PersonDot(name: who, size: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.name)
+                Text(board.label(for: item))
                     .font(Theme.body(15, .semibold))
                     .foregroundStyle(Theme.text)
                 Text(bringingDetail(item, session: session, mine: mine))
@@ -464,16 +512,21 @@ struct PotluckView: View {
             Spacer(minLength: 8)
             if hasMenu {
                 Menu {
+                    if item.isSpot && mine && !isLocked {
+                        Button(item.isTBD ? "Say what you’re bringing" : "Change what you’re bringing",
+                               systemImage: "pencil") { startEditSpot(item) }
+                    }
                     if canGiveBack {
                         Button("Not bringing it",
                                systemImage: "arrow.uturn.backward") { giveBack(item) }
                     } else if host && !mine {
-                        Button("Clear who’s bringing it", systemImage: "arrow.uturn.backward") { giveBack(item) }
+                        Button(item.isSpot ? "Open this spot back up" : "Clear who’s bringing it",
+                               systemImage: "arrow.uturn.backward") { giveBack(item) }
                     }
-                    if host || canRenameExtra {
+                    if (host && !item.isSpot) || canRenameExtra {
                         Button("Edit name", systemImage: "pencil") { startRename(item) }
                     }
-                    if host {
+                    if host && !item.isSpot {
                         Button("Not needed anymore", systemImage: "minus.circle") { notNeededItem = item }
                         Button("Remove from the list", systemImage: "trash", role: .destructive) { remove(item) }
                     }
@@ -498,7 +551,9 @@ struct PotluckView: View {
         if let id = item.claimedByID {
             if id == session.createdBy { parts.append("Host") } else if session.coHosts.contains(id) { parts.append("Planner") }
         }
-        if item.extra { parts.append("Extra") }
+        if item.extra && !isOpenPotluck { parts.append("Extra") }
+        // "Sam · Desserts" (a TBD spot already says it in its name).
+        if let category = board.category(of: item), !item.isTBD { parts.append(category.name) }
         return parts.joined(separator: " · ")
     }
 
@@ -536,7 +591,23 @@ struct PotluckView: View {
         .accessibilityHint("Shows who’s coming, where you can choose planners")
     }
 
+    @ViewBuilder
     private func extraButton(_ session: GroupSession) -> some View {
+        if isOpenPotluck {
+            // No list: this is the main thing to do.
+            Button {
+                withName { showExtraSheet = true }
+            } label: {
+                Label(me.map { board.mine($0).isEmpty } ?? true ? "Say what you’re bringing" : "Bring something else too",
+                      systemImage: "plus")
+            }
+            .buttonStyle(.sleek(.saffron, height: 54))
+        } else {
+            dashedExtraButton
+        }
+    }
+
+    private var dashedExtraButton: some View {
         Button {
             withName { showExtraSheet = true }
         } label: {
@@ -622,9 +693,15 @@ struct PotluckView: View {
     private func hostMenu(_ item: PotluckItem, session: GroupSession) -> some View {
         Menu {
             if !isLocked {
-                Button("I’ll bring it", systemImage: "checkmark") { claim(item) }
+                if item.isCategory {
+                    Button("Take a spot", systemImage: "checkmark") { withName { startSpot(in: item) } }
+                } else {
+                    Button("I’ll bring it", systemImage: "checkmark") { claim(item) }
+                }
             }
             Button("Edit name", systemImage: "pencil") { startRename(item) }
+            Button(item.isCategory ? "Change how many" : "Let several people bring one",
+                   systemImage: "person.3") { spotsItem = item }
             Button("Not needed anymore", systemImage: "minus.circle") { notNeededItem = item }
             Button("Remove from the list", systemImage: "trash", role: .destructive) { remove(item) }
         } label: {
@@ -645,6 +722,7 @@ struct PotluckView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("Who’s coming", systemImage: "person.2") { showPeople = true }
+                    Button("Open on your computer", systemImage: "laptopcomputer.and.iphone") { getPersonalLink() }
                     if isHost(session) {
                         Button("Edit details", systemImage: "pencil") { showDetails = true }
                     }
@@ -688,7 +766,9 @@ struct PotluckView: View {
         if let meet = session.meetTime { text += " \(MeetTimes.phrase(for: meet))" }
         if let address = session.trimmedAddress { text += " at \(address)" }
         text += "."
-        let needed = board.stillNeeded.map(\.name)
+        let needed = board.stillNeeded.map { item in
+            item.isCategory ? "\(item.name) (\(board.openSpots(in: item)) more)" : item.name
+        }
         if !needed.isEmpty {
             let shown = needed.prefix(6).joined(separator: ", ")
             text += "\nStill needed: \(shown)\(needed.count > 6 ? " + \(needed.count - 6) more" : "")."
@@ -750,6 +830,72 @@ struct PotluckView: View {
         guard !lockedNow(forGuestsOnly: true) else { return }
         let id = live.sessionID
         run(item.id) { try await GroupService.shared.giveBack(item, sessionID: id) }
+    }
+
+    private func startSpot(in category: PotluckItem) {
+        guard !lockedNow() else { return }
+        spotText = ""
+        editingSpot = nil
+        spotCategory = category
+    }
+
+    private func startEditSpot(_ spot: PotluckItem) {
+        spotText = spot.isTBD ? "" : spot.name
+        spotCategory = nil
+        editingSpot = spot
+    }
+
+    fileprivate func saveSpot() {
+        let what = spotText
+        let id = live.sessionID
+        if let spot = editingSpot {
+            editingSpot = nil
+            let categoryName = board.category(of: spot)?.name ?? spot.name
+            run(spot.id) {
+                try await GroupService.shared.editSpot(spot, bringing: what, categoryName: categoryName, sessionID: id)
+            }
+        } else if let category = spotCategory {
+            spotCategory = nil
+            guard board.openSpots(in: category) > 0 else {
+                errorMessage = "Every spot in \(category.name) is taken."
+                return
+            }
+            commitTaps += 1
+            run(category.id) {
+                try await GroupService.shared.claimSpot(in: category, bringing: what, sessionID: id)
+                await PushTokens.requestGroupAlerts()
+            }
+        }
+    }
+
+    fileprivate func setSpots(_ item: PotluckItem, to count: Int) {
+        if count <= 1 && !board.spots(in: item).isEmpty {
+            errorMessage = "People already have spots in \(item.name). Open their spots back up first."
+            return
+        }
+        let id = live.sessionID
+        run(item.id) { try await GroupService.shared.setSpots(item, to: count, sessionID: id) }
+    }
+
+    /// Your personal link, to open the potluck on a laptop as you (not as someone new).
+    private func getPersonalLink() {
+        guard !gettingLink else { return }
+        gettingLink = true
+        let id = live.sessionID
+        Task {
+            defer { gettingLink = false }
+            do {
+                try await GroupService.shared.joinIfNeeded(sessionID: id)
+                personalLink = try await GroupService.shared.personalLink(sessionID: id)
+            } catch {
+                errorMessage = "Couldn’t get your link. Check your connection and try again."
+            }
+        }
+    }
+
+    fileprivate func mergeMember(_ duplicateID: String, into keepID: String) {
+        let id = live.sessionID
+        run("merge") { try await GroupService.shared.mergeMember(duplicateID, into: keepID, sessionID: id) }
     }
 
     private func putBack(_ item: PotluckItem) {
@@ -871,6 +1017,11 @@ struct PotluckView: View {
             Binding(get: { view.renamingItem != nil }, set: { if !$0 { view.renamingItem = nil } })
         }
 
+        private var spotTitle: String {
+            if view.editingSpot != nil { return "What are you bringing?" }
+            return view.spotCategory.map { "Bringing \($0.name.lowercased())" } ?? ""
+        }
+
         private var notNeededBinding: Binding<PotluckItem?> {
             Binding(get: { view.notNeededItem }, set: { view.notNeededItem = $0 })
         }
@@ -886,6 +1037,28 @@ struct PotluckView: View {
                     TextField("Name", text: Binding(get: { view.renameText }, set: { view.renameText = $0 }))
                     Button("Save") { view.saveRename() }
                     Button("Cancel", role: .cancel) {}
+                }
+                .alert(spotTitle, isPresented: Binding(get: { view.spotCategory != nil || view.editingSpot != nil },
+                                                       set: { if !$0 { view.spotCategory = nil; view.editingSpot = nil } })) {
+                    TextField("Like “Brownies” (optional)", text: Binding(get: { view.spotText }, set: { view.spotText = $0 }))
+                    Button(view.editingSpot == nil ? "Claim" : "Save") { view.saveSpot() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Not sure yet? Leave it blank. It shows as TBD and you can say later.")
+                }
+                .confirmationDialog(view.spotsItem.map { "How many people bring \($0.name)?" } ?? "",
+                                    isPresented: Binding(get: { view.spotsItem != nil }, set: { if !$0 { view.spotsItem = nil } }),
+                                    titleVisibility: .visible) {
+                    if let item = view.spotsItem {
+                        ForEach([1, 2, 3, 4, 5, 6, 8, 10], id: \.self) { count in
+                            Button(count == 1 ? "Just one" : "\(count) people") { view.setSpots(item, to: count) }
+                        }
+                    }
+                } message: {
+                    Text("With more than one, each person takes a spot and says what they’re bringing, like “Desserts × 3”.")
+                }
+                .sheet(item: Binding(get: { view.personalLink.map(LinkBox.init) }, set: { if $0 == nil { view.personalLink = nil } })) { box in
+                    PersonalLinkSheet(url: box.url)
                 }
                 .alert("Add to what’s needed", isPresented: Binding(get: { view.showAddToList },
                                                                      set: { view.showAddToList = $0 })) {
@@ -920,7 +1093,8 @@ struct PotluckView: View {
                     if let session = view.live.session {
                         PotluckExtraSheet(board: view.board,
                                           recipes: recipeNames,
-                                          asHost: view.isHost(session)) { name in
+                                          asHost: view.isHost(session),
+                                          openPotluck: view.isOpenPotluck) { name in
                             view.addExtra(name, asHost: view.isHost(session))
                         }
                     }
@@ -938,9 +1112,10 @@ struct PotluckView: View {
                 .sheet(isPresented: Binding(get: { view.showPeople }, set: { view.showPeople = $0 })) {
                     if let session = view.live.session {
                         PotluckPeopleSheet(session: session, members: view.live.members, board: view.board,
-                                           me: view.me, isCreator: view.live.isOwner) { memberID, makeHost in
-                            view.setCoHost(memberID, isHost: makeHost)
-                        }
+                                           me: view.me, isCreator: view.live.isOwner,
+                                           isHost: view.isHost(session),
+                                           onSetHost: { memberID, makeHost in view.setCoHost(memberID, isHost: makeHost) },
+                                           onMerge: { duplicate, keep in view.mergeMember(duplicate, into: keep) })
                     }
                 }
         }

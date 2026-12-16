@@ -1,5 +1,6 @@
 import Foundation
 import FirebaseFirestore
+import FirebaseFunctions
 import PickerCore
 
 enum PotluckError: LocalizedError {
@@ -63,11 +64,16 @@ extension GroupService {
     }
 
     /// Gives back what you said you'd bring: it's open again. Your own extra
-    /// is removed instead (it was never on the host's list).
+    /// is removed instead (it was never on the host's list), and so is a spot
+    /// in a category (the category gets the spot back).
     func giveBack(_ item: PotluckItem, sessionID: String) async throws {
         let uid = try await userID()
         let ref = itemsRef(sessionID).document(item.id)
-        if item.extra && item.addedByID == uid {
+        if (item.extra && item.addedByID == uid) || item.isSpot {
+            // A host clearing someone's spot says who did it, so they hear about it.
+            if item.isSpot, let claimer = item.claimedByID, claimer != uid {
+                try await ref.updateData(["removedByID": uid])
+            }
             try await ref.delete()
             return
         }
@@ -81,9 +87,57 @@ extension GroupService {
         ])
     }
 
+    // MARK: Categories (1.4)
+
+    /// Takes a spot in a category ("Desserts × 3"), saying what you're bringing
+    /// ("Brownies") or not yet (blank: it shows as "Desserts, TBD").
+    func claimSpot(in category: PotluckItem, bringing what: String, sessionID: String) async throws {
+        let uid = try await userID()
+        try await joinIfNeeded(sessionID: sessionID)
+        let me = try potluckName(sessionID)
+        let named = PotluckItem.cleanName(what)
+        let ref = itemsRef(sessionID).document()
+        var data: [String: Any] = [
+            "id": ref.documentID,
+            "name": named.isEmpty ? category.name : named,
+            "addedBy": me,
+            "addedByID": uid,
+            "claimedBy": me,
+            "claimedByID": uid,
+            "claimedAt": FieldValue.serverTimestamp(),
+            "status": PotluckItem.Status.needed.rawValue,
+            "extra": false,
+            "createdAt": Timestamp(date: Date()),
+            "spotOf": category.id
+        ]
+        if named.isEmpty { data["tbd"] = true }
+        try await ref.setData(data)
+    }
+
+    /// Changes what you're bringing in your spot (blank: back to TBD).
+    func editSpot(_ spot: PotluckItem, bringing what: String, categoryName: String, sessionID: String) async throws {
+        let uid = try await userID()
+        let named = PotluckItem.cleanName(what)
+        try await itemsRef(sessionID).document(spot.id).updateData(named.isEmpty
+            ? ["name": categoryName, "tbd": true, "changedByID": uid]
+            : ["name": named, "tbd": false, "changedByID": uid])
+    }
+
+    /// Hosts: how many spots a category has (1 makes it a single dish again,
+    /// only while nobody has a spot in it).
+    func setSpots(_ category: PotluckItem, to spots: Int, sessionID: String) async throws {
+        let uid = try await userID()
+        let count = min(max(spots, 1), PotluckItem.maxSpots)
+        try await itemsRef(sessionID).document(category.id).updateData([
+            "spots": count > 1 ? count : FieldValue.delete(),
+            "changedByID": uid
+        ])
+    }
+
     /// Adds to the potluck. A host's addition goes on the list (optionally
-    /// claimed by them); a guest's is an extra they're bringing.
-    func addItem(name: String, sessionID: String, asHost: Bool, claim: Bool, count: Int) async throws {
+    /// claimed by them), as a category when it has spots; a guest's is an
+    /// extra they're bringing.
+    func addItem(name: String, sessionID: String, asHost: Bool, claim: Bool, count: Int, spots: Int = 1) async throws {
         guard count < PotluckItem.maxItems else { throw PotluckError.tooMany }
         let clean = PotluckItem.cleanName(name)
         guard !clean.isEmpty else { return }
@@ -100,7 +154,9 @@ extension GroupService {
             "extra": !asHost,
             "createdAt": Timestamp(date: Date())
         ]
-        if claim || !asHost {
+        if asHost && spots > 1 {
+            data["spots"] = min(spots, PotluckItem.maxSpots)
+        } else if claim || !asHost {
             data["claimedBy"] = me
             data["claimedByID"] = uid
             data["claimedAt"] = FieldValue.serverTimestamp()
@@ -146,6 +202,16 @@ extension GroupService {
     func removeItem(_ item: PotluckItem, sessionID: String) async throws {
         let uid = try await userID()
         let ref = itemsRef(sessionID).document(item.id)
+        // A category takes its spots with it (each person hears they don't need to bring theirs).
+        if item.isCategory {
+            let spots = try await itemsRef(sessionID).whereField("spotOf", isEqualTo: item.id).getDocuments().documents
+            for spot in spots {
+                if let claimer = spot.data()["claimedByID"] as? String, claimer != uid {
+                    try? await spot.reference.updateData(["removedByID": uid])
+                }
+                try? await spot.reference.delete()
+            }
+        }
         if let claimer = item.claimedByID, claimer != uid, item.isNeeded {
             try await ref.updateData(["removedByID": uid])
         }
@@ -157,7 +223,8 @@ extension GroupService {
         guard let docs = try? await itemsRef(sessionID).whereField("claimedByID", isEqualTo: uid).getDocuments().documents
         else { return }
         for doc in docs {
-            if doc.data()["extra"] as? Bool == true, doc.data()["addedByID"] as? String == uid {
+            let isOwnExtra = doc.data()["extra"] as? Bool == true && doc.data()["addedByID"] as? String == uid
+            if isOwnExtra || doc.data()["spotOf"] is String {
                 try? await doc.reference.delete()
             } else {
                 try? await doc.reference.updateData([
@@ -203,6 +270,28 @@ extension GroupService {
         ])
     }
 
+    // MARK: The same you on every device (1.4)
+
+    /// Your personal link to this plan: opening it on a laptop signs in as you
+    /// there, so you don't show up twice. The same link every time.
+    func personalLink(sessionID: String) async throws -> URL {
+        _ = try await userID()
+        let result = try await Functions.functions(region: "us-central1")
+            .httpsCallable("personalLink").call(["sessionId": sessionID])
+        guard let text = (result.data as? [String: Any])?["url"] as? String, let url = URL(string: text) else {
+            throw URLError(.badServerResponse)
+        }
+        return url
+    }
+
+    /// Hosts: "Same person as…" folds a duplicate into someone. Their dishes,
+    /// RSVP and votes move over and the duplicate leaves the list.
+    func mergeMember(_ duplicateID: String, into keepID: String, sessionID: String) async throws {
+        _ = try await userID()
+        _ = try await Functions.functions(region: "us-central1")
+            .httpsCallable("mergeMembers").call(["sessionId": sessionID, "from": duplicateID, "into": keepID])
+    }
+
     /// Hosts change the date and time, the address, the note, and extras, all at once.
     func updatePotluck(sessionID: String, meetTime: Date, address: String, note: String,
                        allowsExtras: Bool) async throws {
@@ -218,4 +307,11 @@ extension GroupService {
             "allowsExtras": allowsExtras
         ])
     }
+}
+
+/// A line on a new potluck's list: a dish ("Turkey"), or a category with
+/// spots ("Desserts", 3).
+struct PotluckDraft: Hashable, Sendable {
+    var name: String
+    var spots: Int = 1
 }

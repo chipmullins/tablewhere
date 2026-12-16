@@ -110,4 +110,62 @@ final class PotluckTests: XCTestCase {
         XCTAssertEqual(renamed.items.first { $0.name == "Ice" }?.claimedBy, "Sam")
         XCTAssertEqual(renamed.stillNeeded.map(\.name), board.stillNeeded.map(\.name))
     }
+
+    // MARK: Categories (1.4)
+
+    private func spot(_ name: String, of category: String, by person: String, _ minute: Double, tbd: Bool = false) -> PotluckItem {
+        PotluckItem(id: "\(category)-\(person)", name: name, addedBy: person, addedByID: "uid-\(person)",
+                    claimedBy: person, claimedByID: "uid-\(person)", createdAt: Date(timeIntervalSince1970: minute * 60),
+                    spotOf: category, tbd: tbd ? true : nil)
+    }
+
+    private var categories: PotluckBoard {
+        PotluckBoard([
+            item("Turkey", 1, claimedBy: "Chip"),
+            PotluckItem(id: "Desserts", name: "Desserts", addedBy: "Chip", addedByID: "host",
+                        createdAt: Date(timeIntervalSince1970: 120), spots: 3),
+            PotluckItem(id: "Sides", name: "Sides", addedBy: "Chip", addedByID: "host",
+                        createdAt: Date(timeIntervalSince1970: 180), spots: 2),
+            spot("Brownies", of: "Desserts", by: "Sam", 5),
+            spot("Desserts", of: "Desserts", by: "Jo", 6, tbd: true),
+            spot("Green beans", of: "Sides", by: "Ana", 7),
+            spot("Rolls", of: "Sides", by: "Rob", 8),
+            spot("Corn", of: "Sides", by: "Lee", 9),   // two at once: "3 of 2"
+        ])
+    }
+
+    func testCategoriesStayNeededUntilFull() {
+        let board = categories
+        XCTAssertEqual(board.stillNeeded.map(\.name), ["Desserts"], "Sides is full (even over)")
+        XCTAssertEqual(board.openSpots(in: board.items.first { $0.id == "Desserts" }!), 1)
+        XCTAssertEqual(board.openSpots(in: board.items.first { $0.id == "Sides" }!), 0, "never below 0")
+        XCTAssertEqual(board.spots(in: board.items.first { $0.id == "Sides" }!).map(\.name), ["Green beans", "Rolls", "Corn"])
+    }
+
+    func testCategoriesCountEachSpot() {
+        let board = categories
+        // Turkey 1 + Desserts 3 + Sides 2 = 6 places; 1 + 2 + 2 (capped) = 5 taken.
+        XCTAssertEqual(board.totalCount, 6)
+        XCTAssertEqual(board.claimedCount, 5)
+        XCTAssertEqual(board.progressLine, "5 of 6 claimed")
+        XCTAssertEqual(board.neededLine, "1 still needed")
+        XCTAssertEqual(board.listed.map(\.name), ["Turkey", "Desserts", "Sides"])
+    }
+
+    func testSpotsShowWhatTheyBring() {
+        let board = categories
+        XCTAssertEqual(board.bringing.map { board.label(for: $0) },
+                       ["Turkey", "Brownies", "Desserts, TBD", "Green beans", "Rolls", "Corn"])
+        XCTAssertEqual(board.mine("uid-Jo").map(\.id), ["Desserts-Jo"])
+        XCTAssertNil(board.duplicate(of: "Brownies"), "spots aren't the list")
+        XCTAssertNotNil(board.duplicate(of: "desserts"))
+    }
+
+    func testRemovedCategoryDropsItsSpots() {
+        var items = categories.items
+        items.removeAll { $0.id == "Desserts" }
+        let board = PotluckBoard(items)
+        XCTAssertFalse(board.bringing.contains { $0.spotOf == "Desserts" })
+        XCTAssertEqual(board.totalCount, 3)
+    }
 }

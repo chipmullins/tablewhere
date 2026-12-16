@@ -266,7 +266,8 @@ service cloud.firestore {
       function validItem(itemId) {
         let d = request.resource.data;
         return d.keys().hasOnly(['id', 'name', 'addedBy', 'addedByID', 'claimedBy', 'claimedByID', 'claimedAt',
-                                 'status', 'reason', 'extra', 'createdAt', 'changedByID', 'removedByID'])
+                                 'status', 'reason', 'extra', 'createdAt', 'changedByID', 'removedByID',
+                                 'spots', 'spotOf', 'tbd'])
           && d.id == itemId
           && d.name is string && d.name.size() > 0 && d.name.size() <= 60
           && d.addedBy is string && d.addedBy.size() <= 40
@@ -277,7 +278,43 @@ service cloud.firestore {
           && (!('claimedByID' in d) || d.claimedByID == null || d.claimedByID is string)
           && (!('claimedBy' in d) || d.claimedBy == null || (d.claimedBy is string && d.claimedBy.size() <= 40))
           && (!('changedByID' in d) || d.changedByID == null || d.changedByID is string)
-          && (!('removedByID' in d) || d.removedByID == null || d.removedByID is string);
+          && (!('removedByID' in d) || d.removedByID == null || d.removedByID is string)
+          // Categories (1.4): "Desserts × 3" has spots; each claimed spot is its own item.
+          && (!('spots' in d) || d.spots == null || (d.spots is int && d.spots >= 1 && d.spots <= 20))
+          && (!('spotOf' in d) || d.spotOf == null || d.spotOf is string)
+          && (!('tbd' in d) || d.tbd == null || d.tbd is bool);
+      }
+
+      // A plain item (not a category or someone's spot in one).
+      function isPlain(d) {
+        return d.get('spots', 1) == null || d.get('spots', 1) <= 1;
+      }
+
+      // Take a spot in a category: your own new item, pointing at a category
+      // that's on the list. (How many spots are left isn't checked: "4 of 3"
+      // is harmless, and the apps hide Claim when it's full.)
+      function claimsSpot() {
+        let d = request.resource.data;
+        let category = /databases/$(database)/documents/sessions/$(sessionId)/items/$(d.spotOf);
+        return d.get('spotOf', null) is string
+          && notStarted()
+          && d.extra == false
+          && d.status == 'needed'
+          && d.get('claimedByID', null) == request.auth.uid
+          && isPlain(d)
+          && exists(category)
+          && get(category).data.get('spots', 1) != null
+          && get(category).data.get('spots', 1) > 1
+          && get(category).data.status == 'needed';
+      }
+
+      // Change what you're bringing in your spot ("Brownies", or back to TBD).
+      function editsOwnSpot() {
+        return resource.data.get('spotOf', null) != null
+          && resource.data.get('claimedByID', null) == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'tbd', 'changedByID'])
+          && notStarted()
+          && stampsMe();
       }
 
       // Who made a change is always you (so the right person hears about it).
@@ -296,10 +333,12 @@ service cloud.firestore {
         return request.time < session(sessionId).meetTime;
       }
 
-      // Take something nobody's bringing yet.
+      // Take something nobody's bringing yet (a single dish, not a category).
       function claimsIt() {
         return changesOnlyClaim()
           && notStarted()
+          && isPlain(resource.data)
+          && resource.data.get('spotOf', null) == null
           && resource.data.status == 'needed'
           && resource.data.get('claimedByID', null) == null
           && request.resource.data.claimedByID == request.auth.uid;
@@ -309,6 +348,7 @@ service cloud.firestore {
       function unclaimsIt() {
         return changesOnlyClaim()
           && notStarted()
+          && resource.data.get('spotOf', null) == null
           && resource.data.get('claimedByID', null) == request.auth.uid
           && request.resource.data.get('claimedByID', null) == null;
       }
@@ -326,19 +366,26 @@ service cloud.firestore {
           && session(sessionId).get('mode', '') == 'potluck'
           && validItem(itemId)
           && request.resource.data.addedByID == request.auth.uid
-          && (isHost() || (
+          && (isHost() || claimsSpot() || (
             session(sessionId).get('allowsExtras', false) == true
             && notStarted()
             && request.resource.data.extra == true
             && request.resource.data.status == 'needed'
             && request.resource.data.get('claimedByID', null) == request.auth.uid
+            && isPlain(request.resource.data)
+            && request.resource.data.get('spotOf', null) == null
           ));
         allow update: if signedIn()
           && validItem(itemId)
           && request.resource.data.addedByID == resource.data.addedByID
-          && (isHost() || claimsIt() || unclaimsIt() || editsOwnExtra());
+          && request.resource.data.get('spotOf', null) == resource.data.get('spotOf', null)
+          && (isHost() || claimsIt() || unclaimsIt() || editsOwnExtra() || editsOwnSpot());
         allow delete: if signedIn() && (
-          isHost() || (resource.data.extra == true && resource.data.addedByID == request.auth.uid && notStarted())
+          isHost()
+          || (resource.data.extra == true && resource.data.addedByID == request.auth.uid && notStarted())
+          // Give back your spot in a category.
+          || (resource.data.get('spotOf', null) != null && resource.data.get('claimedByID', null) == request.auth.uid
+              && notStarted())
         );
       }
 

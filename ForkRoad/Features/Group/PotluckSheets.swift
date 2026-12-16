@@ -11,6 +11,7 @@ struct PotluckExtraSheet: View {
     let board: PotluckBoard
     let recipes: [String]
     let asHost: Bool
+    var openPotluck: Bool = false
     let onAdd: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -62,7 +63,7 @@ struct PotluckExtraSheet: View {
                     }
 
                     Button(action: add) {
-                        Text(asHost ? "Add it · I’m bringing it" : "Add as an extra")
+                        Text(asHost || openPotluck ? "Add it · I’m bringing it" : "Add as an extra")
                     }
                     .buttonStyle(.sleek(.saffron, height: 56))
                     .disabled(clean.isEmpty)
@@ -78,7 +79,7 @@ struct PotluckExtraSheet: View {
                 .padding(16)
             }
             .background(Theme.night)
-            .navigationTitle("Bring something else")
+            .navigationTitle(openPotluck ? "What are you bringing?" : "Bring something else")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -301,9 +302,12 @@ struct PotluckPeopleSheet: View {
     let board: PotluckBoard
     let me: String?
     let isCreator: Bool
+    var isHost: Bool = false
     let onSetHost: (String, Bool) -> Void
+    var onMerge: (String, String) -> Void = { _, _ in }
 
     @Environment(\.dismiss) private var dismiss
+    @State private var merging: GroupMember?
 
     private var hosts: [GroupMember] {
         let creator = members.filter { $0.id == session.createdBy }
@@ -351,6 +355,17 @@ struct PotluckPeopleSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.bold() }
             }
+            .confirmationDialog(merging.map { "\($0.name) is the same person as…" } ?? "",
+                                isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } }),
+                                titleVisibility: .visible) {
+                if let duplicate = merging {
+                    ForEach(members.filter { $0.id != duplicate.id }) { keep in
+                        Button(keep.name) { onMerge(duplicate.id, keep.id) }
+                    }
+                }
+            } message: {
+                Text("For someone who joined twice, like on their phone and their laptop. What they’re bringing moves over, and the extra name comes off the list.")
+            }
         }
         .presentationBackground(Theme.night)
     }
@@ -376,14 +391,17 @@ struct PotluckPeopleSheet: View {
             } else if isCoHost {
                 badge("Planner", fill: Theme.accentSoft, ink: Theme.accentText)
             }
-            if isCreator && !isTheCreator {
+            if (isCreator || isHost) && !isTheCreator && members.count > 1 {
                 Menu {
-                    if isCoHost {
-                        Button("Remove as planner", systemImage: "star.slash") { onSetHost(member.id, false) }
-                    } else {
-                        Button("Make a planner", systemImage: "star") { onSetHost(member.id, true) }
-                            .disabled(!canAddCoHost)
+                    if isCreator {
+                        if isCoHost {
+                            Button("Remove as planner", systemImage: "star.slash") { onSetHost(member.id, false) }
+                        } else {
+                            Button("Make a planner", systemImage: "star") { onSetHost(member.id, true) }
+                                .disabled(!canAddCoHost)
+                        }
                     }
+                    Button("Same person as…", systemImage: "person.2.circle") { merging = member }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 17, weight: .semibold))
@@ -404,5 +422,62 @@ struct PotluckPeopleSheet: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(fill, in: Capsule())
+    }
+}
+
+/// Wraps a URL for `.sheet(item:)`.
+struct LinkBox: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+/// "Open on your computer": your personal link, so the laptop is you too
+/// (not a second you on the list).
+struct PersonalLinkSheet: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                Label {
+                    Text("Open this on your laptop and you’re signed in as you. What you claim shows up in both places.")
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "laptopcomputer.and.iphone").foregroundStyle(Theme.accentText)
+                }
+                .font(Theme.body(15))
+                .foregroundStyle(Theme.text)
+
+                ShareLink(item: url, subject: Text("My Tablewhere potluck link"),
+                          message: Text("Open on my computer")) {
+                    Label("Send it to yourself", systemImage: "paperplane.fill")
+                }
+                .buttonStyle(.sleek(.saffron, height: 54))
+
+                Button {
+                    UIPasteboard.general.url = url
+                    copied = true
+                } label: {
+                    Label(copied ? "Copied" : "Copy link", systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.sleek(.plain, height: 50))
+
+                Label("This link is you. Don’t share it with others.", systemImage: "lock.fill")
+                    .font(Theme.body(13))
+                    .foregroundStyle(Theme.muted)
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            .background(Theme.night)
+            .navigationTitle("Open on your computer")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.bold() }
+            }
+        }
+        .presentationDetents([.medium])
+        .presentationBackground(Theme.night)
     }
 }

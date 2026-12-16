@@ -30,6 +30,31 @@
     .brand svg { width: 26px; height: 26px; }
     h1 { font-family: Outfit, sans-serif; font-weight: 800; font-size: 32px; line-height: 1.05; letter-spacing: -0.02em; margin: 14px 0 6px; }
     .muted { color: var(--muted); }
+    /* Same name, another device */
+    .same-name { margin-top: 14px; border-color: rgba(255,178,63,0.35); }
+    .same-q { font-weight: 600; margin: 0 0 12px; }
+    /* "On another device?" */
+    .device-link { margin-top: 26px; }
+    .device-open { width: 100%; display: flex; gap: 12px; align-items: center; text-align: left; font: inherit; color: var(--text); cursor: pointer;
+      background: transparent; border: 1px dashed rgba(255,255,255,0.18); border-radius: 16px; padding: 12px 14px; }
+    .device-icon { font-size: 20px; }
+    .device-panel { margin-top: 10px; }
+    .device-row { display: flex; gap: 14px; align-items: center; }
+    #device-qr { background: #fff; border-radius: 12px; padding: 6px; flex: none; width: 104px; height: 104px; }
+    .device-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+    .device-warn { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
+    .link-notice { font-size: 13px; color: var(--saffron); text-align: center; margin: 14px 0 0; }
+    /* Get the app */
+    .get-app { display: flex; align-items: center; gap: 14px; margin-top: 26px; padding: 16px; border-radius: 22px; text-decoration: none; color: var(--on-saffron);
+      background: linear-gradient(135deg, #FFC35E 0%, #FFB23F 55%, #FF9F1C 100%); box-shadow: 0 10px 30px rgba(255,166,40,0.18); }
+    .get-app-icon { width: 56px; height: 56px; flex: none; border-radius: 14px; box-shadow: 0 4px 12px rgba(27,19,6,0.25); }
+    .get-app-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .get-app-kicker { font-size: 10px; font-weight: 800; letter-spacing: .12em; opacity: .7; }
+    .get-app-title { font: 800 19px Outfit, sans-serif; letter-spacing: -0.01em; }
+    .get-app-sub { font-size: 13px; line-height: 1.35; opacity: .82; }
+    .get-app-cta { margin-left: auto; flex: none; background: var(--on-saffron); color: #FFE2B0; font-weight: 800; font-size: 14px; padding: 9px 16px; border-radius: 999px; }
+    .made-by { text-align: center; font-size: 12px; color: var(--muted); margin: 18px 0 0; letter-spacing: .01em; }
+    .made-by b { color: var(--text); font-weight: 600; }
     .card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 20px; padding: 16px; }
     .stack { display: flex; flex-direction: column; gap: 10px; }
     .option { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--surface); border: 1.5px solid var(--hairline); border-radius: 20px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
@@ -180,6 +205,10 @@
     .pl-give { background: none; border: 0; color: var(--saffron); font: 700 14px 'DM Sans', sans-serif; padding: 8px 4px; min-height: 40px; cursor: pointer; flex: none; }
     .pl-give:disabled { opacity: .5; }
     .pl-claim:focus-visible, .pl-give:focus-visible { outline: 2px solid var(--saffron); outline-offset: 2px; }
+    .pl-two { display: flex; gap: 10px; flex: none; }
+    .pl-spot-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0 12px; border-top: 0; }
+    .pl-spot-form input { flex: 1 1 100%; min-width: 0; }
+    .pl-spot-form .linkish { flex: none; color: var(--muted); }
     .dot { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font: 800 15px Outfit, sans-serif; color: #fff; flex: none; }
     .pl-actions { display: flex; gap: 8px; margin-top: 12px; }
     .pl-pill { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--hairline); background: var(--surface-high); color: var(--text); font: 600 13px 'DM Sans', sans-serif; text-decoration: none; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -227,6 +256,18 @@
         </div>
         <button class="btn primary" type="submit">Continue</button>
       </form>
+      <!-- Someone with this name is already in: probably you, on another device. -->
+      <div class="card same-name" id="same-name" hidden role="alertdialog" aria-labelledby="same-name-q">
+        <p class="same-q" id="same-name-q"></p>
+        <div class="stack" id="same-name-ask">
+          <button class="btn light" id="same-yes" type="button">Yes, that’s me</button>
+          <button class="btn ghost" id="same-no" type="button"></button>
+        </div>
+        <div id="same-name-help" hidden>
+          <p class="muted" style="margin:0 0 10px">Open your <b>personal link</b> from the phone or computer you joined on. At the bottom of the plan there, tap <b>“On another device?”</b>. That way your dishes and votes come with you, and you don’t show up twice.</p>
+          <button class="linkish" id="same-new" type="button">Join as someone new instead</button>
+        </div>
+      </div>
     </section>
 
     <section id="vote-step" hidden>
@@ -275,6 +316,7 @@
           <div class="ph-progress-line"><span id="pl-progress-line"></span><span class="ph-needed" id="pl-needed-line"></span></div>
           <div class="ph-bar"><span id="pl-bar"></span></div>
         </div>
+        <div class="ph-progress-line" id="pl-open-line" hidden></div>
       </div>
       <div class="pl-actions">
         <a class="pl-pill" id="pl-apple-maps" target="_blank" rel="noopener" aria-label="Directions in Apple Maps"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Apple Maps</a>
@@ -287,7 +329,7 @@
         <div class="list-card" id="pl-needed"></div>
       </div>
       <form id="pl-extra" hidden>
-        <label class="section-label" for="pl-extra-input">Bring something else</label>
+        <label class="section-label" for="pl-extra-input" id="pl-extra-label">Bring something else</label>
         <div class="pl-extra-row">
           <input id="pl-extra-input" maxlength="60" placeholder="Like “Deviled eggs”" autocomplete="off" enterkeyhint="done">
           <button class="pl-claim" type="submit" id="pl-extra-add">Add</button>
@@ -381,13 +423,48 @@
       <div class="pc-body" id="place-card-body"></div>
     </dialog>
 
+    <!-- Your personal link: the same you on a laptop and a phone. -->
+    <div class="device-link" id="device-link" hidden>
+      <button class="device-open" id="device-open" type="button">
+        <span aria-hidden="true" class="device-icon">💻</span>
+        <span><b>On another device?</b><span class="muted"> Get your personal link, so you don’t show up twice.</span></span>
+      </button>
+      <div class="card device-panel" id="device-panel" hidden>
+        <div class="device-row">
+          <canvas id="device-qr" width="132" height="132" aria-label="QR code for your personal link"></canvas>
+          <div>
+            <b>Scan with your phone</b>
+            <p class="muted" style="margin:4px 0 0;font-size:13px">Or copy the link and open it on your laptop. It signs you in as you.</p>
+          </div>
+        </div>
+        <div class="device-actions">
+          <button class="btn light" id="device-copy" type="button">Copy link</button>
+          <a class="btn ghost" id="device-email" href="#">Email it to me</a>
+        </div>
+        <p class="device-warn">🔒 This link is you. Don’t share it with others.</p>
+        <p class="error" id="device-error" role="alert" hidden></p>
+      </div>
+    </div>
+    <p class="link-notice" id="link-notice" role="status" hidden></p>
+
+    <!-- Get the app: the same plan, with pushes when it changes. -->
+    <a class="get-app" id="get-app" href="https://apps.apple.com/us/app/tablewhere-where-to-eat/id6829308313" target="_blank" rel="noopener" hidden>
+      <img class="get-app-icon" src="/apple-touch-icon.png" alt="" width="56" height="56">
+      <span class="get-app-text">
+        <span class="get-app-kicker">FREE ON THE APP STORE</span>
+        <span class="get-app-title">Get Tablewhere</span>
+        <span class="get-app-sub">Spin for dinner, vote with friends, plan potlucks. Plus a heads-up when plans change.</span>
+      </span>
+      <span class="get-app-cta" id="get-app-cta">Get</span>
+    </a>
+
     <footer id="footer" hidden>
       With the Tablewhere app you get an alert when it’s decided or changes, plus a leave-by reminder and a Lock Screen countdown.<br>
       Have it? Join in the app with code <span class="code" id="code"></span>
     </footer>
-    <p class="muted" style="text-align:center;font-size:12px;margin-top:18px">Tablewhere · Created by Chip Mullins</p>
+    <p class="made-by">Tablewhere · Created by <b>Chip Mullins</b></p>
   </main>
 
-  <script type="module" src="/app.js?v=53"></script>
+  <script type="module" src="/app.js?v=55"></script>
 </body>
 </html>

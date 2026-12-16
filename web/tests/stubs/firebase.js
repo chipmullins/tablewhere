@@ -74,8 +74,28 @@ for (const [path, data] of Object.entries(window.__seed || {})) docs.set(path, c
 // --- firebase-app
 export function initializeApp(config) { return { config }; }
 // --- firebase-auth
-export function getAuth() { return {}; }
-export function signInAnonymously() { return Promise.resolve({ user: { uid: window.__fake.uid } }); }
+const fakeAuth = { currentUser: null, authStateReady: () => Promise.resolve() };
+export function getAuth() { return fakeAuth; }
+export function signInAnonymously() {
+  fakeAuth.currentUser = { uid: window.__fake.uid };
+  return Promise.resolve({ user: fakeAuth.currentUser });
+}
+// A personal link's token is "token:<uid>": signs in as that person.
+export function signInWithCustomToken(auth, token) {
+  window.__fake.uid = String(token).replace(/^token:/, "");
+  fakeAuth.currentUser = { uid: window.__fake.uid };
+  return Promise.resolve({ user: fakeAuth.currentUser });
+}
+// Callable functions: window.__callables[name](data) -> result (throws to fail).
+export function getFunctions() { return {}; }
+export function httpsCallable(functions, name) {
+  return async (data) => {
+    (window.__fake.calls ||= []).push({ name, data });
+    const fn = window.__callables?.[name];
+    if (!fn) throw new Error(`no callable ${name}`);
+    return { data: await fn(data) };
+  };
+}
 export function onAuthStateChanged(auth, cb) { setTimeout(() => cb({ uid: window.__fake.uid }), 0); return () => {}; }
 // --- firebase-firestore
 export function getFirestore() { return {}; }

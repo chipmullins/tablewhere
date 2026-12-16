@@ -614,6 +614,156 @@ await test("Potluck: shows people's current names", async () => {
 });
 
 // ---------------------------------------------------------------------------
+// Potluck categories (1.4): "Desserts × 3", claim a spot, say what you're bringing
+
+function categorySeed(fields = {}, members = {}) {
+  const now = Date.now();
+  const spot = (id, of, who, name, minute, extra = {}) => ({
+    [`sessions/s1/items/${id}`]: { id, name, addedBy: who, addedByID: who.toLowerCase(), claimedBy: who,
+      claimedByID: who.toLowerCase(), status: "needed", extra: false, spotOf: of,
+      createdAt: { __ts: now - 3000000 + minute * 60000 }, ...extra },
+  });
+  return potluckSeed({ members, extraItems: {
+    "sessions/s1/items/desserts": { id: "desserts", name: "Desserts", addedBy: "Chip", addedByID: "host", status: "needed",
+      extra: false, spots: 3, createdAt: { __ts: now - 3500000 } },
+    "sessions/s1/items/sides": { id: "sides", name: "Sides", addedBy: "Chip", addedByID: "host", status: "needed",
+      extra: false, spots: 2, createdAt: { __ts: now - 3400000 } },
+    ...spot("d1", "desserts", "Jess", "Brownies", 10),
+    ...spot("d2", "desserts", "Rob", "Desserts", 11, { tbd: true }),
+    ...spot("s1a", "sides", "Ana", "Green beans", 12),
+    ...spot("s1b", "sides", "Lee", "Corn", 13),
+    ...fields,
+  } });
+}
+
+await test("Potluck categories: open spots, who's bringing what, and the count", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(categorySeed()), storage: named });
+  await page.waitForSelector("#potluck-step:not([hidden])");
+  const needed = await page.$$eval("#pl-needed .pl-row", (rows) => rows.map((r) =>
+    `${r.querySelector(".name").textContent}:${r.querySelector(".sub").textContent}`));
+  assert(needed.includes("Desserts:2 of 3 · 1 spot open"), `needed: ${needed.join("|")}`);
+  assert(!needed.some((n) => n.startsWith("Sides")), "a full category isn't needed");
+  const bringing = await page.$$eval("#pl-bringing .pl-row .name", (els) => els.map((e) => e.textContent));
+  for (const want of ["Brownies", "Desserts, TBD", "Green beans", "Corn"]) assert(bringing.includes(want), `bringing: ${bringing.join("|")}`);
+  // Turkey, Mac (claimed) + pie, rolls (open) = 4 dishes; Desserts 2 of 3; Sides 2 of 2 → 6 of 9.
+  assert((await page.textContent("#pl-progress-line")) === "6 of 9 claimed", await page.textContent("#pl-progress-line"));
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Potluck categories: claim a spot with what you're bringing, change it, give it back", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(categorySeed()), storage: named });
+  await page.waitForSelector("[data-spot='desserts']");
+  await page.click("[data-spot='desserts']");
+  await page.fill("#pl-spot-input", "Pecan pie");
+  await page.click(".pl-spot-form .pl-claim");
+  await page.waitForFunction(() => [...window.__fake.docs.values()].some((d) => d.spotOf === "desserts" && d.claimedByID === "web-user"));
+  const mine = await page.evaluate(() => [...window.__fake.docs.values()].find((d) => d.spotOf === "desserts" && d.claimedByID === "web-user"));
+  assert(mine.name === "Pecan pie" && mine.extra === false && !mine.tbd, JSON.stringify(mine));
+  assert(await page.evaluate(() => !!window.__fake.get("sessions/s1/members/web-user")), "claiming joins");
+  // Full now: Desserts leaves Still needed.
+  await page.waitForFunction(() => ![...document.querySelectorAll("#pl-needed .name")].some((e) => e.textContent === "Desserts"));
+  await page.click(`[data-edit-spot='${mine.id}']`);
+  await page.fill("#pl-spot-input", "");
+  await page.click(".pl-spot-form .pl-claim");
+  await page.waitForFunction((id) => window.__fake.get(`sessions/s1/items/${id}`)?.tbd === true, mine.id);
+  assert((await page.textContent("#pl-bringing")).includes("Desserts, TBD"), "blank is TBD");
+  await page.click(`[data-give='${mine.id}']`);
+  await page.waitForFunction((id) => !window.__fake.get(`sessions/s1/items/${id}`), mine.id);
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Potluck with no list: everyone says what they're bringing", async () => {
+  const seed = potluckSeed();
+  seed.extra = {
+    "sessions/s1/items/e1": { id: "e1", name: "Chili", addedBy: "Sam", addedByID: "sam", claimedBy: "Sam", claimedByID: "sam",
+      status: "needed", extra: true, createdAt: { __ts: Date.now() - 60000 } },
+  };
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(seed), storage: named });
+  await page.waitForSelector("#potluck-step:not([hidden])");
+  assert(await page.isHidden("#pl-needed-wrap"), "no empty Still needed");
+  assert(await page.isHidden("#pl-progress"), "no 0 of 0 bar");
+  assert((await page.textContent("#pl-open-line")) === "1 person is bringing something", await page.textContent("#pl-open-line"));
+  assert((await page.textContent("#pl-extra-label")) === "What are you bringing?", "label");
+  assert(!(await page.textContent("#pl-bringing")).includes("Extra"), "no Extra tag without a list");
+  await page.fill("#pl-extra-input", "Cornbread");
+  await page.click("#pl-extra-add");
+  await page.waitForFunction(() => [...window.__fake.docs.values()].some((d) => d.name === "Cornbread" && d.claimedByID === "web-user"));
+  await page.waitForFunction(() => document.querySelector("#pl-open-line").textContent === "2 people are bringing something");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+// ---------------------------------------------------------------------------
+// The same you on every device (1.4)
+
+await test("Personal link: opens as you, with your name, and drops the secret from the address", async () => {
+  const { page, context, errors } = await openPlan(browser, base, {
+    setup: setupScript(categorySeed({}, { jess: { id: "jess", name: "Jess" } })), query: "?me=secret123",
+    callables: `{ useLink: (d) => d.secret === "secret123" ? { sessionId: "s1", token: "token:jess" } : Promise.reject(new Error("no")) }`,
+  });
+  await page.waitForSelector("#potluck-step:not([hidden])");
+  assert(!page.url().includes("me="), `url still has the secret: ${page.url()}`);
+  await page.waitForFunction(() => document.querySelector("#pl-you")?.textContent === "You’re Jess.");
+  const subs = await page.$$eval("#pl-bringing .pl-row .sub", (els) => els.map((e) => e.textContent));
+  assert(subs.some((s) => s.startsWith("You")), `Jess's dishes are yours: ${subs.join("|")}`);
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Personal link: a bad link joins as someone new and says so", async () => {
+  const { page, context } = await openPlan(browser, base, {
+    setup: setupScript(categorySeed()), query: "?me=nope", storage: named,
+    callables: `{ useLink: () => Promise.reject(new Error("not-found")) }`,
+  });
+  await page.waitForSelector("#potluck-step:not([hidden])");
+  await page.waitForSelector("#link-notice:not([hidden])");
+  assert((await page.textContent("#link-notice")).includes("didn’t work"), "notice");
+  await context.close();
+});
+
+await test("On another device: members get their personal link", async () => {
+  const { page, context, errors } = await openPlan(browser, base, {
+    setup: setupScript(potluckSeed({ members: { "web-user": { id: "web-user", name: "Sam" } } })), storage: named,
+    callables: `{ personalLink: (d) => ({ url: "https://forkroad-app.web.app/v/" + d.sessionId + "?me=abc" }) }`,
+  });
+  await page.waitForSelector("#device-link:not([hidden])");
+  await page.click("#device-open");
+  await page.waitForFunction(() => document.querySelector("#device-email")?.href.includes("me%3Dabc"));
+  const calls = await page.evaluate(() => window.__fake.calls);
+  assert(calls.some((c) => c.name === "personalLink" && c.data.sessionId === "s1"), JSON.stringify(calls));
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Same name: asks if it's you, and a different person joins as Sam 2", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(potluckSeed()) });
+  await page.waitForSelector("#potluck-step:not([hidden])");
+  await page.click("[data-claim='pie']");
+  await page.waitForSelector("#name-step:not([hidden])");
+  await page.fill("#name-input", "sam");
+  await page.click("#name-form button[type=submit]");
+  await page.waitForSelector("#same-name:not([hidden])");
+  assert((await page.textContent("#same-name-q")).includes("already a Sam here"), await page.textContent("#same-name-q"));
+  await page.click("#same-yes");
+  assert(await page.isVisible("#same-name-help"), "explains the personal link");
+  await page.click("#same-new");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/members/web-user")?.name === "sam 2");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/items/pie")?.claimedByID === "web-user");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Get the app: the App Store card and the credit", async () => {
+  const { page, context } = await openPlan(browser, base, { setup: setupScript(potluckSeed()), storage: named });
+  await page.waitForSelector("#get-app:not([hidden])");
+  assert((await page.getAttribute("#get-app", "href")).includes("apps.apple.com"), "App Store link");
+  assert((await page.textContent(".made-by")).includes("Chip Mullins"), "credit");
+  await context.close();
+});
+
+// ---------------------------------------------------------------------------
 // Apple's place card (Phase 1)
 
 const sora = near(0.05, 0.05);

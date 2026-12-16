@@ -4,6 +4,12 @@ import Foundation
 // can bring an extra of their own when the host allows it. Stored one per
 // dish at sessions/{id}/items/{itemID}, with the same field names on iOS,
 // the web page, and in the Firestore rules.
+//
+// Categories (1.4): a listed item can have spots ("Desserts × 3"). Each
+// claimed spot is its own item with `spotOf` set to the category, named for
+// what that person is bringing ("Brownies"), or the category's name with
+// `tbd` when they haven't said. The spot count isn't enforced by the rules:
+// two people claiming the last spot at once makes "4 of 3", which is fine.
 
 /// One dish (or thing) at a potluck: "Mac & cheese", "Ice", "A dessert".
 public struct PotluckItem: Codable, Hashable, Identifiable, Sendable {
@@ -32,11 +38,18 @@ public struct PotluckItem: Codable, Hashable, Identifiable, Sendable {
     public var createdAt: Date?
     /// The host who last took it off or put it back (so they don't get the push).
     public var changedByID: String?
+    /// A category with this many spots ("Desserts × 3"). Nil or 1: one dish, one person.
+    public var spots: Int?
+    /// A claimed spot: the category it's in.
+    public var spotOf: String?
+    /// A spot whose claimer hasn't said what they're bringing (its name is the category's).
+    public var tbd: Bool?
 
     public init(id: String, name: String, addedBy: String, addedByID: String,
                 claimedBy: String? = nil, claimedByID: String? = nil, claimedAt: Date? = nil,
                 status: Status = .needed, reason: String? = nil, extra: Bool = false,
-                createdAt: Date? = nil, changedByID: String? = nil) {
+                createdAt: Date? = nil, changedByID: String? = nil,
+                spots: Int? = nil, spotOf: String? = nil, tbd: Bool? = nil) {
         self.id = id
         self.name = name
         self.addedBy = addedBy
@@ -49,9 +62,18 @@ public struct PotluckItem: Codable, Hashable, Identifiable, Sendable {
         self.extra = extra
         self.createdAt = createdAt
         self.changedByID = changedByID
+        self.spots = spots
+        self.spotOf = spotOf
+        self.tbd = tbd
     }
 
     public var isClaimed: Bool { claimedByID != nil }
+    /// A category: several people each bring something for it.
+    public var isCategory: Bool { spotOf == nil && (spots ?? 1) > 1 }
+    /// Someone's spot in a category.
+    public var isSpot: Bool { spotOf != nil }
+    /// A spot whose claimer hasn't said what they're bringing.
+    public var isTBD: Bool { isSpot && tbd == true }
     public var isNeeded: Bool { status == .needed }
 
     /// The reason, trimmed, or nil when it's blank.
@@ -66,6 +88,8 @@ public struct PotluckItem: Codable, Hashable, Identifiable, Sendable {
     public static let maxReasonLength = 80
     /// Most dishes one potluck can list.
     public static let maxItems = 60
+    /// Most spots one category can have (the rules check the same).
+    public static let maxSpots = 20
 
     /// A name as it's saved: trimmed, one line, and not too long.
     public static func cleanName(_ text: String) -> String {
@@ -101,40 +125,85 @@ public struct PotluckBoard: Sendable {
         })
     }
 
-    /// On the list and nobody's bringing it yet.
-    public var stillNeeded: [PotluckItem] { items.filter { $0.isNeeded && !$0.isClaimed } }
+    // MARK: Categories
 
-    /// Claimed, from the list, then extras.
+    /// The category a spot is in.
+    public func category(of spot: PotluckItem) -> PotluckItem? {
+        guard let id = spot.spotOf else { return nil }
+        return items.first { $0.id == id }
+    }
+
+    /// The claimed spots in a category, oldest first.
+    public func spots(in category: PotluckItem) -> [PotluckItem] {
+        items.filter { $0.spotOf == category.id && $0.isNeeded }
+    }
+
+    /// Spots nobody has taken yet (never below 0, even at "4 of 3").
+    public func openSpots(in category: PotluckItem) -> Int {
+        max(0, (category.spots ?? 1) - spots(in: category).count)
+    }
+
+    /// What a spot shows: "Brownies", or "Desserts, TBD" before they say.
+    public func label(for item: PotluckItem) -> String {
+        guard item.isTBD else { return item.name }
+        return "\(category(of: item)?.name ?? item.name), TBD"
+    }
+
+    /// A spot whose category is on the list (a removed or not-needed
+    /// category's spots don't count).
+    private func isLive(_ spot: PotluckItem) -> Bool {
+        spot.isNeeded && (category(of: spot)?.isNeeded ?? false)
+    }
+
+    // MARK: Sections
+
+    /// On the list and still needs someone: unclaimed dishes, and categories with an open spot.
+    public var stillNeeded: [PotluckItem] {
+        items.filter { item in
+            guard item.isNeeded, !item.isSpot else { return false }
+            return item.isCategory ? openSpots(in: item) > 0 : !item.isClaimed
+        }
+    }
+
+    /// Claimed, from the list (with spots), then extras.
     public var bringing: [PotluckItem] {
-        let claimed = items.filter { $0.isNeeded && $0.isClaimed }
+        let claimed = items.filter { $0.isNeeded && $0.isClaimed && !$0.isCategory && (!$0.isSpot || isLive($0)) }
         return claimed.filter { !$0.extra } + claimed.filter(\.extra)
     }
 
     /// Taken off the list by a host.
-    public var notNeeded: [PotluckItem] { items.filter { !$0.isNeeded } }
+    public var notNeeded: [PotluckItem] { items.filter { !$0.isNeeded && !$0.isSpot } }
 
-    /// The host's list, without extras or what's not needed anymore.
-    public var listed: [PotluckItem] { items.filter { $0.isNeeded && !$0.extra } }
+    /// The host's list, without extras, spots, or what's not needed anymore.
+    public var listed: [PotluckItem] { items.filter { $0.isNeeded && !$0.extra && !$0.isSpot } }
 
-    /// How many of the listed dishes someone's bringing.
-    public var claimedCount: Int { listed.filter(\.isClaimed).count }
+    /// How many places the list has: 1 per dish, each spot in a category.
+    public var totalCount: Int { listed.reduce(0) { $0 + ($1.isCategory ? ($1.spots ?? 1) : 1) } }
+
+    /// How many of those someone has taken ("4 of 3" counts as 3).
+    public var claimedCount: Int {
+        listed.reduce(0) { sum, item in
+            if item.isCategory { return sum + min(item.spots ?? 1, spots(in: item).count) }
+            return sum + (item.isClaimed ? 1 : 0)
+        }
+    }
 
     /// 0...1, for the progress bar (1 when nothing is listed).
     public var progress: Double {
-        listed.isEmpty ? 1 : Double(claimedCount) / Double(listed.count)
+        totalCount == 0 ? 1 : Double(claimedCount) / Double(totalCount)
     }
 
     /// "5 of 8 claimed", "Everything's claimed", or nil with nothing listed.
     public var progressLine: String? {
-        guard !listed.isEmpty else { return nil }
-        if claimedCount == listed.count { return "Everything’s claimed" }
-        return "\(claimedCount) of \(listed.count) claimed"
+        guard totalCount > 0 else { return nil }
+        if claimedCount == totalCount { return "Everything’s claimed" }
+        return "\(claimedCount) of \(totalCount) claimed"
     }
 
     /// "3 still needed", or nil when nothing is.
     public var neededLine: String? {
-        let count = stillNeeded.count
-        return count == 0 ? nil : "\(count) still needed"
+        let count = totalCount - claimedCount
+        return count <= 0 ? nil : "\(count) still needed"
     }
 
     /// What this person is bringing.
@@ -147,7 +216,7 @@ public struct PotluckBoard: Sendable {
     public func duplicate(of name: String, excluding itemID: String? = nil) -> PotluckItem? {
         let key = Self.matchKey(name)
         guard !key.isEmpty else { return nil }
-        return items.first { $0.id != itemID && $0.isNeeded && Self.matchKey($0.name) == key }
+        return items.first { $0.id != itemID && $0.isNeeded && !$0.isSpot && Self.matchKey($0.name) == key }
     }
 
     /// Lowercased, "&" read as "and", only letters and digits.
@@ -164,7 +233,7 @@ public struct PotluckBoard: Sendable {
     ]
 
     public func suggestions(limit: Int = 8) -> [String] {
-        let taken = Set(items.map { Self.matchKey($0.name) })
+        let taken = Set(items.filter { !$0.isSpot }.map { Self.matchKey($0.name) })
         return Array(Self.commonDishes.filter { !taken.contains(Self.matchKey($0)) }.prefix(limit))
     }
 }
