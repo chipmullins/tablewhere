@@ -6,7 +6,7 @@ struct GroupHomeView: View {
     @Environment(AppModel.self) private var model
     @State private var path: [String] = []
     @State private var showCreate = false
-    /// "Make it a group plan" from a spin: the plan starts with this place.
+    /// "Make it a group plan" from a spin or a restaurant: the plan starts with this place.
     @State private var startingPlace: Place?
     @State private var showNamePrompt = false
     @State private var pendingAction: PendingAction?
@@ -28,7 +28,15 @@ struct GroupHomeView: View {
                 model.pendingGroupSessionID = nil
                 if path.last != id { path = [id] }
             }
-            // Spin → "Make it a group plan".
+            // Discover's "Start a plan" card.
+            .onChange(of: model.pendingNewPlan, initial: true) {
+                guard model.pendingNewPlan else { return }
+                model.pendingNewPlan = false
+                guard FirebaseSetup.isConfigured else { return }
+                path = []
+                startPlain()
+            }
+            // Spin or a restaurant → "Make it a group plan".
             .onChange(of: model.pendingPlanPlace?.id, initial: true) {
                 guard let place = model.pendingPlanPlace else { return }
                 model.pendingPlanPlace = nil
@@ -248,6 +256,7 @@ struct GroupHomeView: View {
 
     private func withName(_ action: PendingAction) {
         Hint.groupStart.dismiss()
+        Hint.discoverPlan.dismiss()   // Discover's "Can't agree on where to eat?" card
         pendingAction = action
         if Identity.displayName == nil { showNamePrompt = true } else { runPending() }
     }

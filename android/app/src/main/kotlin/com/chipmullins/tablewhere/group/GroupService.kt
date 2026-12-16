@@ -152,6 +152,23 @@ object GroupService {
         return fetchSession(id)
     }
 
+    /**
+     * For Discover's plan card: the session, or null if it's gone, unreachable,
+     * or a kind this app doesn't show yet (a potluck would read as a vote).
+     */
+    suspend fun fetchKnownSession(id: String): GroupSession? {
+        val doc = runCatching { sessionRef(id).get().await() }.getOrNull() ?: return null
+        val raw = doc.getString("mode")
+        if (raw != null && GroupMode.entries.none { it.raw == raw }) return null
+        return sessionFrom(doc)
+    }
+
+    /** Whether you've voted in this session (false if signed out or offline). */
+    suspend fun hasVoted(sessionId: String): Boolean {
+        val uid = currentUserId ?: return false
+        return runCatching { sessionRef(sessionId).collection("votes").document(uid).get().await().exists() }.getOrDefault(false)
+    }
+
     suspend fun fetchSession(id: String): GroupSession {
         val doc = sessionRef(id).get().await()
         return sessionFrom(doc) ?: throw GroupError.SessionNotFound()

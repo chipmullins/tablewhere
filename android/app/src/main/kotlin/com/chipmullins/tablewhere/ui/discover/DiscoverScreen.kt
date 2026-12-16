@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -102,6 +103,9 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
     var shown by remember { mutableIntStateOf(25) }
     var showFilters by remember { mutableStateOf(false) }
     var showLocation by remember { mutableStateOf(false) }
+    // The plan that's coming up or waiting on you (PlanCards.kt); checked each time Discover opens.
+    var planSpot by remember { mutableStateOf<PlanSpot?>(null) }
+    LaunchedEffect(Unit) { planSpot = runCatching { loadPlanSpot(model) }.getOrNull() }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { g ->
         val ok = g.values.any { it }
         model.location.permissionChanged(!ok)
@@ -148,6 +152,10 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
                     }
                 }
             }
+            val spot = planSpot
+            if (results == null && spot != null) item(key = "planSpot") {
+                Column(Modifier.padding(top = 14.dp)) { PlanSpotlightCard(spot, nav) }
+            }
             val r = results
             if (r != null) {
                 item { SectionLabel(if (searching) "Searching…" else "Results", Modifier.padding(top = 16.dp, bottom = 4.dp)) }
@@ -191,9 +199,14 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
                     }
                     item { HintCard(Hint.DISCOVER_MAP, Modifier.padding(top = 12.dp, bottom = 8.dp)) }
                     item { SectionLabel("Nearby", Modifier.padding(top = 8.dp, bottom = 4.dp)) }
-                    items(visible.take(shown), key = { it.id }) { place ->
-                        PlaceRow(place, onClick = { nav.push(Route.Detail(place)) }) {
-                            HeartButton(place.id in favIds, place.name) { model.actions.toggle(place, SavedList.FAVORITES) }
+                    val rows = visible.take(shown)
+                    itemsIndexed(rows, key = { _, it -> it.id }) { index, place ->
+                        Column {
+                            PlaceRow(place, onClick = { nav.push(Route.Detail(place)) }) {
+                                HeartButton(place.id in favIds, place.name) { model.actions.toggle(place, SavedList.FAVORITES) }
+                            }
+                            // A couple of rows in, so the restaurants still lead.
+                            if (index == minOf(1, rows.size - 1)) PlanWithFriendsCard(model, nav)
                         }
                     }
                     if (visible.size > shown) item {

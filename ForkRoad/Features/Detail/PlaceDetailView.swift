@@ -11,6 +11,7 @@ struct PlaceDetailView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
 
     @State private var lookAround: MKLookAroundScene?
     @State private var browserURL: URL?
@@ -117,6 +118,19 @@ struct PlaceDetailView: View {
                                                                      topTrailingRadius: Theme.Radius.sheet,
                                                                      style: .continuous))
                 .padding(.top, -50)
+
+                // Decided where to go: send it to friends with a time.
+                if FirebaseSetup.isConfigured {
+                    Button {
+                        Hint.discoverPlan.dismiss()
+                        dismiss()
+                        model.startPlan(with: place)
+                    } label: {
+                        SleekRow(systemImage: "person.2", title: "Make it a group plan", subtitle: "Send the link, pick a time")
+                    }
+                    .buttonStyle(.pressable)
+                    .padding(.horizontal, 20)
+                }
 
                 if let onList {
                     Toggle(isOn: Binding(

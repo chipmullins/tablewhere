@@ -238,6 +238,8 @@ struct FullMapView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.bold() }
                 }
+                // "Make it a group plan" from a place here switches to Group: get out of its way.
+                .onChange(of: model.selectedTab) { dismiss() }
                 .toolbarBackground(Theme.night, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
         }

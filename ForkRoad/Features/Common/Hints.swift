@@ -13,6 +13,9 @@ enum Hint: String, CaseIterable {
     /// Spin's Eat out | Eat in switch. Waits for a second visit, so the
     /// first one stays about tapping Spin.
     case eatIn
+    /// Discover's "Can't agree on where to eat?" card (PlanWithFriendsCard),
+    /// for people who've never made or joined a plan.
+    case discoverPlan
 
     var icon: String {
         switch self {
@@ -22,6 +25,7 @@ enum Hint: String, CaseIterable {
         case .listsAdd: return "plus.circle.fill"
         case .groupStart: return "person.3.fill"
         case .eatIn: return "fork.knife"
+        case .discoverPlan: return "person.3.fill"
         }
     }
 
@@ -33,6 +37,7 @@ enum Hint: String, CaseIterable {
         case .listsAdd: return "Add any place"
         case .groupStart: return "Pick with friends"
         case .eatIn: return "Staying in tonight?"
+        case .discoverPlan: return "Can’t agree on where to eat?"
         }
     }
 
@@ -50,6 +55,8 @@ enum Hint: String, CaseIterable {
             return "Vote, spin, or just pick and send the plan. Friends join from a link, no app needed (but they should) 😉"
         case .eatIn:
             return "Switch to Eat in to spin your own home meals. Add them under Lists → Home."
+        case .discoverPlan:
+            return "Start a plan, send the link, and everyone votes. No app needed to join."
         }
     }
 

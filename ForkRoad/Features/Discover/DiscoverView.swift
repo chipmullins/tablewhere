@@ -19,6 +19,8 @@ struct DiscoverView: View {
     @State private var shownCount = 40
     @FocusState private var searchFocused: Bool
     @Namespace private var zoom
+    /// Your recent group plans, for the plan card at the top.
+    @State private var plans = PlanWatcher()
 
     private var favoriteIDs: Set<String> {
         Set(saved.filter { $0.list == .favorites }.map(\.placeID))
@@ -36,6 +38,10 @@ struct DiscoverView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
+                // The plan that's coming up or waiting on you.
+                if !isSearching, let spot = plans.spotlight {
+                    PlanSpotlightCard(live: spot.live, session: spot.session, others: spot.others)
+                }
                 RestaurantSearchField(text: $searchText, isFocused: $searchFocused)
                 if isSearching {
                     RestaurantSearchResults(query: searchText, zoom: zoom)
@@ -74,6 +80,9 @@ struct DiscoverView: View {
         .sheet(isPresented: $showFilters) { SearchFiltersSheet() }
         .fullScreenCover(isPresented: $showMap) { FullMapView() }
         .onChange(of: showMap) { if showMap { Hint.discoverMap.dismiss() } }
+        .animation(.snappy, value: plans.spotlight?.session.id)
+        .onAppear { plans.sync() }
+        .onDisappear { plans.stop() }
     }
 
     /// Before ForkRoad knows where you are: ask, instead of guessing a city.
@@ -278,7 +287,7 @@ struct DiscoverView: View {
         // Searches can bring back 100+ places: show the nearest first, more on request.
         let shown = visiblePlaces.prefix(shownCount)
         LazyVStack(spacing: 0) {
-            ForEach(shown) { place in
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, place in
                 HStack(spacing: 4) {
                     NavigationLink(value: place) {
                         PlaceRow(place: place, showsChevron: false, showsDivider: false).zoomSource(id: place.id, ns: zoom)
@@ -287,6 +296,8 @@ struct DiscoverView: View {
                     FavoriteHeart(place: place, isFavorite: favoriteIDs.contains(place.id))
                 }
                 .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                // A few rows in, so the restaurants still lead.
+                if index == min(1, shown.count - 1) { PlanWithFriendsCard() }
             }
         }
         if visiblePlaces.count > shown.count {

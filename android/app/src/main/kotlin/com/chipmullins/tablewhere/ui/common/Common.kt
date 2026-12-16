@@ -118,6 +118,8 @@ enum class Hint(val id: String, val text: String) {
     EAT_IN("eatIn", "Cooking tonight? Switch to Eat in and spin your home meals."),
     DISCOVER_MAP("discoverMap", "Tap Map to see everything nearby. Tap anywhere on it to search there."),
     GROUP_START("groupStart", "Vote, spin, or just pick and send the plan. Friends join from a link, no app needed (but they should) 😉"),
+    /** Discover's "Can't agree on where to eat?" card (PlanWithFriendsCard), for people who've never made or joined a plan. */
+    DISCOVER_PLAN("discoverPlan", "Start a plan, send the link, and everyone votes. No app needed to join."),
 }
 
 @Composable

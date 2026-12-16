@@ -148,6 +148,20 @@ final class AppModel {
         selectedTab = .group
     }
 
+    /// Discover's "Start a plan": opens Group's New group plan with nothing picked.
+    var pendingNewPlan = false
+
+    func startNewPlan() {
+        pendingNewPlan = true
+        selectedTab = .group
+    }
+
+    /// Opens a group plan (Discover's plan card).
+    func openPlan(_ sessionID: String) {
+        pendingGroupSessionID = sessionID
+        selectedTab = .group
+    }
+
     /// The city you're searching in ("Lexington, KY"), looked up from `center`.
     private(set) var currentCity: String?
     /// Which metro area the Favorites/Interested lists (and spins from them) show.
