@@ -33,3 +33,8 @@ web/functions/lib/
 
 # Foursquare cuisine tiles, built by tools/fsq/build-tiles.mjs (deployed, not committed)
 web/public/fsq/
+
+# Private signing keys (Apple .p8, service-account JSON): never commit.
+*.p8
+*.pem
+*service-account*.json
