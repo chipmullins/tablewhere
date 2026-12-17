@@ -61,6 +61,8 @@ struct VoteOptionRow: View {
     let isEnabled: Bool
     /// False in spin mode, where nobody votes: hides the count and bar.
     var showsVotes: Bool = true
+    /// False for Surprise us, where the places came from nearby, not from a person.
+    var showsAddedBy: Bool = true
     /// Someone in the group blacklisted it: shown, but it can't win.
     var isRuledOut: Bool = false
     /// Why, when it isn't a blacklist ("Doesn’t fit the group’s filters").
@@ -111,7 +113,8 @@ struct VoteOptionRow: View {
                             }
                         }
                         Text(isRuledOut ? "\(ruledOutReason ?? "Someone in the group blacklisted it"), so it can’t win"
-                             : voters.isEmpty ? "\(option.category) · added by \(option.addedBy)" : shortVoterList(voters))
+                             : !voters.isEmpty ? shortVoterList(voters)
+                             : showsAddedBy ? "\(option.category) · added by \(option.addedBy)" : option.category)
                             .font(Theme.body(12))
                             .foregroundStyle(Theme.muted)
                             .lineLimit(1)
@@ -163,7 +166,7 @@ struct VoteOptionRow: View {
         } else if showsVotes && !voters.isEmpty {
             parts.append("voted by \(voters.joined(separator: ", "))")
         } else {
-            parts.append("\(option.category), added by \(option.addedBy)")
+            parts.append(showsAddedBy ? "\(option.category), added by \(option.addedBy)" : option.category)
         }
         return parts.joined(separator: ", ")
     }

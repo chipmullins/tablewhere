@@ -673,6 +673,7 @@ struct MessageVoteView: View {
                           isEnabled: !isWorking && session.mode == .vote && open
                               && (!ruledOut.contains(option.id) || live.myVote == option.id),
                           showsVotes: session.mode == .vote,
+                          showsAddedBy: !session.isSurprise,
                           isRuledOut: ruledOut.contains(option.id),
                           ruledOutReason: live.ruledOutReason(option.id)) {
                 vote(option, session: session)

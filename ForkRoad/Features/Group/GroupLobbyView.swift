@@ -378,7 +378,9 @@ struct GroupLobbyView: View {
                     myVoteIsRuledOut: live.myVote.map { ruledOut.contains($0) } ?? false)
         if open { Label(session.mode == .vote
               ? (live.myVote == nil ? "Tap a place to cast your vote" : "Tap another place to change your vote")
-              : "Everyone adds places, then \(live.isOwner ? "you spin" : "\(session.createdByName) spins")",
+              : session.isSurprise
+                ? "\(session.options.count) places nearby on the wheel. \(live.isOwner ? "You spin" : "\(session.createdByName) spins") when everyone’s here"
+                : "Everyone adds places, then \(live.isOwner ? "you spin" : "\(session.createdByName) spins")",
               systemImage: session.mode == .vote ? "hand.tap" : "sparkles")
             .font(Theme.body(14, .semibold))
             .foregroundStyle(Theme.accentText) }
@@ -395,6 +397,7 @@ struct GroupLobbyView: View {
                     isEnabled: session.mode == .vote && open && !isWorking
                         && (!ruledOut.contains(option.id) || live.myVote == option.id),
                     showsVotes: session.mode == .vote,
+                    showsAddedBy: !session.isSurprise,
                     isRuledOut: ruledOut.contains(option.id),
                     ruledOutReason: live.ruledOutReason(option.id)
                 ) {
