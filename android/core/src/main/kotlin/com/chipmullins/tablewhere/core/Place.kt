@@ -51,7 +51,7 @@ data class Place(
          */
         internal fun swiftDouble(x: Double): String {
             if (x != 0.0 && abs(x) < 0.001) {
-                return java.math.BigDecimal(x.toString()).toPlainString()
+                return java.math.BigDecimal(x.toString()).stripTrailingZeros().toPlainString()
             }
             return x.toString()
         }

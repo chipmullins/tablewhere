@@ -10,6 +10,7 @@ import com.chipmullins.tablewhere.core.GroupRsvp
 import com.chipmullins.tablewhere.core.GroupSession
 import com.chipmullins.tablewhere.core.GroupStatus
 import com.chipmullins.tablewhere.core.GroupVote
+import com.chipmullins.tablewhere.core.PotluckItem
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import java.time.Instant
@@ -80,8 +81,30 @@ fun sessionFrom(doc: DocumentSnapshot): GroupSession? {
         surprise = d["surprise"] as? Boolean,
         expectedCount = (d["expectedCount"] as? Number)?.toInt(),
         groupFilters = GroupFilters.fromMap(d["groupFilters"] as? Map<String, Any?>),
+        hosts = (d["hosts"] as? List<*>)?.filterIsInstance<String>(),
+        address = d["address"] as? String,
+        allowsExtras = d["allowsExtras"] as? Boolean,
     )
 }
+
+/** A potluck item (sessions/{id}/items/{itemId}), the same fields as iOS and the web page. */
+fun itemFrom(doc: DocumentSnapshot): PotluckItem = PotluckItem(
+    id = doc.getString("id") ?: doc.id,
+    name = doc.getString("name") ?: "",
+    addedBy = doc.getString("addedBy") ?: "",
+    addedById = doc.getString("addedByID") ?: "",
+    claimedBy = doc.getString("claimedBy"),
+    claimedById = doc.getString("claimedByID"),
+    claimedAt = doc.get("claimedAt").instant(),
+    status = PotluckItem.Status.fromRaw(doc.getString("status")),
+    reason = doc.getString("reason"),
+    extra = doc.getBoolean("extra") ?: false,
+    createdAt = doc.get("createdAt").instant(),
+    changedById = doc.getString("changedByID"),
+    spots = (doc.get("spots") as? Number)?.toInt(),
+    spotOf = doc.getString("spotOf"),
+    tbd = doc.getBoolean("tbd"),
+)
 
 fun GroupSession.toMap(): Map<String, Any> = buildMap {
     put("id", id); put("title", title); put("joinCode", joinCode)
@@ -100,6 +123,9 @@ fun GroupSession.toMap(): Map<String, Any> = buildMap {
     surprise?.let { put("surprise", it) }
     expectedCount?.let { put("expectedCount", it) }
     groupFilters?.let { put("groupFilters", mapOf("noFastFood" to it.noFastFood, "noCoffeeSweets" to it.noCoffeeSweets)) }
+    hosts?.let { put("hosts", it) }
+    address?.let { put("address", it) }
+    allowsExtras?.let { put("allowsExtras", it) }
 }
 
 fun voteFrom(doc: DocumentSnapshot) = GroupVote(

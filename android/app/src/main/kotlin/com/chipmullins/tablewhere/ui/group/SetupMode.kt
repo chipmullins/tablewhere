@@ -7,7 +7,8 @@ enum class SetupMode(val title: String, val subtitle: String, val mode: GroupMod
     VOTE("Vote", "Everyone votes on a few places", GroupMode.VOTE),
     SPIN("Spin our picks", "Everyone adds one place, then the wheel picks", GroupMode.SPIN),
     SURPRISE("Surprise us", "The wheel picks from places nearby", GroupMode.SPIN, surprise = true),
-    PLAN("I’ll pick", "You choose where and when", GroupMode.PLAN);
+    PLAN("I’ll pick", "You choose where and when", GroupMode.PLAN),
+    POTLUCK("Potluck", "Everyone plans what to bring to the potluck", GroupMode.POTLUCK);
 }
 
 /** Which mode New group plan opens on (set by the Decide together cards). */

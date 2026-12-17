@@ -242,6 +242,8 @@ private fun JoinCard(value: String, isJoining: Boolean, onCode: (String) -> Unit
 /** 12 h after the meet time, 3 days after creation (with no meet time ahead), or ended. */
 fun isFinished(s: GroupSession, now: Instant = Instant.now()): Boolean {
     s.meetTime?.let { if (now.isAfter(it.plusSeconds(12 * 3600))) return true; if (it.isAfter(now)) return false }
+    // A potluck is planned ahead: it stays until after its date.
+    if (s.isPotluck) return false
     return now.isAfter(s.createdAt.plusSeconds(3 * 86_400))
 }
 
@@ -261,7 +263,8 @@ private fun RecentRow(s: GroupSession, onOpen: () -> Unit, onRemove: () -> Unit)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(s.title, style = body(16, FontWeight.SemiBold), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (winner != null) "Picked ${winner.name}" else plural(s.options.size, "option"),
+                    if (s.isPotluck) s.meetTime?.let { "Potluck · ${com.chipmullins.tablewhere.core.MeetTimes.label(it)}" } ?: "Potluck"
+                    else if (winner != null) "Picked ${winner.name}" else plural(s.options.size, "option"),
                     style = body(13), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }

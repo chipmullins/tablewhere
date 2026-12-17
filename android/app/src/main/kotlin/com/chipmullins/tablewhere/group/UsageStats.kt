@@ -21,7 +21,7 @@ import java.time.ZoneOffset
 object UsageStats {
     enum class Stat(val raw: String) {
         ACTIVE_DEVICES("activeDevices"), NEW_DEVICES("newDevices"), SPINS("spins"), GROUPS_VOTE("groupsVote"),
-        GROUPS_SPIN("groupsSpin"), GROUPS_PLAN("groupsPlan"), RSVPS("rsvps"), GROUP_PICKS("groupPicks"),
+        GROUPS_SPIN("groupsSpin"), GROUPS_PLAN("groupsPlan"), GROUPS_POTLUCK("groupsPotluck"), RSVPS("rsvps"), GROUP_PICKS("groupPicks"),
         CUSTOM_PLACES("customPlaces"), EAT_IN_SPINS("eatInSpins"), ON_MY_WAY("onMyWay"), RUNNING_LATE("runningLate"),
         TOUR_FINISHED("tourFinished"), TOUR_SKIPPED("tourSkipped"),
     }

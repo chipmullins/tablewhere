@@ -76,6 +76,16 @@ fun SettingsScreen(model: AppViewModel, nav: Navigator) {
     val visits by prefs.visitReminders.state.collectAsState()
     val stats by prefs.shareStats.state.collectAsState()
     var confirmClear by remember { mutableStateOf(false) }
+    // Your name before this visit: a change is used in your open potlucks when you leave.
+    val startName = remember { prefs.displayName.value?.trim() }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            val now = prefs.displayName.value?.trim()
+            if (!now.isNullOrEmpty() && now != startName) GroupService.appScope.launch {
+                com.chipmullins.tablewhere.group.PotluckService.renameInPotlucks(now, prefs)
+            }
+        }
+    }
     fun deviceChanged() = scope.launch { GroupService.saveDeviceEverywhere() }
 
     Column(Modifier.fillMaxSize().background(p.night).verticalScroll(rememberScrollState()).statusBarsPadding()

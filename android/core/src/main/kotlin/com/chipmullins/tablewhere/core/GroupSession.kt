@@ -14,7 +14,9 @@ enum class GroupMode(val raw: String, val defaultTitle: String) {
     /** Everyone adds a place; the app picks one at random. ("Surprise us" is a spin too.) */
     SPIN("spin", "Spin for where to eat"),
     /** "I'll pick": the creator chose the place and just sends the plan. */
-    PLAN("plan", "Dinner plans");
+    PLAN("plan", "Dinner plans"),
+    /** A potluck: the host lists what's needed, friends claim it (or bring something). */
+    POTLUCK("potluck", "Potluck");
 
     companion object {
         const val MAX_STARTING_VOTE_OPTIONS = 8
@@ -108,7 +110,34 @@ data class GroupSession(
     val surprise: Boolean? = null,
     val expectedCount: Int? = null,
     val groupFilters: GroupFilters? = null,
+    /** Potluck planners' user IDs (up to 3), besides the creator. */
+    val hosts: List<String>? = null,
+    /** Potluck: where it is (as typed). */
+    val address: String? = null,
+    /** Potluck: guests can add something that isn't on the list. */
+    val allowsExtras: Boolean? = null,
 ) {
+    // Potluck
+
+    val isPotluck: Boolean get() = mode == GroupMode.POTLUCK
+
+    /** Once a potluck starts, the list is locked for guests. */
+    fun potluckStarted(now: Instant = Instant.now()): Boolean {
+        if (!isPotluck) return false
+        val meet = meetTime ?: return false
+        return !meet.isAfter(now)
+    }
+
+    /** Planners besides the creator. */
+    val coHosts: List<String> get() = hosts ?: emptyList()
+
+    /** The creator or a planner: can change the list and the details. */
+    fun isHost(userId: String): Boolean = createdBy == userId || userId in coHosts
+
+    val trimmedAddress: String? get() = address?.trim()?.ifEmpty { null }
+
+    val takesExtras: Boolean get() = allowsExtras == true
+
     val countsPeople: Boolean get() = mode == GroupMode.VOTE || (mode == GroupMode.SPIN && !isSurprise)
 
     fun headcount(joined: Int): Int? {
@@ -153,7 +182,7 @@ data class GroupSession(
 
     /** One pick each, except the creator of a vote, who can add up to the limit. */
     fun canAdd(userId: String, now: Instant = Instant.now()): Boolean {
-        if (mode == GroupMode.PLAN || isSurprise || !acceptsChanges(now) || options.size >= MAX_OPTIONS) return false
+        if (mode == GroupMode.PLAN || isPotluck || isSurprise || !acceptsChanges(now) || options.size >= MAX_OPTIONS) return false
         if (mode == GroupMode.VOTE && isOwnedBy(userId)) return true
         return pickOf(userId) == null
     }
@@ -185,7 +214,7 @@ data class GroupSession(
         }
 
     fun filterRule(place: Place): String? {
-        if (mode == GroupMode.PLAN || isSurprise) return null
+        if (mode == GroupMode.PLAN || isPotluck || isSurprise) return null
         return groupFilters?.rule(place.name, place.category)
     }
 
@@ -206,6 +235,7 @@ data class GroupSession(
             }
             GroupMode.SPIN -> eligible.randomOrNull(random)?.id
             GroupMode.PLAN -> options.firstOrNull()?.id
+            GroupMode.POTLUCK -> null
         }
     }
 
@@ -218,6 +248,9 @@ data class GroupSession(
     companion object {
         const val MAX_OPTIONS = 12
         const val MAX_NOTE_LENGTH = 120
+        /** Most potluck planners besides the creator (the Firestore rules check the same). */
+        const val MAX_CO_HOSTS = 3
+        const val MAX_ADDRESS_LENGTH = 200
         val EXPECTED_COUNT_RANGE = 2..30
     }
 }

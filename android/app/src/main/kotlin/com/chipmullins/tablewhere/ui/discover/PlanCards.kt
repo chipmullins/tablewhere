@@ -52,10 +52,7 @@ import com.chipmullins.tablewhere.util.PlaceLinks
 /** What Discover's plan card shows: the plan, whether you've voted, and how many others are coming up. */
 data class PlanSpot(val session: GroupSession, val others: Int, val hasVoted: Boolean)
 
-/**
- * Loads your newest recent plans and picks the one to show (`PlanSpotlight`).
- * Potlucks are skipped: this app can't open them yet.
- */
+/** Loads your newest recent plans and picks the one to show (`PlanSpotlight`). */
 suspend fun loadPlanSpot(model: AppViewModel): PlanSpot? {
     if (!GroupService.isConfigured) return null
     val sessions = model.prefs.recentSessionIds.take(10).mapNotNull { GroupService.fetchKnownSession(it) }
@@ -71,9 +68,11 @@ fun PlanSpotlightCard(spot: PlanSpot, nav: Navigator) {
     val context = LocalContext.current
     val s = spot.session
     val action = PlanSpotlight.action(s, GroupService.currentUserId ?: "", spot.hasVoted)
-    val eyebrow = s.meetTime?.let { "Your plan · ${MeetTimes.label(it)}" }
-        ?: if (s.acceptsChanges()) "Your plan · deciding now" else "Your plan"
+    val kind = if (s.isPotluck) "Potluck" else "Your plan"
+    val eyebrow = s.meetTime?.let { "$kind · ${MeetTimes.label(it)}" }
+        ?: if (s.acceptsChanges()) "$kind · deciding now" else kind
     val detail = s.winner?.name ?: when (s.mode) {
+        GroupMode.POTLUCK -> s.trimmedAddress?.let { "At $it" } ?: "See who’s bringing what"
         GroupMode.VOTE -> "Voting open · ${plural(s.options.size, "place")}"
         GroupMode.SPIN -> "Waiting on picks · ${plural(s.options.size, "place")} so far"
         else -> plural(s.options.size, "place")
@@ -82,7 +81,7 @@ fun PlanSpotlightCard(spot: PlanSpot, nav: Navigator) {
         PlanSpotlight.Action.VOTE -> "Vote now"
         PlanSpotlight.Action.ADD_PICK -> "Add your pick"
         PlanSpotlight.Action.DIRECTIONS -> "Directions"
-        PlanSpotlight.Action.OPEN -> "Open plan"
+        PlanSpotlight.Action.OPEN -> if (s.isPotluck) "Open the list" else "Open plan"
     }
     val open = { nav.push(Route.Lobby(s.id)) }
 

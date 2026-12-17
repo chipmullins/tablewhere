@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -17,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Shuffle
@@ -30,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +98,19 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf(model.prefs.displayName.value ?: "") }
+    // Potluck: the list (name to spots), where, and extras.
+    val potluckItems = remember { mutableStateListOf<Pair<String, Int>>() }
+    var newItem by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var allowsExtras by remember { mutableStateOf(true) }
+    val isPotluck = mode == SetupMode.POTLUCK
+    fun addPotluckItem(text: String) {
+        val clean = com.chipmullins.tablewhere.core.PotluckItem.cleanName(text)
+        newItem = ""
+        if (clean.isEmpty() || potluckItems.size >= com.chipmullins.tablewhere.core.PotluckItem.MAX_ITEMS) return
+        val key = com.chipmullins.tablewhere.core.PotluckBoard.matchKey(clean)
+        if (potluckItems.none { com.chipmullins.tablewhere.core.PotluckBoard.matchKey(it.first) == key }) potluckItems.add(clean to 1)
+    }
     val area = GroupArea(model.locationName, model.center.first, model.center.second)
 
     // Surprise us: up to 12 random places nearby.
@@ -104,22 +121,29 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
         surprise = Randomizer.eligible(near, model.rules()).shuffled().take(GroupSession.MAX_OPTIONS)
     }
 
-    val maxPlaces = when (mode) { SetupMode.VOTE -> GroupMode.MAX_STARTING_VOTE_OPTIONS; SetupMode.SURPRISE -> 0; else -> 1 }
+    val maxPlaces = when (mode) { SetupMode.VOTE -> GroupMode.MAX_STARTING_VOTE_OPTIONS; SetupMode.SURPRISE, SetupMode.POTLUCK -> 0; else -> 1 }
     val filters = GroupFilters(noFast, noSweets).takeIf { mode == SetupMode.VOTE || mode == SetupMode.SPIN }
     val ready = name.isNotBlank() && when (mode) {
         SetupMode.VOTE -> places.size >= 2
         SetupMode.SPIN -> places.size == 1
         SetupMode.SURPRISE -> (surprise?.size ?: 0) >= 2
         SetupMode.PLAN -> places.size == 1 && meetTime != null
+        SetupMode.POTLUCK -> meetTime != null
     }
 
     Column(Modifier.fillMaxSize().background(p.night).verticalScroll(rememberScrollState()).statusBarsPadding().imePadding()
         .padding(horizontal = 24.dp).padding(top = 8.dp, bottom = TabBarClearance + 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         RoundIconButton("Back to Group", Icons.AutoMirrored.Rounded.ArrowBack) { nav.pop() }
         ScreenTitle("New group plan", eyebrow = "How do you want to decide?")
-        SleekSegmented("Mode", SetupMode.entries.map { it.title to it }, mode, height = 36.dp) {
-            mode = it
-            while (places.size > (if (it == SetupMode.VOTE) GroupMode.MAX_STARTING_VOTE_OPTIONS else if (it == SetupMode.SURPRISE) 0 else 1)) places.removeAt(places.lastIndex)
+        // Five ways to plan: chips that wrap (a segmented control can't fit them).
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SetupMode.entries.forEach { m ->
+                Chip(m.title, mode == m) {
+                    mode = m
+                    val keep = when (m) { SetupMode.VOTE -> GroupMode.MAX_STARTING_VOTE_OPTIONS; SetupMode.SURPRISE, SetupMode.POTLUCK -> 0; else -> 1 }
+                    while (places.size > keep) places.removeAt(places.lastIndex)
+                }
+            }
         }
         Text(mode.subtitle, style = body(14), color = p.muted)
 
@@ -128,10 +152,42 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
             SleekField(name, { name = it.take(30) }, "Your name", icon = null)
         }
         SleekField(title, { title = it.take(60) }, mode.mode.defaultTitle, icon = null)
-        SleekRow(Icons.Rounded.Place, "Group area: ${area.name}", subtitle = "Everyone’s picker starts here", showsChevron = false)
+        if (!isPotluck) SleekRow(Icons.Rounded.Place, "Group area: ${area.name}", subtitle = "Everyone’s picker starts here", showsChevron = false)
 
         // Places
         when (mode) {
+            SetupMode.POTLUCK -> {
+                SectionLabel("When & where")
+                SleekRow(Icons.Rounded.Event, meetTime?.let { "Starts ${MeetTimes.phrase(it)}" } ?: "Set a date & time") { pickingTime = true }
+                SleekField(address, { address = it.take(GroupSession.MAX_ADDRESS_LENGTH) }, "Address, or a spot like “Break room”", icon = null)
+                Text("Everyone in the potluck sees the address.", style = body(13), color = p.muted)
+
+                SectionLabel(if (potluckItems.isEmpty()) "What’s needed (optional)" else "What’s needed (${potluckItems.size})")
+                potluckItems.forEachIndexed { index, (item, spots) ->
+                    PotluckDraftRow(item, spots, onSpots = { n -> potluckItems[index] = item to n }, onRemove = { potluckItems.removeAt(index) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SleekField(newItem, { newItem = it.take(com.chipmullins.tablewhere.core.PotluckItem.MAX_NAME_LENGTH) }, "Add a dish or item…",
+                        Modifier.weight(1f), icon = null, onDone = { addPotluckItem(newItem) })
+                    Text("Add", style = body(15, FontWeight.Bold), color = if (newItem.isBlank()) p.muted else p.accentText,
+                        modifier = Modifier.clickable(enabled = newItem.isNotBlank()) { addPotluckItem(newItem) }.padding(10.dp))
+                }
+                val suggestions = com.chipmullins.tablewhere.core.PotluckBoard(potluckItems.map {
+                    com.chipmullins.tablewhere.core.PotluckItem(it.first, it.first, "", "")
+                }).suggestions(10)
+                if (suggestions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    suggestions.forEach { dish -> Chip(dish, false) { addPotluckItem(dish) } }
+                }
+                Text("Friends claim these. Name the dish (“Mashed potatoes”), or keep it loose (“A dessert”). Need more than one? Tap ×1 to make it “Desserts × 3”, and each person says what they’re bringing. You can add more later.",
+                    style = body(13), color = p.muted)
+                Card {
+                    Column {
+                        ToggleRow("Guests can add their own", allowsExtras || potluckItems.isEmpty(),
+                            if (potluckItems.isEmpty()) "No list? That’s fine. Everyone just says what they’re bringing, and you’ll see it all in one place."
+                            else "Like “I’m bringing deviled eggs”. Extras show up apart from your list.") { if (potluckItems.isNotEmpty()) allowsExtras = it }
+                    }
+                }
+            }
             SetupMode.SURPRISE -> {
                 SectionLabel("The wheel")
                 val list = surprise
@@ -161,8 +217,8 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
         }
 
         // When
-        SectionLabel("Date & time")
-        SleekRow(Icons.Rounded.Event, meetTime?.let { "Meet ${MeetTimes.phrase(it)}" } ?: if (mode == SetupMode.PLAN) "Set a date & time" else "Set a date & time (optional)",
+        if (!isPotluck) SectionLabel("Date & time")
+        if (!isPotluck) SleekRow(Icons.Rounded.Event, meetTime?.let { "Meet ${MeetTimes.phrase(it)}" } ?: if (mode == SetupMode.PLAN) "Set a date & time" else "Set a date & time (optional)",
             subtitle = if (mode == SetupMode.PLAN) null else "Skip it to set the time after you decide.") { pickingTime = true }
 
         if (mode == SetupMode.VOTE) {
@@ -197,16 +253,33 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
             }
         }
         SectionLabel("Note for the group")
-        SleekField(note, { note = it.take(GroupSession.MAX_NOTE_LENGTH) }, "Optional, like “Bring a gift!”", icon = null)
+        SleekField(note, { note = it.take(GroupSession.MAX_NOTE_LENGTH) }, if (isPotluck) "Optional, like “Bring a container for leftovers”" else "Optional, like “Bring a gift!”", icon = null)
+        if (isPotluck) SleekRow(Icons.Rounded.Groups, "Get help planning",
+            subtitle = "Once friends join, you can make up to ${GroupSession.MAX_CO_HOSTS} of them planners from Who’s coming.", showsChevron = false)
 
         error?.let { Text(it, style = body(14), color = p.danger) }
         SleekButton(if (busy) "Starting…" else when (mode) {
             SetupMode.VOTE -> "Start the vote"; SetupMode.SPIN -> "Start the spin"; SetupMode.SURPRISE -> "Start the wheel"; SetupMode.PLAN -> "Send the plan"
+            SetupMode.POTLUCK -> "Start the potluck"
         }, kind = SleekKind.SAFFRON, enabled = ready && !busy) {
             busy = true; error = null
             val display = name.trim()
             model.prefs.displayName.value = display
             scope.launch {
+                if (isPotluck) {
+                    // Something typed but not added yet still counts.
+                    if (newItem.isNotBlank()) addPotluckItem(newItem)
+                    try {
+                        val s = GroupService.createPotluck(
+                            title = title.trim().ifEmpty { GroupMode.POTLUCK.defaultTitle }, meetTime = meetTime ?: return@launch,
+                            address = address, note = note, allowsExtras = allowsExtras || potluckItems.isEmpty(),
+                            items = potluckItems.toList(), displayName = display,
+                        )
+                        nav.replace(Route.Lobby(s.id))
+                        PlaceLinks.sharePotluckInvite(context, s)
+                    } catch (e: Exception) { error = GroupService.message(e); busy = false }
+                    return@launch
+                }
                 try {
                     val opts = (if (mode == SetupMode.SURPRISE) surprise.orEmpty() else places).map { GroupOption(it, display) }
                     val s = GroupService.createSession(
@@ -231,4 +304,29 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
         }, onDismiss = { picking = false })
     if (pickingTime) MeetTimePicker(meetTime, { meetTime = it }, { pickingTime = false })
     if (pickingRsvp) MeetTimePicker(rsvpBy, { rsvpBy = it }, { pickingRsvp = false })
+}
+
+/** A line on a new potluck's list, with the tucked-away ×1 (tap it to let several people each bring one). */
+@Composable
+private fun PotluckDraftRow(name: String, spots: Int, onSpots: (Int) -> Unit, onRemove: () -> Unit) {
+    val p = T
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().background(p.surface, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = body(16, FontWeight.SemiBold), color = p.text)
+            if (spots > 1) Text("$spots people each bring one", style = body(12), color = p.muted)
+        }
+        androidx.compose.foundation.layout.Box {
+            Text("×$spots", style = body(14, FontWeight.Bold), color = if (spots > 1) p.onSaffron else p.muted,
+                modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(if (spots > 1) p.saffron else p.surfaceHigh)
+                    .clickable { menu = true }.padding(horizontal = 12.dp, vertical = 6.dp))
+            androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                (1..10).forEach { n ->
+                    androidx.compose.material3.DropdownMenuItem({ Text(if (n == 1) "Just one" else "$n people") }, { menu = false; onSpots(n) })
+                }
+            }
+        }
+        Icon(Icons.Rounded.RemoveCircleOutline, "Remove $name", tint = p.muted, modifier = Modifier.clickable(onClick = onRemove).padding(10.dp))
+    }
 }

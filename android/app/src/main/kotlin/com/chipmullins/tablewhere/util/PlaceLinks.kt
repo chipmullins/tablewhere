@@ -56,6 +56,51 @@ object PlaceLinks {
         share(context, text)
     }
 
+    // Potlucks (PotluckView.swift)
+
+    /** "Christmas dinner: potluck Sat at 6:00 PM at 12 Elm St. Still needed: … Claim a dish: <link>" */
+    fun potluckPlanText(session: com.chipmullins.tablewhere.core.GroupSession, stillNeeded: List<String>): String {
+        var text = "${session.title}: potluck"
+        session.meetTime?.let { text += " ${com.chipmullins.tablewhere.core.MeetTimes.phrase(it)}" }
+        session.trimmedAddress?.let { text += " at $it" }
+        text += "."
+        if (stillNeeded.isNotEmpty()) {
+            text += "\nStill needed: ${stillNeeded.take(6).joinToString(", ")}${if (stillNeeded.size > 6) " + ${stillNeeded.size - 6} more" else ""}."
+        }
+        session.trimmedNote?.let { text += "\nNote: $it" }
+        text += "\nClaim a dish: ${GroupService.link(session.id)}"
+        return text
+    }
+
+    /** The potluck's invite: claim what you're bringing, no app needed. */
+    fun sharePotluckInvite(context: Context, session: com.chipmullins.tablewhere.core.GroupSession) {
+        share(context, "${session.title}: claim what you’re bringing on Tablewhere\n${GroupService.link(session.id)}\nOr join with code ${com.chipmullins.tablewhere.core.JoinCode.display(session.joinCode)}")
+    }
+
+    /** Directions to an address as typed. */
+    fun directionsTo(context: Context, address: String) {
+        val q = Uri.encode(address)
+        if (!start(context, Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$q")), quiet = true)) {
+            start(context, Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q")))
+        }
+    }
+
+    /** A potluck in the calendar, with what you're bringing in the notes. */
+    fun addPotluckToCalendar(context: Context, session: com.chipmullins.tablewhere.core.GroupSession, meet: Instant, bringing: List<String>) {
+        val notes = buildList {
+            if (bringing.isNotEmpty()) add("You’re bringing: ${bringing.joinToString(", ")}")
+            session.trimmedNote?.let { add(it) }
+            add(GroupService.link(session.id))
+        }.joinToString("\n")
+        val i = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.Events.TITLE, "${session.title} (potluck)")
+            .putExtra(CalendarContract.Events.EVENT_LOCATION, session.trimmedAddress ?: "")
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, meet.toEpochMilli())
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, meet.toEpochMilli() + 3 * 3600_000)
+            .putExtra(CalendarContract.Events.DESCRIPTION, notes)
+        start(context, i)
+    }
+
     fun share(context: Context, text: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         start(context, Intent.createChooser(send, null))

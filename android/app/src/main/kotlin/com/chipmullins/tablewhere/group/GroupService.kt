@@ -64,6 +64,9 @@ object GroupService {
 
     val currentUserId: String? get() = if (isConfigured) auth.currentUser?.uid else null
 
+    /** The name you set (Settings, or the first time you join), if any. */
+    val displayName: String? get() = prefs.displayName.value?.trim()?.ifEmpty { null }
+
     /** Signs in anonymously if needed and returns the user ID. */
     suspend fun ensureSignedIn(): String {
         if (!isConfigured) throw GroupError.NotConfigured()
@@ -120,7 +123,51 @@ object GroupService {
             GroupMode.VOTE -> UsageStats.Stat.GROUPS_VOTE
             GroupMode.SPIN -> UsageStats.Stat.GROUPS_SPIN
             GroupMode.PLAN -> UsageStats.Stat.GROUPS_PLAN
+            GroupMode.POTLUCK -> UsageStats.Stat.GROUPS_POTLUCK
         })
+        return session
+    }
+
+    /**
+     * Starts a potluck (createPotluck in GroupService.swift): the date and time,
+     * where, the list (each a dish, or a category with spots), and whether
+     * guests can bring their own. With no list, guests always can.
+     */
+    suspend fun createPotluck(title: String, meetTime: Instant, address: String, note: String?,
+                              allowsExtras: Boolean, items: List<Pair<String, Int>>, displayName: String): GroupSession {
+        val uid = ensureSignedIn()
+        val code = unusedJoinCode()
+        val ref = db.collection("sessions").document()
+        val list = items.map { (n, spots) -> com.chipmullins.tablewhere.core.PotluckItem.cleanName(n) to spots }
+            .filter { it.first.isNotEmpty() }.take(com.chipmullins.tablewhere.core.PotluckItem.MAX_ITEMS)
+        val session = GroupSession(
+            id = ref.id, title = title, joinCode = code, createdBy = uid, createdByName = displayName,
+            createdAt = Instant.now(), mode = GroupMode.POTLUCK, status = GroupStatus.OPEN, options = emptyList(),
+            meetTime = meetTime, note = cleanNote(note), hosts = emptyList(),
+            address = address.trim().take(GroupSession.MAX_ADDRESS_LENGTH), allowsExtras = allowsExtras || list.isEmpty(),
+        )
+        val data = session.toMap().toMutableMap()
+        data["meetTimeLabel"] = MeetTimes.label(meetTime)
+        ref.set(data).await()
+        joinCodeRef(code).set(mapOf("sessionId" to session.id, "createdBy" to uid)).await()
+        join(session.id, displayName)
+        if (list.isNotEmpty()) {
+            val host = nameIn(session.id, displayName).take(40)
+            val batch = db.batch()
+            val start = System.currentTimeMillis()
+            list.forEachIndexed { i, (name, spots) ->
+                val itemRef = ref.collection("items").document()
+                val item = mutableMapOf<String, Any>(
+                    "id" to itemRef.id, "name" to name, "addedBy" to host, "addedByID" to uid,
+                    "status" to "needed", "extra" to false,
+                    "createdAt" to com.google.firebase.Timestamp(java.util.Date(start + i)),
+                )
+                if (spots > 1) item["spots"] = spots.coerceAtMost(com.chipmullins.tablewhere.core.PotluckItem.MAX_SPOTS)
+                batch.set(itemRef, item)
+            }
+            batch.commit().await()
+        }
+        UsageStats.record(app, UsageStats.Stat.GROUPS_POTLUCK)
         return session
     }
 
@@ -154,7 +201,7 @@ object GroupService {
 
     /**
      * For Discover's plan card: the session, or null if it's gone, unreachable,
-     * or a kind this app doesn't show yet (a potluck would read as a vote).
+     * or a kind this app doesn't know (from a newer version).
      */
     suspend fun fetchKnownSession(id: String): GroupSession? {
         val doc = runCatching { sessionRef(id).get().await() }.getOrNull() ?: return null
@@ -451,7 +498,7 @@ object GroupService {
         if (!session.isOwnedBy(uid)) throw GroupError.NotOwner()
         val ref = sessionRef(session.id)
         runCatching { ref.collection("devices").document(uid).delete().await() }
-        for (name in listOf("votes", "rsvps", "eta", "members")) {
+        for (name in listOf("votes", "rsvps", "eta", "items", "members")) {
             ref.collection(name).get().await().documents.forEach { it.reference.delete().await() }
         }
         runCatching { joinCodeRef(session.joinCode).delete().await() }
@@ -463,6 +510,8 @@ object GroupService {
         val uid = ensureSignedIn()
         val ref = sessionRef(sessionId)
         for (c in listOf("votes", "rsvps", "eta", "devices")) runCatching { ref.collection(c).document(uid).delete().await() }
+        // A potluck: what you were bringing goes back on the list (your extras and spots go).
+        runCatching { PotluckService.giveBackAll(sessionId, uid) }
         ref.collection("members").document(uid).delete().await()
         joined -= sessionId
         prefs.forgetSession(sessionId)
@@ -481,8 +530,10 @@ object GroupService {
 
     /** A message people can act on instead of Firebase's raw text. */
     fun message(error: Throwable): String {
-        if (error is GroupError) return error.message ?: ""
+        if (error is GroupError || error is PotluckError) return error.message ?: ""
         (error.cause as? GroupError)?.let { return it.message ?: "" }
+        (error.cause as? PotluckError)?.let { return it.message ?: "" }
+        if (error is com.google.firebase.functions.FirebaseFunctionsException) return "That didn’t go through. Check your connection and try again."
         if (error is FirebaseFirestoreException) return when (error.code) {
             FirebaseFirestoreException.Code.PERMISSION_DENIED -> "That didn’t go through. Voting may have closed, or the group changed. Pull down to refresh."
             FirebaseFirestoreException.Code.UNAVAILABLE, FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> "You’re offline. Check your connection and try again."

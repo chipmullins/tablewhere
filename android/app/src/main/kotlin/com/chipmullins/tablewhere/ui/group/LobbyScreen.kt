@@ -163,6 +163,12 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
         }
     }
 
+    // A potluck has its own screen (PotluckView.swift).
+    state.session?.takeIf { it.isPotluck }?.let { potluck ->
+        PotluckScreen(model, nav, live, state, potluck)
+        return
+    }
+
     Box(Modifier.fillMaxSize().background(p.night)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
             .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = TabBarClearance + 110.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
