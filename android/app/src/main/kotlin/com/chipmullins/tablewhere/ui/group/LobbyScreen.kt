@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -144,15 +145,7 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
         }
         lastStatus = s.status
     }
-    // Leave-by reminder with live traffic, once the plan is decided with a time.
-    LaunchedEffect(state.session?.winnerId, state.session?.meetTime) {
-        val s = state.session ?: return@LaunchedEffect
-        val w = s.winner ?: return@LaunchedEffect
-        val meet = s.meetTime ?: return@LaunchedEffect
-        if (s.status != GroupStatus.DECIDED || meet.isBefore(Instant.now())) return@LaunchedEffect
-        val from = model.location.current() ?: return@LaunchedEffect
-        LeaveBy.schedule(context, sessionId, w, meet, from)
-    }
+    // The leave-by reminder (live traffic) is set by LeaveByCard, once the plan is decided with a time.
 
     fun act(block: suspend () -> Unit) = scope.launch {
         error = null
@@ -228,8 +221,19 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(listOf(p.night.copy(alpha = 0f), p.night, p.night)))
                 .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = TabBarClearance + 4.dp)) {
-                SleekButton("Send everyone the plan", kind = SleekKind.SAFFRON, height = 56.dp, icon = Icons.Rounded.Send) {
-                    PlaceLinks.sharePlan(context, ds)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SleekButton("Send everyone the plan", Modifier.weight(1f), kind = SleekKind.SAFFRON, height = 56.dp, icon = Icons.Rounded.Send) {
+                        PlaceLinks.sharePlan(context, ds)
+                    }
+                    // The same news as a picture, for group chats and stories.
+                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(20.dp)).background(p.surfaceHigh).pressable {
+                        ds.winner?.let { w ->
+                            com.chipmullins.tablewhere.util.ShareCard.start(context, w.place,
+                                com.chipmullins.tablewhere.util.ShareCard.Kind.Group(ds.meetTime, ds.trimmedNote))
+                        }
+                    }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Image, "Share as image", tint = p.text, modifier = Modifier.size(22.dp))
+                    }
                 }
             }
         }
@@ -443,9 +447,16 @@ private fun DecidedPlan(model: AppViewModel, s: GroupSession, state: LiveSession
             Spacer(Modifier.width(10.dp))
             Text(if (added) "Added to your calendar" else "Add to calendar", style = body(16, FontWeight.SemiBold), color = if (added) p.muted else p.text)
         }
+        // "Leave by 6:38 PM · 17 min drive", and the reminder.
+        if (meet.isAfter(Instant.now())) LeaveByCard(model, s.id, w, meet)
     }
 
     if (state.isOwner) NoteSection(s, onSaveNote)
+
+    if (s.mode == GroupMode.VOTE) {
+        val voted = state.votes.map { it.voterId }.toSet()
+        VoteBreakdown(s.options, state.tally, s.winnerId, state.members.filter { it.id !in voted }.map { it.name })
+    }
 }
 
 /** "MEET AT": the next five quarter hours and Custom… for the creator; the time for everyone else. */

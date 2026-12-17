@@ -36,8 +36,11 @@ object PlaceLinks {
     }
 
     /** "Let's get Sora Ramen" with a map link, through the Sharesheet. */
+    /** An Apple Maps link that opens on any phone (and in a browser). */
+    fun mapLink(place: Place): String = "https://maps.apple.com/?q=${Uri.encode(place.name)}&ll=${place.latitude},${place.longitude}"
+
     fun sharePick(context: Context, place: Place) {
-        val map = "https://maps.apple.com/?q=${Uri.encode(place.name)}&ll=${place.latitude},${place.longitude}"
+        val map = mapLink(place)
         share(context, "Let’s eat at ${place.name}!\n${place.address ?: ""}\n$map".replace("\n\n", "\n"))
     }
 

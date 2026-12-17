@@ -130,7 +130,9 @@ fun PlaceDetailScreen(model: AppViewModel, nav: Navigator, place: Place) {
                     isOn = onList == SavedList.INTERESTED) { model.actions.toggle(place, SavedList.INTERESTED) }
                 if (record?.isCustom == true) IconAction("Edit", Icons.Rounded.Edit) { editing = true }
                 else IconAction("Blacklist", Icons.Rounded.Block) { blacklistChoice = true }
-                IconAction("Share", Icons.Rounded.Share, enabled = hasAddress) { PlaceLinks.sharePick(context, place) }
+                IconAction("Share", Icons.Rounded.Share, enabled = hasAddress) {
+                    com.chipmullins.tablewhere.util.ShareCard.start(context, place, com.chipmullins.tablewhere.util.ShareCard.Kind.Place)
+                }
             }
             if (hasAddress) SleekButton("Let’s go · directions", icon = Icons.Rounded.Navigation) {
                 PlaceLinks.directions(context, place); VisitFollowUp.record(context, place)

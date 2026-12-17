@@ -21,17 +21,28 @@ import java.time.Instant
 object LeaveBy {
     private const val BUFFER_SECONDS = 5 * 60L
 
-    data class Plan(val leaveAt: Instant, val travelMinutes: Int)
+    /** When to leave; [minutesLate] is how late you'd be leaving right now (0 if on time). */
+    data class Plan(val leaveAt: Instant, val travelMinutes: Int, val minutesLate: Int = 0) {
+        /** Leave now (or already late). */
+        val isTimeToGo: Boolean get() = !leaveAt.isAfter(Instant.now().plusSeconds(60))
+    }
 
     suspend fun plan(context: Context, from: Pair<Double, Double>, dest: GroupOption, meetTime: Instant): Plan? {
         val minutes = DriveTimes.minutes(context, from.first, from.second, dest.latitude, dest.longitude) ?: return null
         val leave = meetTime.minusSeconds(minutes * 60L + BUFFER_SECONDS)
-        return Plan(if (leave.isBefore(Instant.now())) Instant.now() else leave, minutes)
+        val now = Instant.now()
+        val late = if (leave.isBefore(now)) ((now.epochSecond - leave.epochSecond) / 60).toInt() else 0
+        return Plan(if (leave.isBefore(now)) now else leave, minutes, late)
     }
 
     suspend fun schedule(context: Context, sessionId: String, winner: GroupOption, meetTime: Instant, from: Pair<Double, Double>) {
-        if (!Prefs.get(context).countdownOn.value) return
         val plan = plan(context, from, winner, meetTime) ?: return
+        apply(context, sessionId, winner, meetTime, plan)
+    }
+
+    /** Saves the leave-by time for the countdown and sets the reminder (when reminders are on). */
+    suspend fun apply(context: Context, sessionId: String, winner: GroupOption, meetTime: Instant, plan: Plan) {
+        if (!Prefs.get(context).countdownOn.value) { cancel(context, sessionId); return }
         GroupService.saveLeavePlan(sessionId, plan.leaveAt, plan.travelMinutes, meetTime)
         if (plan.leaveAt.isBefore(Instant.now().plusSeconds(60))) return
         val am = context.getSystemService(AlarmManager::class.java)

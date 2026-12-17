@@ -134,7 +134,7 @@ fun SpinResultScreen(
                             style = body(12, FontWeight.Bold).copy(letterSpacing = 1.8.sp), color = p.onSaffron, modifier = Modifier.weight(1f))
                         val chip = Color.White.copy(alpha = 0.6f)
                         if (!result.isHome && !isTyped) RoundIconButton("Share your pick", Icons.Rounded.Share, background = chip, bordered = false, tint = p.onSaffron) {
-                            PlaceLinks.sharePick(context, place)
+                            com.chipmullins.tablewhere.util.ShareCard.start(context, place, com.chipmullins.tablewhere.util.ShareCard.Kind.Spin)
                         }
                         RoundIconButton("Spin again", Icons.Rounded.Refresh, background = chip, bordered = false, tint = p.onSaffron, onClick = onSpinAgain)
                         RoundIconButton("Back to Spin", Icons.Rounded.Close, background = chip, bordered = false, tint = p.onSaffron, onClick = onClose)

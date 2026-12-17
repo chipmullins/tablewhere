@@ -58,6 +58,7 @@ import com.chipmullins.tablewhere.ui.components.PersonDot
 import com.chipmullins.tablewhere.ui.components.SleekButton
 import com.chipmullins.tablewhere.ui.components.SleekKind
 import com.chipmullins.tablewhere.ui.components.SleekProgressBar
+import com.chipmullins.tablewhere.ui.components.SectionLabel
 import com.chipmullins.tablewhere.ui.components.plural
 import com.chipmullins.tablewhere.ui.components.pressable
 import com.chipmullins.tablewhere.ui.theme.Outfit
@@ -285,3 +286,51 @@ fun Tag(text: String, color: Color) {
         modifier = Modifier.clip(CircleShape).border(1.dp, color.copy(alpha = 0.4f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp))
 }
 
+
+/**
+ * "How everyone voted" (VoteBreakdown in GroupComponents.swift): each place
+ * with its votes and who cast them, the winner first, then who didn't vote.
+ */
+@Composable
+fun VoteBreakdown(options: List<com.chipmullins.tablewhere.core.GroupOption>, tally: com.chipmullins.tablewhere.core.Tally,
+                  winnerId: String?, nonVoters: List<String>) {
+    val p = T
+    // Winner first, then most votes, then the original order.
+    val position = HashMap<String, Int>().also { m -> options.forEachIndexed { i, o -> m.putIfAbsent(o.id, i) } }
+    val ordered = options.distinctBy { it.id }.sortedWith(compareBy<com.chipmullins.tablewhere.core.GroupOption>(
+        { if (it.id == winnerId) 0 else 1 }, { -tally.count(it.id) }, { position[it.id] ?: 0 }))
+    androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+        SectionLabel("How everyone voted")
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().clip(shape).background(p.surface)
+            .border(1.dp, p.hairline, shape).padding(horizontal = 14.dp)) {
+            ordered.forEachIndexed { i, option ->
+                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(p.hairline))
+                val count = tally.count(option.id)
+                val voters = tally.votersByOption[option.id].orEmpty()
+                val isWinner = option.id == winnerId
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    InitialTile(option.name, size = 36.dp)
+                    Spacer(Modifier.width(12.dp))
+                    androidx.compose.foundation.layout.Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(option.name, style = body(15, FontWeight.SemiBold), color = p.text, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (isWinner) Icon(androidx.compose.material.icons.Icons.Rounded.EmojiEvents, "Winner",
+                                tint = p.accentText, modifier = Modifier.padding(start = 6.dp).size(14.dp))
+                        }
+                        Text(if (voters.isEmpty()) "No votes" else voters.joinToString(", "), style = body(12), color = p.muted)
+                    }
+                    Text("$count", style = display(20), color = if (isWinner) p.accentText else p.text)
+                }
+            }
+            if (nonVoters.isNotEmpty()) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(p.hairline))
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(androidx.compose.material.icons.Icons.Rounded.Bedtime, null, tint = p.muted, modifier = Modifier.size(16.dp))
+                    Text("  Didn’t vote: ${nonVoters.joinToString(", ")}", style = body(13), color = p.muted)
+                }
+            }
+        }
+    }
+}
