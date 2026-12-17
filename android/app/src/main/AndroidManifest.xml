@@ -47,6 +47,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="forkroad-app.web.app" android:pathPrefix="/v/" />
+                <data android:scheme="https" android:host="tablewhere.app" android:pathPrefix="/v/" />
+                <data android:scheme="https" android:host="www.tablewhere.app" android:pathPrefix="/v/" />
             </intent-filter>
 
             <!-- In-app links from notifications, the widget and shortcuts. -->

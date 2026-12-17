@@ -125,9 +125,10 @@ targets:
         com.apple.developer.icloud-container-identifiers: [iCloud.com.chipmullins.forkroad]
         com.apple.developer.icloud-services: [CloudKit]
         aps-environment: development
-        # Universal Links: https://forkroad-app.web.app/v/<id> opens the plan in
-        # the app (web/public/.well-known/apple-app-site-association).
-        com.apple.developer.associated-domains: ["applinks:forkroad-app.web.app"]
+        # Universal Links: https://tablewhere.app/v/<id> (and the older
+        # forkroad-app.web.app links) open the plan in the app
+        # (web/public/.well-known/apple-app-site-association, served on both).
+        com.apple.developer.associated-domains: ["applinks:forkroad-app.web.app", "applinks:tablewhere.app", "applinks:www.tablewhere.app"]
     settings:
       groups: [common]
       base:

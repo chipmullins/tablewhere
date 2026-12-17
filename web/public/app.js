@@ -130,7 +130,9 @@ try {
 // Without it, friends on the web can still vote; they just can't add places.
 let mapkitToken = null;
 try {
-  ({ mapkitToken } = await import("./mapkit-token.js"));
+  // One token per website (forkroad-app.web.app, tablewhere.app): use this page's.
+  const tokens = await import("./mapkit-token.js");
+  mapkitToken = tokens.mapkitTokens?.[location.origin] ?? tokens.mapkitToken ?? null;
 } catch { /* no token yet */ }
 
 const app = initializeApp(firebaseConfig);
