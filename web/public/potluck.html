@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-itunes-app" content="app-id=6829308313">
+  <meta name="theme-color" content="#0B0B0F">
+  <title>Plan a potluck · Tablewhere</title>
+  <meta property="og:site_name" content="Tablewhere">
+  <meta property="og:title" content="Plan a potluck · Tablewhere">
+  <meta property="og:description" content="Make the list, share one link, and everyone claims what they’re bringing. Free, no account needed.">
+  <meta property="og:image" content="https://forkroad-app.web.app/preview-icon.png">
+  <meta name="description" content="Make the list, share one link, and everyone claims what they’re bringing. Free, no account needed.">
+  <link rel="icon" href="/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap">
+  <link rel="stylesheet" href="/app.css?v=1">
+</head>
+<body class="new-potluck">
+  <main class="np-main">
+    <a class="brand" href="/potluck" style="text-decoration:none">
+      <svg viewBox="0 0 240 240" aria-hidden="true"><rect width="240" height="240" rx="54" fill="#FFB23F"/><path d="M182.2 57.8 A88 88 0 1 1 57.8 57.8" fill="none" stroke="#14141A" stroke-width="16" stroke-linecap="round"/><path d="M72 43 L67.5 68 L47 47 Z" fill="#14141A"/><circle cx="120" cy="120" r="62" fill="#F6F1E7"/><path d="M84 142 C88 104 118 86 156 92 C152 130 122 150 84 142 Z" fill="#7CC24F"/><circle cx="142" cy="142" r="15" fill="#E5533D"/></svg>
+      <span>Table<span class="where">where</span></span>
+    </a>
+
+    <div class="np-grid">
+      <div class="np-intro">
+        <div class="section-label" style="margin:18px 0 0">Potluck</div>
+        <h1 class="np-title">Plan a potluck in a minute</h1>
+        <p class="muted np-lede">Make the list, drop one link in Slack or a group text, and everyone claims what they’re bringing. Free, and nobody needs an account.</p>
+        <ol class="np-steps">
+          <li><span class="np-num">1</span><div><b>Make the list</b><span class="muted">Dishes, or categories like “Desserts × 3”. Or skip it and let everyone say what they’re bringing.</span></div></li>
+          <li><span class="np-num">2</span><div><b>Share one link</b><span class="muted">It works on any phone or computer. No app, no sign-up.</span></div></li>
+          <li><span class="np-num">3</span><div><b>Watch it fill up</b><span class="muted">No more five people bringing chips.</span></div></li>
+        </ol>
+      </div>
+
+      <form class="card np-form" id="np-form" novalidate>
+        <div class="np-field">
+          <label for="np-name">Your first name</label>
+          <input id="np-name" autocomplete="given-name" maxlength="30" required placeholder="Chip">
+        </div>
+        <div class="np-field">
+          <label for="np-title">What’s the occasion?</label>
+          <input id="np-title" maxlength="60" required placeholder="Team holiday potluck">
+        </div>
+        <div class="np-two">
+          <div class="np-field">
+            <label for="np-date">Date</label>
+            <input id="np-date" type="date" required>
+          </div>
+          <div class="np-field">
+            <label for="np-time">Time</label>
+            <input id="np-time" type="time" required value="12:00">
+          </div>
+        </div>
+        <div class="np-field">
+          <label for="np-address">Where</label>
+          <input id="np-address" maxlength="200" placeholder="Break room, or an address" autocomplete="street-address">
+        </div>
+
+        <div class="np-field">
+          <label for="np-item">What’s needed <span class="muted np-optional">optional</span></label>
+          <div class="np-items" id="np-items"></div>
+          <div class="pl-extra-row">
+            <input id="np-item" maxlength="60" placeholder="Like “Mashed potatoes” or “Desserts”" autocomplete="off" enterkeyhint="done">
+            <button class="pl-claim" type="button" id="np-item-add">Add</button>
+          </div>
+          <div class="np-chips" id="np-chips"></div>
+          <p class="np-hint muted" id="np-items-hint">Need more than one of something? Use <b>×1</b> to make it “Desserts × 3”, and each person says what they’re bringing. No list? Everyone just says what they’re bringing.</p>
+        </div>
+
+        <label class="np-toggle" id="np-extras-row">
+          <input type="checkbox" id="np-extras" checked>
+          <span><b>Guests can add their own</b><span class="muted" id="np-extras-sub">Like “I’m bringing deviled eggs”.</span></span>
+        </label>
+
+        <div class="np-field">
+          <label for="np-note">Note for everyone <span class="muted np-optional">optional</span></label>
+          <input id="np-note" maxlength="200" placeholder="Like “Bring a container for leftovers”">
+        </div>
+
+        <p class="error" id="np-error" role="alert" hidden></p>
+        <button class="btn primary" type="submit" id="np-create">Create potluck</button>
+        <p class="muted np-fine">You’re the host. We’ll give you a link to manage it from any device.</p>
+      </form>
+    </div>
+
+    <a class="get-app np-get-app" href="https://apps.apple.com/us/app/tablewhere-where-to-eat/id6829308313" target="_blank" rel="noopener">
+      <img class="get-app-icon" src="/apple-touch-icon.png" alt="" width="56" height="56">
+      <span class="get-app-text">
+        <span class="get-app-kicker">FREE ON THE APP STORE</span>
+        <span class="get-app-title">Get Tablewhere</span>
+        <span class="get-app-sub">Spin for dinner, vote with friends, plan potlucks. Plus a heads-up when plans change.</span>
+      </span>
+      <span class="get-app-cta">Get</span>
+    </a>
+    <p class="made-by">Tablewhere · Created by <b>Chip Mullins</b></p>
+  </main>
+  <script type="module" src="/new-potluck.js?v=1"></script>
+</body>
+</html>

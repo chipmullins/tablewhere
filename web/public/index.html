@@ -16,218 +16,7 @@
   <meta name="description" content="See the plan, vote, add a pick, or claim a dish. No app needed.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap">
-  <style>
-    :root {
-      --night: #0B0B0F; --surface: #16161D; --surface-high: #1F1F29;
-      --text: #F5F3EE; --muted: #A19FAA; --saffron: #FFB23F; --on-saffron: #1B1306;
-      --danger: #FF8A7A; --hairline: rgba(255,255,255,0.07);
-    }
-    * { box-sizing: border-box; }
-    body { margin: 0; background: var(--night); color: var(--text); font: 15px/1.45 'DM Sans', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-    main { max-width: 480px; margin: 0 auto; padding: 28px 16px 120px; }
-    .brand { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--text); font: 800 20px Outfit, sans-serif; letter-spacing: -0.02em; }
-    .brand .where { color: var(--saffron); }
-    .brand svg { width: 26px; height: 26px; }
-    h1 { font-family: Outfit, sans-serif; font-weight: 800; font-size: 32px; line-height: 1.05; letter-spacing: -0.02em; margin: 14px 0 6px; }
-    .muted { color: var(--muted); }
-    /* Same name, another device */
-    .same-name { margin-top: 14px; border-color: rgba(255,178,63,0.35); }
-    .same-q { font-weight: 600; margin: 0 0 12px; }
-    /* "On another device?" */
-    .device-link { margin-top: 26px; }
-    .device-open { width: 100%; display: flex; gap: 12px; align-items: center; text-align: left; font: inherit; color: var(--text); cursor: pointer;
-      background: transparent; border: 1px dashed rgba(255,255,255,0.18); border-radius: 16px; padding: 12px 14px; }
-    .device-icon { font-size: 20px; }
-    .device-panel { margin-top: 10px; }
-    .device-row { display: flex; gap: 14px; align-items: center; }
-    #device-qr { background: #fff; border-radius: 12px; padding: 6px; flex: none; width: 104px; height: 104px; }
-    .device-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-    .device-warn { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
-    .link-notice { font-size: 13px; color: var(--saffron); text-align: center; margin: 14px 0 0; }
-    /* Get the app */
-    .get-app { display: flex; align-items: center; gap: 14px; margin-top: 26px; padding: 16px; border-radius: 22px; text-decoration: none; color: var(--on-saffron);
-      background: linear-gradient(135deg, #FFC35E 0%, #FFB23F 55%, #FF9F1C 100%); box-shadow: 0 10px 30px rgba(255,166,40,0.18); }
-    .get-app-icon { width: 56px; height: 56px; flex: none; border-radius: 14px; box-shadow: 0 4px 12px rgba(27,19,6,0.25); }
-    .get-app-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-    .get-app-kicker { font-size: 10px; font-weight: 800; letter-spacing: .12em; opacity: .7; }
-    .get-app-title { font: 800 19px Outfit, sans-serif; letter-spacing: -0.01em; }
-    .get-app-sub { font-size: 13px; line-height: 1.35; opacity: .82; }
-    .get-app-cta { margin-left: auto; flex: none; background: var(--on-saffron); color: #FFE2B0; font-weight: 800; font-size: 14px; padding: 9px 16px; border-radius: 999px; }
-    .made-by { text-align: center; font-size: 12px; color: var(--muted); margin: 18px 0 0; letter-spacing: .01em; }
-    .made-by b { color: var(--text); font-weight: 600; }
-    .card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 20px; padding: 16px; }
-    .stack { display: flex; flex-direction: column; gap: 10px; }
-    .option { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--surface); border: 1.5px solid var(--hairline); border-radius: 20px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
-    .option.mine { border-color: var(--saffron); }
-    .option:disabled { cursor: default; }
-    .row { display: flex; align-items: center; gap: 12px; }
-    .tile { width: 44px; height: 44px; border-radius: 12px; flex: none; display: grid; place-items: center; font: 800 20px Outfit, sans-serif; }
-    .name { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
-    .row > div { min-width: 0; }
-    .linkish { background: none; border: 0; padding: 4px 0; color: var(--saffron); font: inherit; font-weight: 600; cursor: pointer; }
-    .sub { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-    .count { margin-left: auto; font: 800 22px Outfit, sans-serif; }
-    .bar { height: 8px; border-radius: 4px; background: #23232E; overflow: hidden; }
-    .bar > span { display: block; height: 100%; border-radius: 4px; background: #5C5A66; transition: width .4s ease; }
-    .lead .bar > span { background: var(--saffron); }
-    .lead .count { color: var(--saffron); }
-    .option.static { cursor: default; }
-    .option.ruled-out { opacity: .6; }
-    .pill.muted-pill { background: #2A2A35; color: var(--muted); }
-    .option.mine-pick { border-color: var(--saffron); }
-    .pill.soft { background: rgba(255,178,63,0.16); color: var(--saffron); }
-    .btn.primary.wide { width: 100%; }
-    .pill { display: inline-block; padding: 3px 7px; border-radius: 6px; background: var(--saffron); color: var(--on-saffron); font-size: 10px; font-weight: 800; letter-spacing: .06em; margin-left: 6px; vertical-align: 2px; }
-    .winner { background: var(--saffron); color: var(--on-saffron); border-radius: 26px; padding: 20px; }
-    .winner .label { font-size: 12px; font-weight: 800; letter-spacing: .1em; }
-    .winner h2 { font: 800 32px/1.05 Outfit, sans-serif; margin: 8px 0; }
-    .meet-line { margin: 2px 0 6px; font-weight: 700; color: var(--saffron); }
-    .filters-line { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: var(--saffron); }
-    .app-pitch { display: flex; gap: 12px; align-items: flex-start; margin-top: 14px; padding: 14px 16px; border-radius: 18px; background: var(--surface); font-size: 14px; }
-    .app-pitch b { display: block; margin-bottom: 2px; }
-    /* The spin reveal (same as the app's): names cycle and slow, then land. */
-    .reveal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; text-align: center;
-      padding: 24px; background: rgba(11, 11, 15, .94); cursor: pointer; animation: rv-fade .2s ease-out; }
-    .reveal .icon { font-size: 40px; line-height: 1; }
-    .reveal .label { margin: 14px 0 10px; font-size: 12px; font-weight: 800; letter-spacing: .14em; color: var(--saffron); }
-    .reveal .name { min-height: 2.3em; display: grid; place-items: center; overflow: hidden; }
-    .reveal .name span { display: block; max-width: 92vw; font: 800 30px/1.1 Outfit, sans-serif; color: var(--muted);
-      overflow-wrap: anywhere; animation: rv-in .16s ease-out; }
-    .reveal.landed .name span { font-size: 38px; color: var(--text); animation: rv-land .55s cubic-bezier(.3, 1.6, .5, 1); }
-    .reveal .skip { margin-top: 26px; font-size: 12px; color: var(--muted); }
-    @keyframes rv-fade { from { opacity: 0 } to { opacity: 1 } }
-    @keyframes rv-in { from { transform: translateY(55%); opacity: .55 } to { transform: none; opacity: 1 } }
-    @keyframes rv-land { from { transform: scale(.75); opacity: .3 } to { transform: none; opacity: 1 } }
-    @media (prefers-reduced-motion: reduce) { .reveal, .reveal .name span { animation: none !important; } }
-    .winner-map { height: 170px; border-radius: 22px; overflow: hidden; margin-top: 12px; background: #1F1F29; cursor: pointer; }
-    .btn { display: flex; align-items: center; justify-content: center; min-height: 52px; border-radius: 16px; border: 0; font: 700 15px 'DM Sans', sans-serif; text-decoration: none; cursor: pointer; }
-    .btn.primary { background: var(--saffron); color: var(--on-saffron); }
-    .btn { transition: transform .12s ease, opacity .12s ease; -webkit-tap-highlight-color: transparent; }
-    .btn:active:not(:disabled) { transform: scale(.97); opacity: .85; }
-    @media (prefers-reduced-motion: reduce) { .btn:active:not(:disabled) { transform: none; } }
-    .btn.light { background: var(--text); color: var(--night); }
-    .btn.ghost { background: var(--surface-high); color: var(--text); }
-    .btn:disabled { opacity: .5; }
-    /* Apple's place card (MapKit JS PlaceDetail) in a bottom sheet. */
-    .place-card { width: min(480px, 100vw); max-width: 100vw; height: min(88vh, 760px); max-height: 100vh; margin: auto auto 0; padding: 0;
-      border: 0; border-radius: 26px 26px 0 0; background: var(--surface); color: var(--text); overflow: hidden; }
-    .place-card::backdrop { background: rgba(0,0,0,.55); }
-    .place-card .pc-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; }
-    .place-card .pc-head b { font: 700 15px 'DM Sans', sans-serif; }
-    .place-card .pc-body { height: calc(100% - 56px); overflow: auto; }
-    label { font-weight: 600; display: block; margin-bottom: 8px; }
-    input { width: 100%; height: 50px; border-radius: 14px; border: 1px solid var(--hairline); background: var(--surface-high); color: var(--text); font: 600 16px 'DM Sans', sans-serif; padding: 0 14px; }
-    input:focus-visible, .option:focus-visible, .btn:focus-visible { outline: 2px solid var(--saffron); outline-offset: 2px; }
-    .error { color: var(--danger); }
-    .status-retry { background: none; border: 0; padding: 4px 0; margin-left: 4px; color: var(--saffron); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-    .status-retry:focus-visible { outline: 2px solid var(--saffron); outline-offset: 2px; border-radius: 4px; }
-    .code { font: 800 18px ui-rounded, Outfit, sans-serif; letter-spacing: .06em; }
-    footer { margin-top: 28px; font-size: 13px; color: var(--muted); text-align: center; }
-    .note { display: flex; gap: 10px; align-items: flex-start; background: rgba(255,178,63,0.14); border-radius: 18px; padding: 14px; margin-top: 14px; }
-    .note .by { font-size: 12px; color: var(--muted); margin-top: 2px; }
-    .rsvp { margin-top: 14px; }
-    .rsvp-count { font: 700 22px 'Outfit', 'DM Sans', sans-serif; }
-    .rsvp-deadline { font-size: 13px; font-weight: 600; margin-top: 4px; }
-    .rsvp-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-    .rsvp-actions .btn[aria-pressed="true"] { background: var(--saffron); color: var(--on-saffron); }
-    .rsvp-guests { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding: 6px 6px 6px 14px; background: var(--surface-high); border-radius: 14px; font-weight: 600; }
-    .stepper { display: flex; gap: 6px; }
-    .stepper button { width: 44px; height: 40px; border: 0; border-radius: 10px; background: var(--surface); color: var(--text); font: 700 20px 'DM Sans', sans-serif; cursor: pointer; }
-    .stepper button:disabled { opacity: .4; }
-    .rsvp-names { margin-top: 12px; font-size: 14px; }
-    .rsvp-names .who { font-size: 11px; font-weight: 800; letter-spacing: .08em; color: var(--muted); margin-top: 8px; }
-    .section-label { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 22px 0 10px; }
-    .breakdown { background: var(--surface); border: 1px solid var(--hairline); border-radius: 20px; padding: 0 14px; }
-    .breakdown .item { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
-    .breakdown .item + .item { border-top: 1px solid var(--hairline); }
-    .breakdown .tile { width: 36px; height: 36px; border-radius: 10px; font-size: 16px; }
-    .breakdown .count { font-size: 20px; }
-    .breakdown .won .count { color: var(--saffron); }
-    .breakdown .crown { color: var(--saffron); margin-left: 6px; font-size: 12px; }
-    .suggest-panel { margin-top: 10px; }
-    .result { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--surface-high); border: 1px solid var(--hairline); border-radius: 16px; padding: 10px 12px; display: flex; align-items: center; gap: 12px; }
-    .result:disabled { cursor: default; opacity: .55; }
-    .result .add { margin-left: auto; color: var(--saffron); font-weight: 700; font-size: 14px; white-space: nowrap; }
-    .result .tile { width: 36px; height: 36px; border-radius: 10px; font-size: 16px; }
-    .pick-map { height: 180px; border-radius: 16px; overflow: hidden; background: #1F1F29; }
-    .suggest-results { max-height: 360px; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
-    .list-label { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: -2px; }
-    .result.flash { border-color: var(--saffron); }
-    .result.not-allowed { opacity: .5; }
-    .result.skeleton { cursor: default; pointer-events: none; }
-    .result.skeleton .tile { background: #2A2A35; }
-    .result.skeleton .lines { flex: 1; display: flex; flex-direction: column; gap: 7px; }
-    .result.skeleton .lines span { display: block; height: 11px; border-radius: 6px; background: #2A2A35; width: 62%; }
-    .result.skeleton .lines span + span { width: 38%; height: 9px; }
-    .result.skeleton .tile, .result.skeleton .lines span { animation: sk-pulse 1.2s ease-in-out infinite; }
-    @keyframes sk-pulse { 50% { opacity: .45 } }
-    @media (prefers-reduced-motion: reduce) { .result.skeleton .tile, .result.skeleton .lines span { animation: none; } }
-    .pin-add { border: 0; border-radius: 10px; background: var(--saffron); color: var(--on-saffron); font: 700 13px 'DM Sans', sans-serif; padding: 6px 10px; margin-left: 6px; cursor: pointer; }
-    .pin-callout { display: flex; align-items: center; gap: 10px; max-width: 260px; padding: 10px 10px 10px 14px; border-radius: 16px; background: #1F1F29; color: #F7F4EE; box-shadow: 0 8px 24px rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.08); transform: translateY(-8px); }
-    .pin-callout .pc-text { min-width: 0; flex: 1; }
-    .pin-callout .pc-name { font: 700 15px/1.2 'DM Sans', sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .pin-callout .pc-sub { font: 500 12px/1.3 'DM Sans', sans-serif; color: #B9BCC4; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .pin-callout .pin-add { margin-left: 0; padding: 8px 14px; font-size: 14px; flex-shrink: 0; }
-    .pick-confirm { margin-top: 16px; border-color: rgba(255,178,63,0.35); background: rgba(255,178,63,0.08); }
-    .pick-confirm .pc-eyebrow { font-size: 11px; font-weight: 800; letter-spacing: .1em; color: var(--saffron); }
-    .pick-confirm .pc-head { font: 700 19px/1.2 Outfit, sans-serif; margin: 6px 0 4px; overflow-wrap: anywhere; }
-    .pick-confirm p { margin: 0 0 12px; font-size: 13px; }
-    .pick-confirm.pop { animation: pc-pop .45s cubic-bezier(.3, 1.5, .5, 1); }
-    @keyframes pc-pop { from { transform: scale(.94); opacity: .4 } to { transform: none; opacity: 1 } }
-    @media (prefers-reduced-motion: reduce) { .pick-confirm.pop { animation: none; } }
-    .omw { margin-top: 14px; }
-    .omw-line { font: 700 17px/1.3 'DM Sans', sans-serif; }
-    .omw-late { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; font-size: 13px; }
-    .chip { border: 0; border-radius: 999px; padding: 8px 12px; background: var(--surface-high); color: var(--text); font: 700 13px 'DM Sans', sans-serif; cursor: pointer; }
-    .chip[aria-pressed="true"] { background: var(--saffron); color: var(--on-saffron); }
-    .chip:disabled { opacity: .5; }
-    .omw-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
-    .omw-help { font-size: 12px; margin: 10px 0 0; }
-    /* Potluck: what's still needed, who's bringing what, extras. */
-    .potluck-hero { background: var(--surface-high); border: 1px solid var(--hairline); border-radius: 26px; padding: 20px; margin-top: 16px; }
-    .ph-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
-    .ph-label { font-size: 11px; font-weight: 800; letter-spacing: .14em; color: var(--saffron); }
-    .ph-count { font: 800 40px/1 Outfit, sans-serif; letter-spacing: -.03em; margin-top: 6px; }
-    .ph-when { text-align: right; font: 700 17px/1.2 Outfit, sans-serif; }
-    .ph-time { font: 500 13px 'DM Sans', sans-serif; color: var(--muted); margin-top: 2px; }
-    .ph-address { margin-top: 14px; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
-    .ph-progress-line { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 700; margin-top: 14px; }
-    .ph-needed { color: var(--muted); }
-    .ph-bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden; margin-top: 8px; }
-    .ph-bar span { display: block; height: 100%; background: var(--saffron); border-radius: 4px; transition: width .4s ease; }
-    .list-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 20px; padding: 0 14px; }
-    .pl-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
-    .pl-row + .pl-row { border-top: 1px solid var(--hairline); }
-    .pl-row .grow { flex: 1; min-width: 0; }
-    .pl-row.struck .name { text-decoration: line-through; color: var(--muted); }
-    .pl-claim { border: 0; border-radius: 12px; background: var(--saffron); color: var(--on-saffron); font: 700 14px 'DM Sans', sans-serif; padding: 9px 16px; min-height: 40px; cursor: pointer; flex: none; }
-    .pl-claim:disabled { opacity: .5; cursor: default; }
-    .pl-give { background: none; border: 0; color: var(--saffron); font: 700 14px 'DM Sans', sans-serif; padding: 8px 4px; min-height: 40px; cursor: pointer; flex: none; }
-    .pl-give:disabled { opacity: .5; }
-    .pl-claim:focus-visible, .pl-give:focus-visible { outline: 2px solid var(--saffron); outline-offset: 2px; }
-    .pl-two { display: flex; gap: 10px; flex: none; }
-    .pl-spot-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0 12px; border-top: 0; }
-    .pl-spot-form input { flex: 1 1 100%; min-width: 0; }
-    .pl-spot-form .linkish { flex: none; color: var(--muted); }
-    .dot { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font: 800 15px Outfit, sans-serif; color: #fff; flex: none; }
-    .pl-actions { display: flex; gap: 8px; margin-top: 12px; }
-    .pl-pill { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--hairline); background: var(--surface-high); color: var(--text); font: 600 13px 'DM Sans', sans-serif; text-decoration: none; white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-    .pl-pill[hidden] { display: none; }
-    .pl-pill svg { color: var(--saffron); flex: none; }
-    @media (max-width: 370px) { .pl-pill { font-size: 12px; gap: 4px; padding: 0 6px; } .pl-actions { gap: 6px; } }
-    .pl-pill:active { opacity: .8; }
-    .pl-pill:focus-visible { outline: 2px solid var(--saffron); outline-offset: 2px; }
-    #pl-extra { display: block; }
-    #pl-extra[hidden] { display: none; }
-    #pl-extra .section-label { display: block; }
-    .pl-extra-row { display: flex; gap: 8px; align-items: center; }
-    .pl-extra-row input { flex: 1; min-width: 0; margin: 0; }
-    .pl-extra-row .pl-claim { min-height: 48px; }
-    #pl-dup { margin-top: 8px; }
-    .pl-empty { padding: 14px 0; color: var(--muted); font-size: 14px; }
-    .dup { margin: 0; padding: 12px 14px; border-radius: 14px; background: rgba(255,178,63,.14); color: var(--saffron); font-size: 14px; font-weight: 600; }
-    [hidden] { display: none !important; }
-  </style>
+  <link rel="stylesheet" href="/app.css?v=1">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 </head>
@@ -302,10 +91,14 @@
     </section>
 
     <section id="potluck-step" hidden>
+      <div class="pl-head">
       <div class="section-label" style="margin:16px 0 0">Potluck</div>
       <h1 id="pl-title" style="margin-top:6px"></h1>
       <p class="muted" id="pl-hosts" style="margin:0"></p>
       <p class="muted" id="pl-you-row" style="margin:4px 0 0;font-size:13px" hidden><span id="pl-you"></span> <button class="linkish" id="pl-change-name" type="button">Not you? Change name</button></p>
+      </div>
+      <div class="pl-grid">
+      <div class="pl-side">
       <div class="potluck-hero">
         <div class="ph-top" id="pl-when-row">
           <div><div class="ph-label" id="pl-countdown-label">STARTS IN</div><div class="ph-count" id="pl-countdown"></div></div>
@@ -323,6 +116,57 @@
         <a class="pl-pill" id="pl-google-maps" target="_blank" rel="noopener" aria-label="Directions in Google Maps"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Google Maps</a>
         <button class="pl-pill" id="pl-calendar" type="button" hidden aria-label="Add to Calendar"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2zm12 8H5v9h14v-9z"/></svg>Calendar</button>
       </div>
+
+      <!-- Host tools: only the host and planners see these. -->
+      <div class="pl-host" id="pl-host" hidden>
+        <div class="card pl-invite" id="pl-invite">
+          <b class="pl-invite-title" id="pl-invite-title">Invite everyone</b>
+          <p class="muted pl-invite-sub" id="pl-invite-sub">Drop this link in Slack or a group text. It works on any phone or computer, no app needed.</p>
+          <div class="pl-link-row">
+            <input id="pl-invite-url" readonly aria-label="Link to this potluck">
+            <button class="pl-claim" id="pl-invite-copy" type="button">Copy</button>
+          </div>
+          <div class="pl-host-btns">
+            <button class="btn ghost" id="pl-invite-slack" type="button">Copy for Slack</button>
+            <button class="btn ghost" id="pl-invite-share" type="button" hidden>Share…</button>
+          </div>
+        </div>
+        <div class="pl-host-tools">
+          <button class="pl-pill" id="pl-list-toggle" type="button" aria-pressed="false">Edit list</button>
+          <button class="pl-pill" id="pl-edit-open" type="button">Edit details</button>
+          <button class="pl-pill pl-danger" id="pl-end-open" type="button" hidden>End potluck</button>
+        </div>
+        <form class="card pl-edit stack" id="pl-edit" hidden>
+          <div id="pl-edit-title-row">
+            <label for="pl-edit-title">Name</label>
+            <input id="pl-edit-title" maxlength="60">
+          </div>
+          <div class="np-two">
+            <div><label for="pl-edit-date">Date</label><input id="pl-edit-date" type="date" required></div>
+            <div><label for="pl-edit-time">Time</label><input id="pl-edit-time" type="time" required></div>
+          </div>
+          <div><label for="pl-edit-address">Where</label><input id="pl-edit-address" maxlength="200"></div>
+          <div><label for="pl-edit-note">Note for everyone</label><input id="pl-edit-note" maxlength="200" placeholder="Optional"></div>
+          <label class="np-toggle"><input type="checkbox" id="pl-edit-extras"><span><b>Guests can add their own</b></span></label>
+          <p class="error" id="pl-edit-error" role="alert" hidden></p>
+          <div class="pl-host-btns">
+            <button class="btn primary" id="pl-edit-save" type="submit">Save</button>
+            <button class="btn ghost" id="pl-edit-cancel" type="button">Cancel</button>
+          </div>
+        </form>
+        <div class="card pl-end" id="pl-end" hidden role="alertdialog" aria-labelledby="pl-end-q">
+          <b id="pl-end-q">End this potluck for everyone?</b>
+          <p class="muted" style="margin:6px 0 12px;font-size:13px">The list and the link stop working for everyone. This can’t be undone.</p>
+          <div class="pl-host-btns">
+            <button class="btn pl-end-yes" id="pl-end-yes" type="button">End for everyone</button>
+            <button class="btn ghost" id="pl-end-no" type="button">Cancel</button>
+          </div>
+        </div>
+      </div>
+      <!-- Wide screens: the personal link and app card sit in this column. -->
+      <div id="pl-side-extras"></div>
+      </div>
+      <div class="pl-main">
       <p class="error" id="pl-error" role="alert" style="margin:14px 0 0" hidden></p>
       <div id="pl-needed-wrap">
         <div class="section-label">Still needed</div>
@@ -347,6 +191,8 @@
       <div class="note" id="pl-note" hidden>
         <span aria-hidden="true">💬</span>
         <div><div id="pl-note-text" style="font-weight:600"></div><div class="by" id="pl-note-by"></div></div>
+      </div>
+      </div>
       </div>
     </section>
 
@@ -465,6 +311,6 @@
     <p class="made-by">Tablewhere · Created by <b>Chip Mullins</b></p>
   </main>
 
-  <script type="module" src="/app.js?v=55"></script>
+  <script type="module" src="/app.js?v=56"></script>
 </body>
 </html>

@@ -696,6 +696,126 @@ await test("Potluck with no list: everyone says what they're bringing", async ()
 });
 
 // ---------------------------------------------------------------------------
+// Hosting on the web (/potluck, then host tools on the potluck page)
+
+await test("Plan a potluck: creates it like the app does and opens it as the host", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { path: "/potluck" });
+  await page.waitForSelector("#np-form");
+  await page.fill("#np-name", "Chip");
+  await page.fill("#np-title", "Team potluck");
+  await page.fill("#np-address", "Break room");
+  await page.fill("#np-item", "Main dish");
+  await page.press("#np-item", "Enter");
+  await page.click("text=+ Desserts");
+  await page.selectOption(".np-spots >> nth=1", "3");
+  await page.click("#np-create");
+  await page.waitForURL(/\/v\/[A-Za-z0-9]+$/);
+  const id = page.url().split("/v/")[1];
+  const s = await page.evaluate((id) => window.__fake.get(`sessions/${id}`), id);
+  assert(s && s.mode === "potluck" && s.status === "open" && s.createdBy === "web-user" && s.createdByName === "Chip", JSON.stringify(s));
+  assert(s.title === "Team potluck" && s.address === "Break room" && s.allowsExtras === true && s.meetTime?.__ts > Date.now(), "fields");
+  assert(typeof s.meetTimeLabel === "string" && s.joinCode.length === 6 && Array.isArray(s.options) && s.options.length === 0, "label + code");
+  const code = await page.evaluate((c) => window.__fake.get(`joinCodes/${c}`), s.joinCode);
+  assert(code?.sessionId === id, "join code");
+  const items = await page.evaluate((id) => [...window.__fake.docs.entries()].filter(([p]) => p.startsWith(`sessions/${id}/items/`)).map(([, d]) => d), id);
+  assert(items.length === 2 && items.find((i) => i.name === "Desserts")?.spots === 3 && !items.find((i) => i.name === "Main dish").spots, JSON.stringify(items));
+  assert(items.every((i) => i.addedByID === "web-user" && i.status === "needed" && i.extra === false), "items as host");
+  // Opens as the host, with the invite ready to share.
+  await page.waitForSelector("#pl-host:not([hidden])");
+  assert((await page.textContent("#pl-invite-title")).includes("ready"), "ready card");
+  assert((await page.inputValue("#pl-invite-url")).endsWith(`/v/${id}`), "invite link");
+  assert(!page.url().includes("new=1"), "drops ?new=1");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Plan a potluck: no list means guests add their own, and a past time is caught", async () => {
+  const { page, context } = await openPlan(browser, base, { path: "/potluck" });
+  await page.waitForSelector("#np-form");
+  assert(await page.isDisabled("#np-extras") && await page.isChecked("#np-extras"), "forced on with no list");
+  await page.fill("#np-name", "Chip");
+  await page.fill("#np-title", "Lunch");
+  await page.fill("#np-date", "2020-01-01");
+  await page.click("#np-create");
+  await page.waitForSelector("#np-error:not([hidden])");
+  assert((await page.textContent("#np-error")).includes("already passed"), "past");
+  await context.close();
+});
+
+const hostSeed = () => {
+  const seed = categorySeed();
+  seed.session.createdBy = "web-user";
+  seed.members["web-user"] = { id: "web-user", name: "Sam" };
+  return seed;
+};
+
+await test("Hosting: guests don't see host tools", async () => {
+  const { page, context } = await openPlan(browser, base, { setup: setupScript(categorySeed()), storage: named });
+  await page.waitForSelector("#potluck-step:not([hidden])");
+  assert(await page.isHidden("#pl-host"), "no host tools for guests");
+  await context.close();
+});
+
+await test("Hosting: add to the list with ×N, change spots, remove a category and its spots", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(hostSeed()), storage: named });
+  await page.waitForSelector("#pl-host:not([hidden])");
+  await page.click("#pl-list-toggle");
+  await page.fill("#pl-add-input", "Drinks");
+  await page.selectOption("#pl-add-spots", "4");
+  await page.click("#pl-add-form .pl-claim");
+  await page.waitForFunction(() => [...window.__fake.docs.values()].some((d) => d.name === "Drinks" && d.spots === 4 && d.addedByID === "web-user"));
+  // Desserts × 3 → × 5.
+  await page.selectOption("[data-spots-for='desserts']", "5");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/items/desserts")?.spots === 5);
+  // Removing Desserts takes Jess's and Rob's spots with it (they hear about it).
+  await page.click("[data-remove-item='desserts']");
+  await page.waitForFunction(() => !window.__fake.get("sessions/s1/items/desserts") && !window.__fake.get("sessions/s1/items/d1") && !window.__fake.get("sessions/s1/items/d2"));
+  const stamped = await page.evaluate(() => window.__fake.writes.filter((w) => w.data?.removedByID === "web-user").map((w) => w.path));
+  assert(stamped.includes("sessions/s1/items/d1") && stamped.includes("sessions/s1/items/d2"), JSON.stringify(stamped));
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Hosting: edit details, copy for Slack, and end the potluck", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(hostSeed()), storage: named });
+  await page.waitForSelector("#pl-host:not([hidden])");
+  await page.click("#pl-edit-open");
+  await page.fill("#pl-edit-address", "Conference room B");
+  await page.fill("#pl-edit-title", "Christmas lunch");
+  await page.click("#pl-edit-save");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1")?.address === "Conference room B");
+  const s = await page.evaluate(() => window.__fake.get("sessions/s1"));
+  assert(s.title === "Christmas lunch" && typeof s.meetTimeLabel === "string", JSON.stringify(s));
+  await page.waitForSelector("#pl-edit", { state: "hidden" });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.click("#pl-invite-slack");
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  assert(text.startsWith("*Christmas lunch*") && text.includes("/v/s1"), text);
+  await page.click("#pl-end-open");
+  await page.click("#pl-end-yes");
+  await page.waitForFunction(() => !window.__fake.get("sessions/s1"));
+  const left = await page.evaluate(() => [...window.__fake.docs.keys()].filter((p) => p.startsWith("sessions/s1/items/") || p.startsWith("sessions/s1/members/")));
+  assert(!left.length, `left behind: ${left.join(", ")}`);
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Desktop: the potluck goes two columns, with the app card in the side column", async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const { page, errors } = await openPlan(browser, base, { context, setup: setupScript(categorySeed()), storage: named });
+  await page.waitForSelector("#potluck-step:not([hidden])");
+  await page.waitForFunction(() => document.body.classList.contains("potluck-wide"));
+  assert(await page.evaluate(() => document.getElementById("get-app").parentElement.id === "pl-side-extras"), "app card in side column");
+  const [side, main] = await page.evaluate(() => [".pl-side", ".pl-main"].map((s) => document.querySelector(s).getBoundingClientRect().left));
+  assert(main > side + 300, `columns: ${side} ${main}`);
+  await page.setViewportSize({ width: 420, height: 900 });
+  await page.waitForFunction(() => !document.body.classList.contains("potluck-wide"));
+  assert(await page.evaluate(() => document.getElementById("get-app").parentElement.tagName === "MAIN"), "back under the list on a phone");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+// ---------------------------------------------------------------------------
 // The same you on every device (1.4)
 
 await test("Personal link: opens as you, with your name, and drops the secret from the address", async () => {

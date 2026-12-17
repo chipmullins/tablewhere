@@ -9,6 +9,7 @@ import {
 import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine } from "./food-filters.js?v=46";
 import { findApplePlace, ensurePlaceDetail, showPlaceDetail } from "./place-card.js?v=1";
 import { foursquareNear, applyFoursquare } from "./fsq-labels.js?v=2";
+import { meetTimeLabel, inputDate, inputTime } from "./meet-label.js?v=1";
 
 const $ = (id) => document.getElementById(id);
 const sections = ["loading", "error", "name-step", "vote-step", "decided-step", "potluck-step"];
@@ -108,9 +109,13 @@ async function refreshRuledOut() {
 
 const sessionId = (location.pathname.match(/^\/v\/([^/]+)/) || [])[1];
 if (!sessionId) {
-  fail("This link is missing part of its address. Ask whoever sent it to share it again.");
+  // The home page: plan a potluck.
+  location.replace("/potluck");
   throw new Error("No session id");
 }
+// Just made on /potluck: show the host "Your potluck is ready" (once).
+const justCreated = new URLSearchParams(location.search).get("new") === "1";
+if (justCreated) history.replaceState(null, "", location.pathname + location.hash);
 
 // Loaded dynamically so a missing config shows a message instead of hanging on "Loading…".
 let firebaseConfig;
@@ -407,7 +412,7 @@ function joinsOnName() {
 
 let autoJoining = false;
 async function autoJoin() {
-  if (autoJoining || !uid || !membersLoaded || !joinsOnName()) return;
+  if (endingNow || autoJoining || !uid || !membersLoaded || !joinsOnName()) return;
   if (members.some((m) => m.id === uid)) return;
   const name = myName();
   if (!name) return;
@@ -2477,7 +2482,7 @@ function renderPotluck() {
     lock.textContent = "🔒 The potluck has started, so the list is locked.";
     needed.append(lock);
   }
-  if (!board.stillNeeded.length && !locked) {
+  if (!board.stillNeeded.length && !locked && !editingList) {
     const empty = document.createElement("div");
     empty.className = "pl-empty";
     empty.textContent = board.listed.length ? "Everything’s claimed. Nice." : "The host hasn’t added what’s needed yet. Check back soon.";
@@ -2492,7 +2497,8 @@ function renderPotluck() {
         : taken ? `${taken} of ${item.spots} · ${open} ${open === 1 ? "spot" : "spots"} open` : `${item.spots} spots open`;
       needed.append(potluckRow({
         name: item.name, sub,
-        action: locked || spotFormFor === item.id ? null
+        action: editingList ? hostControls(item)
+          : locked || spotFormFor === item.id ? null
           : actionButton("Claim", "pl-claim", { spot: item.id }, potluckBusy.has(item.id), `Claim a spot in ${item.name}`),
       }));
       if (spotFormFor === item.id && !locked) needed.append(spotForm(item));
@@ -2501,7 +2507,8 @@ function renderPotluck() {
     needed.append(potluckRow({
       name: item.name,
       sub: locked ? "Nobody claimed it" : "Up for grabs",
-      action: locked ? null : actionButton("Claim", "pl-claim", { claim: item.id }, potluckBusy.has(item.id), `Claim ${item.name}`),
+      action: editingList ? hostControls(item)
+        : locked ? null : actionButton("Claim", "pl-claim", { claim: item.id }, potluckBusy.has(item.id), `Claim ${item.name}`),
     }));
   }
 
@@ -2529,6 +2536,8 @@ function renderPotluck() {
     } else if (mine && !locked) {
       action = actionButton("Not bringing", "pl-give", { give: item.id }, potluckBusy.has(item.id), `Not bringing ${item.name}`);
     }
+    // Editing the list: hosts can take a claimed dish off (not someone's spot or extra).
+    if (editingList && !item.spotOf && !item.extra) action = hostControls(item);
     bringing.append(potluckRow({ name: dishLabel(item), sub: parts.filter(Boolean).join(" · "), dot: who, action }));
     if (spotFormFor === item.id && mine && !locked) bringing.append(spotForm(categoryOf(item), item));
   }
@@ -2554,8 +2563,269 @@ function renderPotluck() {
   $("pl-note").hidden = !note;
   $("pl-note-text").textContent = note;
   $("pl-note-by").textContent = note ? `— ${personName(session.createdBy, session.createdByName) || "the host"}` : "";
+  renderHost(board, locked);
   show("potluck-step");
+  placeSideExtras();
 }
+
+// MARK: Hosting on the web
+
+let editingList = false;
+let editingDetails = false;
+let endingPotluck = false;
+
+function amHost() {
+  return !!session && !!uid && (session.createdBy === uid || (session.hosts || []).includes(uid));
+}
+function amCreator() { return !!session && session.createdBy === uid; }
+function planURL() { return `${location.origin}/v/${sessionId}`; }
+
+function renderHost(board, locked) {
+  const host = amHost();
+  $("pl-host").hidden = !host;
+  if (!host) { editingList = false; return; }
+  document.body.classList.add("is-host");
+  $("pl-invite-url").value = planURL();
+  $("pl-invite-share").hidden = typeof navigator.share !== "function";
+  if (justCreated) {
+    $("pl-invite-title").textContent = "Your potluck is ready 🎉";
+    $("pl-invite-sub").textContent = "Drop this link in Slack or a group text. To manage it from your phone too, use “On another device?” below.";
+  }
+  $("pl-list-toggle").setAttribute("aria-pressed", String(editingList));
+  $("pl-list-toggle").textContent = editingList ? "Done editing" : "Edit list";
+  $("pl-end-open").hidden = !amCreator();
+  $("pl-edit").hidden = !editingDetails;
+  $("pl-end").hidden = !endingPotluck;
+  $("pl-edit-title-row").hidden = !amCreator();
+  // Editing: the list always shows, with a row to add to it.
+  if (editingList) {
+    $("pl-needed-wrap").hidden = false;
+    $("pl-needed").append(addToListForm());
+  }
+}
+
+/** ×N and Remove, for a host editing the list. */
+function hostControls(item) {
+  const wrap = document.createElement("span");
+  wrap.className = "pl-host-row";
+  const claimedPlain = !isCategory(item) && !!item.claimedByID;
+  if (!claimedPlain) {
+    const taken = isCategory(item) ? spotsIn(item).length : 0;
+    wrap.append(spotsSelect(isCategory(item) ? item.spots : 1, `How many people bring ${item.name}`, item.id, Math.max(1, taken)));
+  }
+  const remove = actionButton("Remove", "pl-give", { removeItem: item.id }, potluckBusy.has(item.id), `Remove ${item.name}`);
+  wrap.append(remove);
+  return wrap;
+}
+
+function spotsSelect(value, label, itemId = null, min = 1) {
+  const select = document.createElement("select");
+  select.className = "np-spots" + (value > 1 ? " on" : "");
+  select.setAttribute("aria-label", label);
+  if (itemId) select.dataset.spotsFor = itemId;
+  for (let n = 1; n <= 20; n++) {
+    const o = document.createElement("option");
+    o.value = String(n);
+    o.textContent = `×${n}`;
+    // A category can't drop below the spots people already took (1 takes it back to a single dish).
+    o.disabled = n < min && n !== value;
+    if (n === value) o.selected = true;
+    select.append(o);
+  }
+  return select;
+}
+
+function addToListForm() {
+  const form = document.createElement("form");
+  form.className = "pl-add-row";
+  form.id = "pl-add-form";
+  const input = document.createElement("input");
+  input.id = "pl-add-input";
+  input.maxLength = 60;
+  input.placeholder = "Add a dish, or a category like “Desserts”";
+  input.autocomplete = "off";
+  input.value = addDraft;
+  input.addEventListener("input", () => { addDraft = input.value; });
+  const spots = spotsSelect(addSpots, "How many people bring it");
+  spots.id = "pl-add-spots";
+  spots.addEventListener("change", () => { addSpots = Number(spots.value); spots.classList.toggle("on", addSpots > 1); });
+  const add = document.createElement("button");
+  add.className = "pl-claim";
+  add.type = "submit";
+  add.textContent = potluckBusy.has("add") ? "…" : "Add";
+  add.disabled = potluckBusy.has("add");
+  form.append(input, spots, add);
+  return form;
+}
+let addDraft = "";
+let addSpots = 1;
+
+async function hostWork(key, work) {
+  potluckBusy.add(key);
+  renderPotluck();
+  try { await work(); potluckError(""); }
+  catch (error) { console.error(error); potluckError("That didn’t save. Check your connection and try again."); }
+  finally { potluckBusy.delete(key); renderPotluck(); }
+}
+
+async function addToList() {
+  const name = cleanDish(addDraft);
+  if (!name) return;
+  if (items.filter((i) => i.status === "needed" && !i.spotOf).length >= 40) { potluckError("The list is full (40 items)."); return; }
+  const spots = addSpots;
+  addDraft = "";
+  addSpots = 1;
+  await hostWork("add", async () => {
+    await ensureJoined();
+    const id = newItemId();
+    const data = { id, name, addedBy: dishName(), addedByID: uid, status: "needed", extra: false, createdAt: new Date(), changedByID: uid };
+    if (spots > 1) data.spots = spots;
+    await setDoc(doc(sessionRef, "items", id), data);
+  });
+  $("pl-add-input")?.focus();
+}
+
+async function setSpots(itemId, count) {
+  const item = items.find((i) => i.id === itemId);
+  if (!item) return;
+  await hostWork(itemId, () => updateDoc(doc(sessionRef, "items", itemId), {
+    spots: count > 1 ? count : deleteField(), changedByID: uid,
+  }));
+}
+
+async function removeFromList(itemId) {
+  const item = items.find((i) => i.id === itemId);
+  if (!item) return;
+  await hostWork(itemId, async () => {
+    // Whoever was bringing it (or had a spot in it) hears it's off the list.
+    const gone = isCategory(item) ? [...items.filter((i) => i.spotOf === item.id), item] : [item];
+    for (const it of gone) {
+      const ref = doc(sessionRef, "items", it.id);
+      if (it.claimedByID && it.claimedByID !== uid) await updateDoc(ref, { removedByID: uid });
+      await deleteDoc(ref);
+    }
+  });
+}
+
+function openDetails() {
+  const meet = toDate(session.meetTime) || new Date();
+  $("pl-edit-title").value = session.title || "";
+  $("pl-edit-date").value = inputDate(meet);
+  $("pl-edit-time").value = inputTime(meet);
+  $("pl-edit-address").value = session.address || "";
+  $("pl-edit-note").value = session.note || "";
+  $("pl-edit-extras").checked = session.allowsExtras === true;
+  $("pl-edit-error").hidden = true;
+  editingDetails = true;
+  endingPotluck = false;
+  renderPotluck();
+  $("pl-edit-date").focus();
+}
+
+async function saveDetails(event) {
+  event.preventDefault();
+  const when = new Date(`${$("pl-edit-date").value}T${$("pl-edit-time").value}`);
+  const fail = (text) => { $("pl-edit-error").textContent = text; $("pl-edit-error").hidden = false; };
+  if (Number.isNaN(when.getTime())) return fail("Pick a date and time.");
+  const note = $("pl-edit-note").value.trim().slice(0, 200);
+  const changes = {
+    meetTime: when, meetTimeLabel: meetTimeLabel(when),
+    address: $("pl-edit-address").value.replace(/\s+/g, " ").trim().slice(0, 200),
+    note: note || deleteField(),
+    allowsExtras: $("pl-edit-extras").checked,
+  };
+  const title = cleanDish($("pl-edit-title").value);
+  if (amCreator() && title && title !== session.title) changes.title = title;
+  $("pl-edit-save").disabled = true;
+  try {
+    await updateDoc(sessionRef, changes);
+    editingDetails = false;
+    renderPotluck();
+  } catch (error) {
+    console.error(error);
+    fail("That didn’t save. Check your connection and try again.");
+  } finally { $("pl-edit-save").disabled = false; }
+}
+
+let endingNow = false;   // ending: don't join again while everyone's removed
+async function endPotluck() {
+  endingNow = true;
+  $("pl-end-yes").disabled = true;
+  $("pl-end-yes").textContent = "Ending…";
+  try {
+    for (const it of items) await deleteDoc(doc(sessionRef, "items", it.id));
+    for (const r of rsvps) await deleteDoc(doc(sessionRef, "rsvps", r.userID)).catch(() => {});
+    for (const v of votes) await deleteDoc(doc(sessionRef, "votes", v.voterID)).catch(() => {});
+    for (const e of etas) await deleteDoc(doc(sessionRef, "eta", e.userID)).catch(() => {});
+    for (const m of members.filter((m) => m.id !== uid)) await deleteDoc(doc(sessionRef, "members", m.id));
+    await deleteDoc(doc(sessionRef, "members", uid)).catch(() => {});
+    if (session.joinCode) await deleteDoc(doc(db, "joinCodes", session.joinCode)).catch(() => {});
+    await deleteDoc(sessionRef);
+  } catch (error) {
+    console.error(error);
+    $("pl-end-yes").disabled = false;
+    $("pl-end-yes").textContent = "End for everyone";
+    endingNow = false;
+    potluckError("Couldn’t end it. Check your connection and try again.");
+  }
+}
+
+function inviteText() {
+  const meet = toDate(session.meetTime);
+  const when = meet ? meet.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  const where = (session.address || "").trim();
+  const head = [`*${session.title || "Potluck"}*`, when, where].filter(Boolean).join(" · ");
+  return `${head}\nClaim what you’re bringing (no app needed): ${planURL()}`;
+}
+
+async function copyText(text, button, done = "Copied") {
+  const label = button.textContent;
+  try { await navigator.clipboard.writeText(text); button.textContent = done; }
+  catch { window.prompt("Copy this:", text); return; }
+  setTimeout(() => { button.textContent = label; }, 2000);
+}
+
+function wireHost() {
+  $("pl-invite-copy").addEventListener("click", () => copyText(planURL(), $("pl-invite-copy")));
+  $("pl-invite-url").addEventListener("focus", () => $("pl-invite-url").select());
+  $("pl-invite-slack").addEventListener("click", () => copyText(inviteText(), $("pl-invite-slack"), "Copied. Paste it in Slack"));
+  $("pl-invite-share").addEventListener("click", () => {
+    navigator.share({ title: session.title || "Potluck", text: "Claim what you’re bringing:", url: planURL() }).catch(() => {});
+  });
+  $("pl-list-toggle").addEventListener("click", () => { editingList = !editingList; spotFormFor = null; renderPotluck(); if (editingList) $("pl-add-input")?.focus(); });
+  $("pl-edit-open").addEventListener("click", () => (editingDetails ? (editingDetails = false, renderPotluck()) : openDetails()));
+  $("pl-edit-cancel").addEventListener("click", () => { editingDetails = false; renderPotluck(); });
+  $("pl-edit").addEventListener("submit", saveDetails);
+  $("pl-end-open").addEventListener("click", () => { endingPotluck = !endingPotluck; editingDetails = false; renderPotluck(); });
+  $("pl-end-no").addEventListener("click", () => { endingPotluck = false; renderPotluck(); });
+  $("pl-end-yes").addEventListener("click", endPotluck);
+  $("pl-needed").addEventListener("submit", (event) => {
+    if (event.target.id !== "pl-add-form") return;
+    event.preventDefault();
+    event.stopPropagation();
+    addToList();
+  });
+  $("potluck-step").addEventListener("change", (event) => {
+    const select = event.target.closest("[data-spots-for]");
+    if (select) setSpots(select.dataset.spotsFor, Number(select.value));
+  });
+}
+
+// Wide screens: the personal link, app card and footer go in the side column.
+const wide = window.matchMedia("(min-width: 960px)");
+const sideExtras = ["device-link", "link-notice", "get-app", "footer"];
+function placeSideExtras() {
+  const toSide = wide.matches && isPotluck() && !$("potluck-step").hidden;
+  document.body.classList.toggle("potluck-wide", toSide);
+  const madeBy = document.querySelector("main > .made-by") || document.querySelector(".made-by");
+  for (const id of sideExtras) {
+    const node = $(id);
+    if (!node) continue;
+    if (toSide && node.parentElement !== $("pl-side-extras")) $("pl-side-extras").append(node);
+    if (!toSide && node.parentElement === $("pl-side-extras")) madeBy.before(node);
+  }
+}
+wide.addEventListener?.("change", placeSideExtras);
 
 function potluckError(text) {
   $("pl-error").textContent = text;
@@ -2779,6 +3049,8 @@ function wirePotluck() {
     if (claim) return claimItem(claim.dataset.claim);
     const give = event.target.closest("[data-give]");
     if (give) return giveBackItem(give.dataset.give);
+    const removeItem = event.target.closest("[data-remove-item]");
+    if (removeItem) return removeFromList(removeItem.dataset.removeItem);
     const spot = event.target.closest("[data-spot]");
     if (spot) { spotFormFor = spot.dataset.spot; renderPotluck(); $("pl-spot-input")?.focus(); return; }
     const edit = event.target.closest("[data-edit-spot]");
@@ -2799,6 +3071,7 @@ function wirePotluck() {
   });
   $("pl-extra-input").addEventListener("input", updateDuplicate);
   $("pl-calendar").addEventListener("click", potluckCalendar);
+  wireHost();
   $("pl-change-name").addEventListener("click", () => {
     store.remove(NAME_KEY);
     store.remove(sessionNameKey());

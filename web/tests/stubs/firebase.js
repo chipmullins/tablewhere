@@ -19,6 +19,7 @@ function revive(v) {
 const parentOf = (path) => path.split("/").slice(0, -1).join("/");
 
 function notify() {
+  persist();
   for (const l of listeners) fire(l);
 }
 function fire(l) {
@@ -68,8 +69,15 @@ window.__fake = {
   uid: "web-user",
   denyWrites: null,
 };
+// What this tab wrote before a page load (Plan a potluck → the new potluck page).
+try {
+  for (const [path, data] of JSON.parse(sessionStorage.getItem("__fakeDocs") || "[]")) docs.set(path, data);
+} catch { /* no storage */ }
 // Data the test put in place before the page loaded.
 for (const [path, data] of Object.entries(window.__seed || {})) docs.set(path, clone(data));
+function persist() {
+  try { sessionStorage.setItem("__fakeDocs", JSON.stringify([...docs.entries()])); } catch { /* no storage */ }
+}
 
 // --- firebase-app
 export function initializeApp(config) { return { config }; }

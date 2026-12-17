@@ -19,10 +19,11 @@ export async function loadPlaywright() {
 }
 
 export function serve() {
-  const types = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".json": "application/json" };
+  const types = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".json": "application/json", ".css": "text/css" };
   const server = http.createServer((req, res) => {
     let path = decodeURIComponent(new URL(req.url, "http://x").pathname);
     if (path.startsWith("/v/")) path = "/index.html";
+    if (path === "/potluck") path = "/potluck.html";
     if (path === "/firebase-config.js") {
       res.writeHead(200, { "content-type": "text/javascript" });
       return res.end('export const firebaseConfig = { projectId: "test" };');
@@ -36,7 +37,7 @@ export function serve() {
 }
 
 /** A new page with the stubs routed in. `before` runs in the page before app.js (seed data there). */
-export async function openPlan(browser, base, { id = "s1", setup = "", storage = {}, context: existing, geo = null, query = "", callables = "" } = {}) {
+export async function openPlan(browser, base, { id = "s1", setup = "", storage = {}, context: existing, geo = null, query = "", callables = "", path = null } = {}) {
   const context = existing || await browser.newContext({
     viewport: { width: 420, height: 900 },
     ...(geo ? { geolocation: geo, permissions: ["geolocation"] } : {}),
@@ -56,7 +57,7 @@ export async function openPlan(browser, base, { id = "s1", setup = "", storage =
   if (setup) await page.addInitScript(setup);
   // Callable functions, as JS source: window.__callables = { name: (data) => result }.
   if (callables) await page.addInitScript(`window.__callables = ${callables};`);
-  await page.goto(`${base}/v/${id}${query}`);
+  await page.goto(path ? `${base}${path}` : `${base}/v/${id}${query}`);
   return { page, context, errors };
 }
 
