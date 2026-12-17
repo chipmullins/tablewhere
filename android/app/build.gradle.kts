@@ -20,7 +20,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = "1.4.0"
         // Where invite links and the web vote page live (same as iOS AppConfig.webHost).
         buildConfigField("String", "WEB_HOST", "\"forkroad-app.web.app\"")
         buildConfigField("boolean", "HAS_FIREBASE", file("google-services.json").exists().toString())
