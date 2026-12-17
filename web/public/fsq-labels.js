@@ -1,5 +1,6 @@
 // Cuisine labels from Foursquare OS Places (Apache 2.0), served as static
-// tiles at /fsq/v1/ (built by tools/fsq/build-tiles.mjs). Apple says only
+// tiles at https://tablewhere-cuisine.web.app/fsq/v1/ (refreshed monthly by
+// .github/workflows/cuisine-tiles.yml), or the older copy at /fsq/v1/. Apple says only
 // "Restaurant" for most places; when one of our results matches a Foursquare
 // place, it gets that place's cuisine (rules in fsq-match.js).
 //
@@ -7,15 +8,27 @@
 // so outside the covered area this costs one small request and does nothing.
 import { tilesFor, bestMatch, gridIndex, relabel, FAST_FOOD } from "./fsq-match.js?v=2";
 
-const BASE = "/fsq/v1/";
+// Its own site first; then the copy on this site (until that one exists).
+const BASES = ["https://tablewhere-cuisine.web.app/fsq/v1/", "/fsq/v1/"];
+let BASE = BASES[0];
 let index;                        // Promise<{ labels, tiles: Set } | null>
 const tiles = new Map();          // key → Promise<places[]>
 
-function loadIndex() {
-  index ??= fetch(`${BASE}index.json`)
+function fetchIndex(base) {
+  return fetch(`${base}index.json`, { cache: "no-cache" })
     .then((r) => (r.ok ? r.json() : null))
     .then((data) => (data && data.v === 1 && Array.isArray(data.tiles) ? { labels: data.labels || [], tiles: new Set(data.tiles) } : null))
     .catch(() => null);
+}
+
+function loadIndex() {
+  index ??= (async () => {
+    for (const base of BASES) {
+      const found = await fetchIndex(base);
+      if (found) { BASE = base; return found; }
+    }
+    return null;
+  })();
   return index;
 }
 

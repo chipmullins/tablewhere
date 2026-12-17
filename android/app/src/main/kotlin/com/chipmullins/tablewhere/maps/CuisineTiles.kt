@@ -22,8 +22,8 @@ import kotlin.math.max
 
 /**
  * Cuisine labels from Foursquare OS Places (Apache 2.0), served as static
- * tiles at https://forkroad-app.web.app/fsq/v1/ (built by
- * tools/fsq/build-tiles.mjs).
+ * tiles at https://tablewhere-cuisine.web.app/fsq/v1/ (refreshed monthly by
+ * .github/workflows/cuisine-tiles.yml), or the older copy on the main site.
  *
  * Apple says only "Restaurant" for most places. When a search result matches
  * a Foursquare place (`CuisineMatch`), it gets that place's cuisine. Tiles
@@ -31,7 +31,9 @@ import kotlin.math.max
  * outside the covered area this costs one small request and does nothing.
  */
 object CuisineTiles {
-    private const val BASE = "${MAPKIT_BASE_URL}fsq/v1/"
+    /** Its own site, refreshed monthly; then the copy on the main site (until that site exists). */
+    private val BASES = listOf("https://tablewhere-cuisine.web.app/fsq/v1/", "${MAPKIT_BASE_URL}fsq/v1/")
+    @Volatile private var BASE = BASES[0]
     private val http = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build()
     private val mutex = Mutex()
 
@@ -66,18 +68,21 @@ object CuisineTiles {
     }
 
     private suspend fun loadIndex(): Index? = mutex.withLock {
-        index ?: runCatching {
-            http.newCall(Request.Builder().url("${BASE}index.json").cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { res ->
-                if (!res.isSuccessful) { Log.w(TAG, "index: HTTP ${res.code}"); return@use null }
-                val json = JSONObject(res.body.string())
-                if (json.optInt("v") != 1) return@use null
-                val labels = json.optJSONArray("labels")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
-                val keys = json.getJSONArray("tiles").let { a -> List(a.length()) { a.getString(it) }.toSet() }
-                Log.i(TAG, "index: ${keys.size} tiles")
-                Index(labels, keys)
-            }
-        }.onFailure { Log.w(TAG, "index failed: ${it.message}") }.getOrNull().also { index = it }      // null (offline): try again next search
+        index ?: BASES.firstNotNullOfOrNull { base -> fetchIndex(base)?.also { BASE = base } }
+            .also { index = it }      // null (offline): try again next search
     }
+
+    private fun fetchIndex(base: String): Index? = runCatching {
+        http.newCall(Request.Builder().url("${base}index.json").cacheControl(CacheControl.FORCE_NETWORK).build()).execute().use { res ->
+            if (!res.isSuccessful) { Log.w(TAG, "index: HTTP ${res.code} from $base"); return@use null }
+            val json = JSONObject(res.body.string())
+            if (json.optInt("v") != 1) return@use null
+            val labels = json.optJSONArray("labels")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
+            val keys = json.getJSONArray("tiles").let { a -> List(a.length()) { a.getString(it) }.toSet() }
+            Log.i(TAG, "index: ${keys.size} tiles from $base")
+            Index(labels, keys)
+        }
+    }.onFailure { Log.w(TAG, "index failed ($base): ${it.message}") }.getOrNull()
 
     private suspend fun tile(key: String, labels: List<String>): List<FoursquarePlace> {
         mutex.withLock { tiles[key] }?.let { return it }

@@ -768,10 +768,58 @@ await test("Hosting: add to the list with ×N, change spots, remove a category a
   await page.selectOption("[data-spots-for='desserts']", "5");
   await page.waitForFunction(() => window.__fake.get("sessions/s1/items/desserts")?.spots === 5);
   // Removing Desserts takes Jess's and Rob's spots with it (they hear about it).
+  await page.click("[data-item-menu='desserts']");
   await page.click("[data-remove-item='desserts']");
   await page.waitForFunction(() => !window.__fake.get("sessions/s1/items/desserts") && !window.__fake.get("sessions/s1/items/d1") && !window.__fake.get("sessions/s1/items/d2"));
   const stamped = await page.evaluate(() => window.__fake.writes.filter((w) => w.data?.removedByID === "web-user").map((w) => w.path));
   assert(stamped.includes("sessions/s1/items/d1") && stamped.includes("sessions/s1/items/d2"), JSON.stringify(stamped));
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Hosting: rename, not needed with a reason, and put back", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(hostSeed()), storage: named });
+  await page.waitForSelector("#pl-host:not([hidden])");
+  await page.click("#pl-list-toggle");
+  await page.click("[data-item-menu='pie']");
+  await page.click("[data-item-mode='rename']");
+  await page.fill("#pl-rename-input", "Pumpkin pie");
+  await page.click(".pl-rename-form .pl-claim");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/items/pie")?.name === "Pumpkin pie");
+  // Mac & cheese is Jess's: marking it not needed tells her.
+  await page.click("[data-item-menu='mac']");
+  await page.click("[data-item-mode='reason']");
+  assert((await page.textContent(".pl-item-note")).includes("Jess"), "says Jess will hear");
+  await page.fill("#pl-reason-input", "Ana’s making a big batch");
+  await page.click(".pl-reason-form .pl-claim");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/items/mac")?.status === "notNeeded");
+  assert((await page.evaluate(() => window.__fake.get("sessions/s1/items/mac"))).reason === "Ana’s making a big batch", "reason");
+  await page.click("[data-put-back='mac']");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/items/mac")?.status === "needed" && !("reason" in window.__fake.get("sessions/s1/items/mac")));
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Hosting: choose planners, and merge someone who joined twice", async () => {
+  const seed = hostSeed();
+  seed.members.jess = { id: "jess", name: "Jess" };
+  seed.members.jess2 = { id: "jess2", name: "Jess 2" };
+  const { page, context, errors } = await openPlan(browser, base, {
+    setup: setupScript(seed), storage: named, callables: `{ mergeMembers: (d) => ({ ok: true, ...d }) }`,
+  });
+  await page.waitForSelector("#pl-host:not([hidden])");
+  await page.click("#pl-people-open");
+  await page.waitForSelector("#pl-people:not([hidden])");
+  await page.click("[data-planner='jess'][data-make='1']");
+  await page.waitForFunction(() => (window.__fake.get("sessions/s1").hosts || []).includes("jess"));
+  await page.click("[data-merge-open='jess2']");
+  await page.selectOption("#pl-merge-into", "jess");
+  await page.click(".pl-merge-form .pl-claim");
+  await page.waitForFunction(() => (window.__fake.calls || []).some((c) => c.name === "mergeMembers"));
+  const call = await page.evaluate(() => window.__fake.calls.find((c) => c.name === "mergeMembers").data);
+  assert(call.sessionId === "s1" && call.from === "jess2" && call.into === "jess", JSON.stringify(call));
+  // The host can't be merged away.
+  assert(!(await page.$(`[data-merge-open='web-user']`)), "no merge for the creator");
   assert(!errors.length, errors.join("; "));
   await context.close();
 });

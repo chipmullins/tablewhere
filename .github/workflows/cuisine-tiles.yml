@@ -1,0 +1,73 @@
+# Monthly: pull the newest Foursquare OS Places release, rebuild the cuisine
+# tiles, and publish them to their own Firebase Hosting site
+# (https://tablewhere-cuisine.web.app/fsq/v1/). The main site isn't touched,
+# so this never undoes a web deploy. Also runs by hand: Actions > Cuisine tiles > Run workflow.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   HF_TOKEN          a Hugging Face "Read" token (with the dataset's terms accepted)
+#   FIREBASE_SA_KEY   a JSON key for a Google Cloud service account with "Firebase Hosting Admin"
+name: Cuisine tiles
+
+on:
+  schedule:
+    - cron: "37 7 4 * *"     # the 4th of each month, 07:37 UTC
+  workflow_dispatch:
+    inputs:
+      area:
+        description: "Area (us, kentucky, lexington, …)"
+        default: "us"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cuisine-tiles
+  cancel-in-progress: false
+
+jobs:
+  tiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: redesign
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the tile tools
+        working-directory: tools/fsq
+        run: npm install --no-audit --no-fund
+
+      - name: Check the matching rules
+        working-directory: tools/fsq
+        run: node test.mjs
+
+      - name: Pull Foursquare places (newest release)
+        working-directory: tools/fsq
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: node fetch-fsq.mjs --area "${{ inputs.area || 'us' }}"
+
+      - name: Build the tiles
+        working-directory: tools/fsq
+        run: |
+          node build-tiles.mjs --area "${{ inputs.area || 'us' }}" --out site/fsq/v1
+          count=$(ls site/fsq/v1 | wc -l)
+          echo "Built $count files"
+          # A broken pull would publish almost nothing: stop instead.
+          if [ "${{ inputs.area || 'us' }}" = "us" ] && [ "$count" -lt 10000 ]; then
+            echo "::error::Only $count tile files. Not publishing."; exit 1
+          fi
+          echo '<!doctype html><title>Tablewhere cuisine data</title><p>Cuisine data for Tablewhere, from <a href="/fsq/v1/LICENSE.txt">Foursquare Open Source Places</a>.</p>' > site/index.html
+
+      - name: Sign in to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SA_KEY }}
+
+      - name: Publish to tablewhere-cuisine.web.app
+        working-directory: tools/fsq
+        run: npx --yes firebase-tools@13 deploy --only hosting --config firebase.json --project forkroad-app --non-interactive -m "Cuisine tiles $(date -u +%Y-%m-%d)"

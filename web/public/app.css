@@ -297,3 +297,20 @@ input[type="date"], input[type="time"] { color-scheme: dark; }
   body.potluck-wide #pl-side-extras footer { font-size: 12px; margin-top: 14px; }
   body.potluck-wide .made-by { margin-top: 32px; }
 }
+
+/* Host: an item's actions, put back, and who's coming */
+.pl-more { border: 1px solid var(--hairline); background: var(--surface-high); color: var(--text); border-radius: 10px; width: 36px; height: 34px; font: 800 16px 'DM Sans', sans-serif; line-height: 1; cursor: pointer; flex: none; }
+.pl-more[aria-expanded="true"] { background: var(--saffron); color: var(--on-saffron); border-color: transparent; }
+.pl-item-actions { padding: 0 0 12px; }
+.pl-item-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.pl-item-buttons .pl-pill { flex: 1 1 0; }
+.pl-item-actions .pl-add-row { border-top: 0; padding: 0; flex-wrap: wrap; }
+.pl-item-actions .pl-add-row input { flex: 1 1 100%; }
+.pl-item-note { font-size: 12.5px; margin: 8px 0 0; }
+.pl-people { padding: 4px 14px 14px; }
+.pl-people-head { padding: 12px 0 4px; font: 800 16px Outfit, sans-serif; }
+.pl-people .pl-row .sub { white-space: normal; }
+.pl-people-foot { font-size: 12.5px; margin: 10px 0 0; }
+.pl-merge-form { flex-wrap: wrap; border-top: 0; padding: 0 0 12px; }
+.pl-merge-label { flex: 1 1 100%; font-size: 13px; color: var(--muted); }
+.pl-select { flex: 1; min-width: 0; height: 44px; border-radius: 14px; border: 1px solid var(--hairline); background: var(--surface-high); color: var(--text); font: 600 15px 'DM Sans', sans-serif; padding: 0 12px; color-scheme: dark; }

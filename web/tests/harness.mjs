@@ -45,6 +45,8 @@ export async function openPlan(browser, base, { id = "s1", setup = "", storage =
   await context.route(/gstatic\.com\/firebasejs/, (r) => r.fulfill({ contentType: "text/javascript", body: stub("firebase.js") }));
   await context.route(/apple-mapkit\.com/, (r) => r.fulfill({ contentType: "text/javascript", body: stub("mapkit.js") }));
   await context.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ body: "" }));
+  // The cuisine tiles' own site: not reachable in tests, so the page falls back to /fsq/v1/.
+  await context.route(/tablewhere-cuisine\.web\.app/, (r) => r.fulfill({ status: 404, body: "" }));
   // The QR code library for "On another device?": a tiny fake that draws nothing.
   await context.route(/cdn\.jsdelivr\.net\/npm\/qrcode-generator/, (r) => r.fulfill({ contentType: "text/javascript",
     body: "export default function qrcode(){return {addData(){},make(){},getModuleCount(){return 21},isDark(r,c){return (r+c)%3===0}}}" }));

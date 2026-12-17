@@ -7,7 +7,8 @@ import PickerCore
 private let log = Logger(subsystem: "com.chipmullins.forkroad", category: "CuisineTiles")
 
 /// Cuisine labels from Foursquare OS Places (Apache 2.0), served as static
-/// tiles at https://<webHost>/fsq/v1/ (built by tools/fsq/build-tiles.mjs).
+/// tiles at https://tablewhere-cuisine.web.app/fsq/v1/ (refreshed monthly by
+/// .github/workflows/cuisine-tiles.yml), or the older copy on the main site.
 ///
 /// Apple says only "Restaurant" for most places. When a search result matches
 /// a Foursquare place (`CuisineMatch`), it gets that place's cuisine. Tiles
@@ -21,7 +22,10 @@ actor CuisineTiles {
         let tiles: Set<String>
     }
 
-    private let base = URL(string: "https://\(AppConfig.webHost)/fsq/v1/")!
+    /// Its own site, refreshed monthly; then the copy on the main site (until that site exists).
+    private let bases = [URL(string: "https://tablewhere-cuisine.web.app/fsq/v1/")!,
+                         URL(string: "https://\(AppConfig.webHost)/fsq/v1/")!]
+    private var base = URL(string: "https://tablewhere-cuisine.web.app/fsq/v1/")!
     private var index: Task<Index?, Never>?
     private var tiles: [String: Task<[FoursquarePlace]?, Never>] = [:]
 
@@ -67,30 +71,41 @@ actor CuisineTiles {
         if index == nil {
             // Always fresh: a "not found" saved from before a deploy would
             // otherwise hide the tiles for up to an hour.
-            let request = URLRequest(url: base.appendingPathComponent("index.json"), cachePolicy: .reloadIgnoringLocalCacheData)
+            let bases = bases
             index = Task {
-                let status: Int
-                do {
-                    let (data, response) = try await URLSession.shared.data(for: request)
-                    status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    if status == 200,
-                       let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                       json["v"] as? Int == 1,
-                       let tiles = json["tiles"] as? [String] {
-                        log.info("index: \(tiles.count) tiles")
-                        return Index(labels: json["labels"] as? [String] ?? [], tiles: Set(tiles))
+                for candidate in bases {
+                    if let found = await Self.fetchIndex(candidate) {
+                        self.useBase(candidate)
+                        return found
                     }
-                } catch {
-                    log.error("index failed: \(error.localizedDescription)")
-                    return nil
                 }
-                log.error("index: HTTP \(status)")
                 return nil
             }
         }
         let result = await index?.value
         if result == nil { index = nil }      // offline: try again next search
         return result
+    }
+
+    private func useBase(_ url: URL) { base = url }
+
+    private static func fetchIndex(_ base: URL) async -> Index? {
+        let request = URLRequest(url: base.appendingPathComponent("index.json"), cachePolicy: .reloadIgnoringLocalCacheData)
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 200,
+               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+               json["v"] as? Int == 1,
+               let tiles = json["tiles"] as? [String] {
+                log.info("index: \(tiles.count) tiles from \(base.host ?? "")")
+                return Index(labels: json["labels"] as? [String] ?? [], tiles: Set(tiles))
+            }
+            log.error("index: HTTP \(status) from \(base.host ?? "")")
+        } catch {
+            log.error("index failed (\(base.host ?? "")): \(error.localizedDescription)")
+        }
+        return nil
     }
 
     private func tile(_ key: String, labels: [String]) async -> [FoursquarePlace] {

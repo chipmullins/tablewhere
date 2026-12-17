@@ -52,7 +52,8 @@ async function create(name, width) {
 await create("create-desktop", 1440);
 await create("create-phone", 400);
 await plan("host-desktop", 1440, true);
-await plan("host-desktop-edit", 1440, true, (p) => p.click("#pl-list-toggle"));
+await plan("host-desktop-edit", 1440, true, async (p) => { await p.click("#pl-list-toggle"); await p.click("[data-item-menu='drinks']"); await p.click("#pl-people-open"); });
+await plan("host-phone-edit", 400, true, async (p) => { await p.click("#pl-list-toggle"); await p.click("[data-item-menu='drinks']"); await p.click("[data-item-mode='reason']"); });
 await plan("guest-desktop", 1440, false);
 await plan("host-phone", 400, true);
 await plan("guest-phone", 400, false);

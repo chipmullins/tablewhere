@@ -133,8 +133,15 @@
         </div>
         <div class="pl-host-tools">
           <button class="pl-pill" id="pl-list-toggle" type="button" aria-pressed="false">Edit list</button>
+          <button class="pl-pill" id="pl-people-open" type="button" aria-pressed="false">Who’s coming</button>
           <button class="pl-pill" id="pl-edit-open" type="button">Edit details</button>
           <button class="pl-pill pl-danger" id="pl-end-open" type="button" hidden>End potluck</button>
+        </div>
+        <div class="card pl-people" id="pl-people" hidden>
+          <div class="pl-people-head"><b id="pl-people-title">Who’s coming</b></div>
+          <div id="pl-people-list"></div>
+          <p class="muted pl-people-foot" id="pl-people-foot"></p>
+          <p class="error" id="pl-people-error" role="alert" hidden></p>
         </div>
         <form class="card pl-edit stack" id="pl-edit" hidden>
           <div id="pl-edit-title-row">
@@ -311,6 +318,6 @@
     <p class="made-by">Tablewhere · Created by <b>Chip Mullins</b></p>
   </main>
 
-  <script type="module" src="/app.js?v=56"></script>
+  <script type="module" src="/app.js?v=57"></script>
 </body>
 </html>

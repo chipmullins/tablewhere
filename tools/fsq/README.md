@@ -94,15 +94,36 @@ or `--bbox south,west,north,east`). List several to combine them:
 `--area us,kentucky`. Places are saved as JSON Lines
 (`data/<area>-fsq.jsonl`), so a whole country never has to fit in memory.
 
-Deploy the tiles from a `main` checkout so the live site doesn't change:
-copy `web/public/fsq` into the real repo's `web/public/`, then run
-`firebase deploy --only hosting` from `web/`.
+## Monthly refresh (automatic)
+
+`.github/workflows/cuisine-tiles.yml` runs on the 4th of every month (and by
+hand from GitHub: Actions > Cuisine tiles > Run workflow). It pulls the newest
+Foursquare release, rebuilds the US tiles, and publishes them to their **own**
+Firebase Hosting site, https://tablewhere-cuisine.web.app/fsq/v1/, using
+`tools/fsq/firebase.json`. Deploying the main site never touches it.
+
+The apps and the web page load from that site first, and fall back to the
+older copy at forkroad-app.web.app/fsq/v1/ if it can't be reached.
+
+One-time setup:
+
+1. Create the site: `firebase hosting:sites:create tablewhere-cuisine --project forkroad-app`.
+2. In Google Cloud (project forkroad-app) > IAM > Service accounts, create
+   `tiles-publisher`, give it **Firebase Hosting Admin**, and add a JSON key.
+3. In GitHub > the repo > Settings > Secrets and variables > Actions, add
+   `FIREBASE_SA_KEY` (the whole JSON key file) and `HF_TOKEN` (a new
+   Hugging Face Read token). Delete the downloaded key file afterwards.
+4. Run the workflow once by hand.
+
+To publish by hand instead: `node build-tiles.mjs --area us --out site/fsq/v1`,
+then `npx firebase-tools deploy --only hosting --config firebase.json --project forkroad-app`
+from `tools/fsq`.
 
 ## The build
 
 - **Tiles (built):** `build-tiles.mjs` writes 0.1° tiles of labeled
   Foursquare places only (name, coordinates, label code) to
-  `web/public/fsq/v1/`, served by Firebase Hosting. Format in `tiles.mjs`.
+  `web/public/fsq/v1/` (or `--out`), served from tablewhere-cuisine.web.app. Format in `tiles.mjs`.
   No Apple data is stored.
 - **Apps:** after an Apple search, each app loads the tile for the area and
   matches on the device with these same rules. Apple's category comes first;

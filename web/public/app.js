@@ -2601,7 +2601,19 @@ function renderHost(board, locked) {
   if (editingList) {
     $("pl-needed-wrap").hidden = false;
     $("pl-needed").append(addToListForm());
+    const open = itemMenuFor && document.querySelector(`[data-item-menu="${CSS.escape(itemMenuFor)}"]`);
+    const item = open && items.find((i) => i.id === itemMenuFor);
+    if (item) open.closest(".pl-row").after(itemActions(item));
+  } else {
+    itemMenuFor = null;
+    itemMode = null;
   }
+  // Not needed anymore: hosts can put it back.
+  const struck = [...$("pl-not-needed").querySelectorAll(".pl-row")];
+  board.notNeeded.forEach((item, i) => {
+    if (struck[i] && !locked) struck[i].append(actionButton("Put back", "pl-give", { putBack: item.id }, potluckBusy.has(item.id), `Put ${item.name} back on the list`));
+  });
+  renderPeople();
 }
 
 /** ×N and Remove, for a host editing the list. */
@@ -2613,9 +2625,190 @@ function hostControls(item) {
     const taken = isCategory(item) ? spotsIn(item).length : 0;
     wrap.append(spotsSelect(isCategory(item) ? item.spots : 1, `How many people bring ${item.name}`, item.id, Math.max(1, taken)));
   }
-  const remove = actionButton("Remove", "pl-give", { removeItem: item.id }, potluckBusy.has(item.id), `Remove ${item.name}`);
-  wrap.append(remove);
+  const more = actionButton("⋯", "pl-more", { itemMenu: item.id }, potluckBusy.has(item.id), `More for ${item.name}`);
+  more.setAttribute("aria-expanded", String(itemMenuFor === item.id));
+  wrap.append(more);
   return wrap;
+}
+
+// MARK: Host: one item's actions (Rename, Not needed, Remove)
+
+let itemMenuFor = null;      // the item whose actions are open
+let itemMode = null;         // null | "rename" | "reason"
+let renameDraft = "";
+let reasonDraft = "";
+
+function itemActions(item) {
+  const box = document.createElement("div");
+  box.className = "pl-item-actions";
+  if (itemMode === "rename") {
+    const form = document.createElement("form");
+    form.className = "pl-add-row pl-rename-form";
+    form.dataset.item = item.id;
+    const input = document.createElement("input");
+    input.id = "pl-rename-input";
+    input.maxLength = 60;
+    input.value = renameDraft;
+    input.setAttribute("aria-label", `New name for ${item.name}`);
+    input.addEventListener("input", () => { renameDraft = input.value; });
+    form.append(input, actionButton("Save", "pl-claim", {}, potluckBusy.has(item.id)), actionButton("Cancel", "linkish", { itemMode: "" }, false));
+    form.querySelector(".pl-claim").type = "submit";
+    box.append(form);
+    return box;
+  }
+  if (itemMode === "reason") {
+    const form = document.createElement("form");
+    form.className = "pl-add-row pl-reason-form";
+    form.dataset.item = item.id;
+    const input = document.createElement("input");
+    input.id = "pl-reason-input";
+    input.maxLength = 80;
+    input.placeholder = "Why? Optional, like “Rob has a cooler”";
+    input.value = reasonDraft;
+    input.addEventListener("input", () => { reasonDraft = input.value; });
+    form.append(input, actionButton("Mark not needed", "pl-claim", {}, potluckBusy.has(item.id)), actionButton("Cancel", "linkish", { itemMode: "" }, false));
+    form.querySelector(".pl-claim").type = "submit";
+    box.append(form);
+    if (item.claimedByID && item.claimedByID !== uid) {
+      const note = document.createElement("p");
+      note.className = "muted pl-item-note";
+      note.textContent = `${personName(item.claimedByID, item.claimedBy)} will hear they don’t need to bring it.`;
+      box.append(note);
+    }
+    return box;
+  }
+  const row = document.createElement("div");
+  row.className = "pl-item-buttons";
+  row.append(actionButton("Rename", "pl-pill", { itemMode: "rename" }, false, `Rename ${item.name}`));
+  // A category comes off whole (with its spots), so it's Remove only.
+  if (!isCategory(item)) row.append(actionButton("Not needed", "pl-pill", { itemMode: "reason" }, false, `${item.name} isn’t needed anymore`));
+  row.append(actionButton("Remove", "pl-pill pl-danger", { removeItem: item.id }, potluckBusy.has(item.id), `Remove ${item.name}`));
+  box.append(row);
+  return box;
+}
+
+function openItemMenu(id) {
+  itemMenuFor = itemMenuFor === id ? null : id;
+  itemMode = null;
+  renderPotluck();
+}
+
+function setItemMode(mode) {
+  const item = items.find((i) => i.id === itemMenuFor);
+  if (!item) return;
+  itemMode = mode || null;
+  if (mode === "rename") renameDraft = item.name;
+  if (mode === "reason") reasonDraft = "";
+  renderPotluck();
+  $(mode === "rename" ? "pl-rename-input" : "pl-reason-input")?.focus();
+}
+
+async function renameItem(id) {
+  const name = cleanDish(renameDraft);
+  const item = items.find((i) => i.id === id);
+  if (!item || !name) return;
+  itemMenuFor = null; itemMode = null;
+  if (name === item.name) { renderPotluck(); return; }
+  await hostWork(id, () => updateDoc(doc(sessionRef, "items", id), { name, changedByID: uid }));
+}
+
+async function markNotNeeded(id) {
+  const reason = String(reasonDraft || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  itemMenuFor = null; itemMode = null;
+  await hostWork(id, () => updateDoc(doc(sessionRef, "items", id), {
+    status: "notNeeded", reason: reason || deleteField(), changedByID: uid,
+  }));
+}
+
+async function putBack(id) {
+  await hostWork(id, () => updateDoc(doc(sessionRef, "items", id), {
+    status: "needed", reason: deleteField(), changedByID: uid,
+  }));
+}
+
+// MARK: Host: who's coming (planners, and one person who joined twice)
+
+let showPeople = false;
+let mergingFor = null;       // the member being folded into someone else
+
+function renderPeople() {
+  $("pl-people").hidden = !showPeople;
+  $("pl-people-open").setAttribute("aria-pressed", String(showPeople));
+  if (!showPeople) return;
+  const creator = amCreator();
+  const planners = Array.isArray(session.hosts) ? session.hosts : [];
+  const list = $("pl-people-list");
+  list.replaceChildren();
+  const order = (m) => (m.id === session.createdBy ? 0 : planners.includes(m.id) ? 1 : 2);
+  const people = [...members].sort((a, b) => order(a) - order(b) || String(a.name).localeCompare(String(b.name)));
+  $("pl-people-title").textContent = `Who’s coming · ${people.length}`;
+  for (const m of people) {
+    const isCreator = m.id === session.createdBy;
+    const isPlanner = planners.includes(m.id);
+    const bringing = items.filter((i) => i.status === "needed" && i.claimedByID === m.id).map(dishLabel);
+    const bits = [isCreator ? "Host" : isPlanner ? "Planner" : null, bringing.length ? bringing.join(", ") : "Not bringing anything yet"].filter(Boolean);
+    const actions = document.createElement("span");
+    actions.className = "pl-host-row";
+    if (creator && !isCreator) {
+      actions.append(isPlanner
+        ? actionButton("Remove planner", "pl-give", { planner: m.id, make: "0" }, potluckBusy.has(`p:${m.id}`))
+        : actionButton("Make planner", "pl-give", { planner: m.id, make: "1" }, potluckBusy.has(`p:${m.id}`) || planners.length >= 3));
+    }
+    if (!isCreator && members.length > 1) {
+      actions.append(actionButton("⋯", "pl-more", { mergeOpen: m.id }, false, `Same person as… for ${m.name}`));
+    }
+    list.append(potluckRow({ name: m.id === uid ? `${m.name} (you)` : m.name, sub: bits.join(" · "), dot: m.name, action: actions }));
+    if (mergingFor === m.id) list.append(mergeForm(m));
+  }
+  $("pl-people-foot").textContent = creator
+    ? "Planners can change the list and the details. You can have up to 3. “⋯” is for someone who joined twice, like on their phone and their laptop."
+    : "“⋯” is for someone who joined twice, like on their phone and their laptop.";
+}
+
+function mergeForm(member) {
+  const form = document.createElement("form");
+  form.className = "pl-add-row pl-merge-form";
+  form.dataset.from = member.id;
+  const label = document.createElement("span");
+  label.className = "pl-merge-label";
+  label.textContent = `${member.name} is the same person as`;
+  const select = document.createElement("select");
+  select.id = "pl-merge-into";
+  select.className = "pl-select";
+  for (const other of members.filter((x) => x.id !== member.id)) {
+    const o = document.createElement("option");
+    o.value = other.id;
+    o.textContent = other.name;
+    select.append(o);
+  }
+  const go = actionButton("Merge", "pl-claim", {}, potluckBusy.has("merge"));
+  go.type = "submit";
+  form.append(label, select, go, actionButton("Cancel", "linkish", { mergeOpen: "" }, false));
+  return form;
+}
+
+async function setPlanner(memberId, make) {
+  const planners = Array.isArray(session.hosts) ? session.hosts : [];
+  const next = make ? [...new Set([...planners, memberId])].slice(0, 3) : planners.filter((id) => id !== memberId);
+  await hostWork(`p:${memberId}`, () => updateDoc(sessionRef, { hosts: next }));
+}
+
+async function mergePeople(from, into) {
+  if (!from || !into || from === into) return;
+  $("pl-people-error").hidden = true;
+  potluckBusy.add("merge");
+  renderPotluck();
+  try {
+    await httpsCallable(functions, "mergeMembers")({ sessionId, from, into });
+    mergingFor = null;
+  } catch (error) {
+    console.error(error);
+    $("pl-people-error").textContent = "Couldn’t merge them. Try again in a moment.";
+    $("pl-people-error").hidden = false;
+  } finally {
+    potluckBusy.delete("merge");
+    renderPotluck();
+  }
 }
 
 function spotsSelect(value, label, itemId = null, min = 1) {
@@ -2799,6 +2992,30 @@ function wireHost() {
   $("pl-end-open").addEventListener("click", () => { endingPotluck = !endingPotluck; editingDetails = false; renderPotluck(); });
   $("pl-end-no").addEventListener("click", () => { endingPotluck = false; renderPotluck(); });
   $("pl-end-yes").addEventListener("click", endPotluck);
+  $("pl-people-open").addEventListener("click", () => { showPeople = !showPeople; mergingFor = null; renderPotluck(); });
+  $("potluck-step").addEventListener("click", (event) => {
+    const menu = event.target.closest("[data-item-menu]");
+    if (menu) return openItemMenu(menu.dataset.itemMenu);
+    const mode = event.target.closest("[data-item-mode]");
+    if (mode) { event.preventDefault(); return setItemMode(mode.dataset.itemMode); }
+    const back = event.target.closest("[data-put-back]");
+    if (back) return putBack(back.dataset.putBack);
+    const planner = event.target.closest("[data-planner]");
+    if (planner) return setPlanner(planner.dataset.planner, planner.dataset.make === "1");
+    const merge = event.target.closest("[data-merge-open]");
+    if (merge) { event.preventDefault(); mergingFor = merge.dataset.mergeOpen && mergingFor !== merge.dataset.mergeOpen ? merge.dataset.mergeOpen : null; return renderPotluck(); }
+  });
+  $("potluck-step").addEventListener("submit", (event) => {
+    const rename = event.target.closest(".pl-rename-form");
+    const reason = event.target.closest(".pl-reason-form");
+    const merge = event.target.closest(".pl-merge-form");
+    if (!rename && !reason && !merge) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (rename) renameItem(rename.dataset.item);
+    else if (reason) markNotNeeded(reason.dataset.item);
+    else mergePeople(merge.dataset.from, $("pl-merge-into").value);
+  }, true);
   $("pl-needed").addEventListener("submit", (event) => {
     if (event.target.id !== "pl-add-form") return;
     event.preventDefault();
