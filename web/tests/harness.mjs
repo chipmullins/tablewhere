@@ -22,7 +22,8 @@ export function serve() {
   const types = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".json": "application/json", ".css": "text/css" };
   const server = http.createServer((req, res) => {
     let path = decodeURIComponent(new URL(req.url, "http://x").pathname);
-    if (path.startsWith("/v/")) path = "/index.html";
+    if (path.startsWith("/v/")) path = "/plan.html";
+    if (path === "/") path = "/index.html";
     if (path === "/potluck") path = "/potluck.html";
     if (path === "/firebase-config.js") {
       res.writeHead(200, { "content-type": "text/javascript" });

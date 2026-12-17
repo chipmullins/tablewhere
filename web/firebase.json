@@ -10,7 +10,7 @@
     "rewrites": [
       {
         "source": "/v/**",
-        "destination": "/index.html"
+        "destination": "/plan.html"
       },
       {
         "source": "/potluck",

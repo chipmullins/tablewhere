@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Safari's Smart App Banner: "Get" for people without Tablewhere (people with it are sent to the app by the Universal Link). -->
+  <meta name="apple-itunes-app" content="app-id=6829308313">
+  <meta name="theme-color" content="#0B0B0F">
+  <title>Tablewhere · Group plan</title>
+  <!-- The link preview in Messages. Set once for every plan and every stage
+       (a sent preview never updates), so it says nothing that can go stale. -->
+  <meta property="og:site_name" content="Tablewhere">
+  <meta property="og:title" content="Tablewhere · Group plan">
+  <meta property="og:description" content="See the plan, vote, add a pick, or claim a dish. No app needed.">
+  <meta property="og:image" content="https://forkroad-app.web.app/preview-icon.png">
+  <meta name="description" content="See the plan, vote, add a pick, or claim a dish. No app needed.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap">
+  <link rel="stylesheet" href="/app.css?v=1">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+  <main>
+    <div class="brand">
+      <svg viewBox="0 0 240 240" aria-hidden="true"><rect width="240" height="240" rx="54" fill="#FFB23F"/><path d="M182.2 57.8 A88 88 0 1 1 57.8 57.8" fill="none" stroke="#14141A" stroke-width="16" stroke-linecap="round"/><path d="M72 43 L67.5 68 L47 47 Z" fill="#14141A"/><circle cx="120" cy="120" r="62" fill="#F6F1E7"/><path d="M84 142 C88 104 118 86 156 92 C152 130 122 150 84 142 Z" fill="#7CC24F"/><circle cx="142" cy="142" r="15" fill="#E5533D"/></svg>
+      <span>Table<span class="where">where</span></span>
+    </div>
+
+    <section id="loading"><p class="muted">Loading…</p></section>
+
+    <section id="error" hidden>
+      <h1>Hmm.</h1>
+      <p class="error" id="error-text"></p>
+      <button type="button" class="btn primary wide" id="error-retry" hidden style="margin-top:16px">Try again</button>
+    </section>
+
+    <section id="name-step" hidden>
+      <h1 id="name-title">Help pick where to eat</h1>
+      <p class="muted" id="name-sub"></p>
+      <form id="name-form" class="card stack" style="margin-top:18px">
+        <div>
+          <label for="name-input">Your first name</label>
+          <input id="name-input" autocomplete="given-name" maxlength="30" required>
+        </div>
+        <button class="btn primary" type="submit">Continue</button>
+      </form>
+      <!-- Someone with this name is already in: probably you, on another device. -->
+      <div class="card same-name" id="same-name" hidden role="alertdialog" aria-labelledby="same-name-q">
+        <p class="same-q" id="same-name-q"></p>
+        <div class="stack" id="same-name-ask">
+          <button class="btn light" id="same-yes" type="button">Yes, that’s me</button>
+          <button class="btn ghost" id="same-no" type="button"></button>
+        </div>
+        <div id="same-name-help" hidden>
+          <p class="muted" style="margin:0 0 10px">Open your <b>personal link</b> from the phone or computer you joined on. At the bottom of the plan there, tap <b>“On another device?”</b>. That way your dishes and votes come with you, and you don’t show up twice.</p>
+          <button class="linkish" id="same-new" type="button">Join as someone new instead</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="vote-step" hidden>
+      <h1 id="title"></h1>
+      <p id="meet-line" class="meet-line" hidden></p>
+      <p id="filters-line" class="filters-line" hidden></p>
+      <p class="muted" id="status"></p>
+      <p class="muted" style="margin:4px 0 0;font-size:13px"><span id="you-are"></span> <button class="linkish" id="change-name" type="button">Not you? Change name</button></p>
+      <div class="card pick-confirm" id="pick-confirm" role="status" hidden>
+        <div class="pc-eyebrow">✓ YOU’RE IN</div>
+        <div class="pc-head" id="pick-confirm-head"></div>
+        <p class="muted" id="pick-confirm-sub"></p>
+        <button class="btn ghost wide" id="pick-change" type="button" style="width:100%">Change my pick</button>
+      </div>
+      <div id="options" class="stack" style="margin-top:18px"></div>
+      <div id="suggest" style="margin-top:10px" hidden>
+        <button class="btn ghost" id="suggest-open" type="button" style="width:100%">+ Suggest a place</button>
+        <div id="suggest-panel" class="card stack suggest-panel" hidden>
+          <div>
+            <label for="suggest-input">Find a restaurant</label>
+            <input id="suggest-input" type="search" placeholder="A name or a craving, like “tacos”" autocomplete="off" enterkeyhint="search">
+          </div>
+          <div class="pick-map" id="suggest-map" hidden role="region" aria-label="Map of restaurants near the group. Tap a pin to add it."></div>
+          <p class="muted" id="suggest-status" style="margin:0;font-size:13px" aria-live="polite"></p>
+          <div class="list-label" id="suggest-list-label" hidden>Nearby</div>
+          <div id="suggest-results" class="stack suggest-results"></div>
+          <p class="muted" style="margin:0;font-size:11px">Search by Apple Maps. Map data © Apple and its data providers.</p>
+          <button class="btn ghost" id="suggest-close" type="button">Done</button>
+        </div>
+      </div>
+      <p class="muted" id="vote-help" style="font-size:13px;margin-top:14px">Tap a place to vote. Tap it again to take your vote back. Ties are broken fairly by the app.</p>
+    </section>
+
+    <section id="potluck-step" hidden>
+      <div class="pl-head">
+      <div class="section-label" style="margin:16px 0 0">Potluck</div>
+      <h1 id="pl-title" style="margin-top:6px"></h1>
+      <p class="muted" id="pl-hosts" style="margin:0"></p>
+      <p class="muted" id="pl-you-row" style="margin:4px 0 0;font-size:13px" hidden><span id="pl-you"></span> <button class="linkish" id="pl-change-name" type="button">Not you? Change name</button></p>
+      </div>
+      <div class="pl-grid">
+      <div class="pl-side">
+      <div class="potluck-hero">
+        <div class="ph-top" id="pl-when-row">
+          <div><div class="ph-label" id="pl-countdown-label">STARTS IN</div><div class="ph-count" id="pl-countdown"></div></div>
+          <div class="ph-when"><div id="pl-date"></div><div class="ph-time" id="pl-time"></div></div>
+        </div>
+        <div class="ph-address" id="pl-address" hidden></div>
+        <div id="pl-progress" hidden>
+          <div class="ph-progress-line"><span id="pl-progress-line"></span><span class="ph-needed" id="pl-needed-line"></span></div>
+          <div class="ph-bar"><span id="pl-bar"></span></div>
+        </div>
+        <div class="ph-progress-line" id="pl-open-line" hidden></div>
+      </div>
+      <div class="pl-actions">
+        <a class="pl-pill" id="pl-apple-maps" target="_blank" rel="noopener" aria-label="Directions in Apple Maps"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Apple Maps</a>
+        <a class="pl-pill" id="pl-google-maps" target="_blank" rel="noopener" aria-label="Directions in Google Maps"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Google Maps</a>
+        <button class="pl-pill" id="pl-calendar" type="button" hidden aria-label="Add to Calendar"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2zm12 8H5v9h14v-9z"/></svg>Calendar</button>
+      </div>
+
+      <!-- Host tools: only the host and planners see these. -->
+      <div class="pl-host" id="pl-host" hidden>
+        <div class="card pl-invite" id="pl-invite">
+          <b class="pl-invite-title" id="pl-invite-title">Invite everyone</b>
+          <p class="muted pl-invite-sub" id="pl-invite-sub">Drop this link in Slack or a group text. It works on any phone or computer, no app needed.</p>
+          <div class="pl-link-row">
+            <input id="pl-invite-url" readonly aria-label="Link to this potluck">
+            <button class="pl-claim" id="pl-invite-copy" type="button">Copy</button>
+          </div>
+          <div class="pl-host-btns">
+            <button class="btn ghost" id="pl-invite-slack" type="button">Copy for Slack</button>
+            <button class="btn ghost" id="pl-invite-share" type="button" hidden>Share…</button>
+          </div>
+        </div>
+        <div class="pl-host-tools">
+          <button class="pl-pill" id="pl-list-toggle" type="button" aria-pressed="false">Edit list</button>
+          <button class="pl-pill" id="pl-people-open" type="button" aria-pressed="false">Who’s coming</button>
+          <button class="pl-pill" id="pl-edit-open" type="button">Edit details</button>
+          <button class="pl-pill pl-danger" id="pl-end-open" type="button" hidden>End potluck</button>
+        </div>
+        <div class="card pl-people" id="pl-people" hidden>
+          <div class="pl-people-head"><b id="pl-people-title">Who’s coming</b></div>
+          <div id="pl-people-list"></div>
+          <p class="muted pl-people-foot" id="pl-people-foot"></p>
+          <p class="error" id="pl-people-error" role="alert" hidden></p>
+        </div>
+        <form class="card pl-edit stack" id="pl-edit" hidden>
+          <div id="pl-edit-title-row">
+            <label for="pl-edit-title">Name</label>
+            <input id="pl-edit-title" maxlength="60">
+          </div>
+          <div class="np-two">
+            <div><label for="pl-edit-date">Date</label><input id="pl-edit-date" type="date" required></div>
+            <div><label for="pl-edit-time">Time</label><input id="pl-edit-time" type="time" required></div>
+          </div>
+          <div><label for="pl-edit-address">Where</label><input id="pl-edit-address" maxlength="200"></div>
+          <div><label for="pl-edit-note">Note for everyone</label><input id="pl-edit-note" maxlength="200" placeholder="Optional"></div>
+          <label class="np-toggle"><input type="checkbox" id="pl-edit-extras"><span><b>Guests can add their own</b></span></label>
+          <p class="error" id="pl-edit-error" role="alert" hidden></p>
+          <div class="pl-host-btns">
+            <button class="btn primary" id="pl-edit-save" type="submit">Save</button>
+            <button class="btn ghost" id="pl-edit-cancel" type="button">Cancel</button>
+          </div>
+        </form>
+        <div class="card pl-end" id="pl-end" hidden role="alertdialog" aria-labelledby="pl-end-q">
+          <b id="pl-end-q">End this potluck for everyone?</b>
+          <p class="muted" style="margin:6px 0 12px;font-size:13px">The list and the link stop working for everyone. This can’t be undone.</p>
+          <div class="pl-host-btns">
+            <button class="btn pl-end-yes" id="pl-end-yes" type="button">End for everyone</button>
+            <button class="btn ghost" id="pl-end-no" type="button">Cancel</button>
+          </div>
+        </div>
+      </div>
+      <!-- Wide screens: the personal link and app card sit in this column. -->
+      <div id="pl-side-extras"></div>
+      </div>
+      <div class="pl-main">
+      <p class="error" id="pl-error" role="alert" style="margin:14px 0 0" hidden></p>
+      <div id="pl-needed-wrap">
+        <div class="section-label">Still needed</div>
+        <div class="list-card" id="pl-needed"></div>
+      </div>
+      <form id="pl-extra" hidden>
+        <label class="section-label" for="pl-extra-input" id="pl-extra-label">Bring something else</label>
+        <div class="pl-extra-row">
+          <input id="pl-extra-input" maxlength="60" placeholder="Like “Deviled eggs”" autocomplete="off" enterkeyhint="done">
+          <button class="pl-claim" type="submit" id="pl-extra-add">Add</button>
+        </div>
+        <p class="dup" id="pl-dup" role="status" hidden></p>
+      </form>
+      <div id="pl-bringing-wrap" hidden>
+        <div class="section-label">Who’s bringing what</div>
+        <div class="list-card" id="pl-bringing"></div>
+      </div>
+      <div id="pl-not-needed-wrap" hidden>
+        <div class="section-label">Not needed anymore</div>
+        <div class="list-card" id="pl-not-needed"></div>
+      </div>
+      <div class="note" id="pl-note" hidden>
+        <span aria-hidden="true">💬</span>
+        <div><div id="pl-note-text" style="font-weight:600"></div><div class="by" id="pl-note-by"></div></div>
+      </div>
+      </div>
+      </div>
+    </section>
+
+    <section id="decided-step" hidden>
+      <div class="winner">
+        <div class="label" id="winner-label">THE GROUP PICKED</div>
+        <h2 id="winner-name"></h2>
+        <div id="winner-detail" style="font-weight:600"></div>
+      </div>
+      <div class="winner-map" id="winner-map" hidden role="img" aria-label="Map of the restaurant. Tap for directions."></div>
+      <div class="stack" style="margin-top:14px">
+        <a class="btn light" id="apple-maps" target="_blank" rel="noopener">Directions in Apple Maps</a>
+        <a class="btn ghost" id="google-maps" target="_blank" rel="noopener">Directions in Google Maps</a>
+        <button class="btn ghost" id="apple-card" type="button" hidden>Hours, photos &amp; reviews</button>
+        <a class="btn ghost" id="website" target="_blank" rel="noopener" hidden>Menu &amp; hours</a>
+        <button class="btn ghost" id="calendar" type="button" hidden>Add to Calendar</button>
+      </div>
+      <div class="app-pitch" id="app-pitch" hidden>
+        <span aria-hidden="true" style="font-size:22px">🚗</span>
+        <div><b>Never be the one who’s late</b><span class="muted">The Tablewhere app tells you when to leave, with live traffic, and puts a countdown on your Lock Screen.</span></div>
+      </div>
+      <div class="card rsvp" id="rsvp" hidden>
+        <div class="section-label" style="margin-top:0">Who’s coming</div>
+        <div class="rsvp-count" id="rsvp-count"></div>
+        <div class="muted rsvp-deadline" id="rsvp-deadline"></div>
+        <div class="rsvp-actions" id="rsvp-actions">
+          <button class="btn ghost" id="rsvp-in" type="button" aria-pressed="false">👍 I’m in</button>
+          <button class="btn ghost" id="rsvp-out" type="button" aria-pressed="false">Can’t make it</button>
+        </div>
+        <div class="rsvp-guests" id="rsvp-guests" hidden>
+          <span id="rsvp-guests-text">Just me</span>
+          <span class="stepper">
+            <button type="button" id="guests-minus" aria-label="One fewer guest">−</button>
+            <button type="button" id="guests-plus" aria-label="One more guest">+</button>
+          </span>
+        </div>
+        <div class="rsvp-names" id="rsvp-names"></div>
+        <div class="muted" id="rsvp-help" role="status"></div>
+      </div>
+      <div class="card omw" id="omw" hidden>
+        <div class="section-label" style="margin-top:0">On my way</div>
+        <div class="omw-line" id="omw-line" aria-live="polite"></div>
+        <button class="btn primary" id="omw-go" type="button" style="margin-top:12px;width:100%">🚗 I’m on my way</button>
+        <div id="omw-going" hidden>
+          <div class="omw-late" role="group" aria-label="Running late">
+            <span class="muted">Running late:</span>
+            <button class="chip" type="button" data-late="10">+10 min</button>
+            <button class="chip" type="button" data-late="15">+15</button>
+            <button class="chip" type="button" data-late="30">+30</button>
+            <button class="chip" type="button" data-late="text">I’ll text you</button>
+          </div>
+          <div class="omw-row">
+            <button class="btn ghost" id="omw-here" type="button">✓ I’m here</button>
+            <button class="btn ghost" id="omw-stop" type="button">Stop sharing</button>
+          </div>
+        </div>
+        <p class="muted omw-help" id="omw-help">Shares when you’ll get there, never where you are.</p>
+      </div>
+      <div class="note" id="note" hidden>
+        <span aria-hidden="true">💬</span>
+        <div><div id="note-text" style="font-weight:600"></div><div class="by" id="note-by"></div></div>
+      </div>
+      <div id="breakdown-wrap" hidden>
+        <div class="section-label">How everyone voted</div>
+        <div class="breakdown" id="breakdown"></div>
+      </div>
+    </section>
+
+    <dialog class="place-card" id="place-card" aria-labelledby="place-card-title">
+      <div class="pc-head">
+        <b id="place-card-title">From Apple Maps</b>
+        <button class="linkish" id="place-card-close" type="button">Done</button>
+      </div>
+      <div class="pc-body" id="place-card-body"></div>
+    </dialog>
+
+    <!-- Your personal link: the same you on a laptop and a phone. -->
+    <div class="device-link" id="device-link" hidden>
+      <button class="device-open" id="device-open" type="button">
+        <span aria-hidden="true" class="device-icon">💻</span>
+        <span><b>On another device?</b><span class="muted"> Get your personal link, so you don’t show up twice.</span></span>
+      </button>
+      <div class="card device-panel" id="device-panel" hidden>
+        <div class="device-row">
+          <canvas id="device-qr" width="132" height="132" aria-label="QR code for your personal link"></canvas>
+          <div>
+            <b>Scan with your phone</b>
+            <p class="muted" style="margin:4px 0 0;font-size:13px">Or copy the link and open it on your laptop. It signs you in as you.</p>
+          </div>
+        </div>
+        <div class="device-actions">
+          <button class="btn light" id="device-copy" type="button">Copy link</button>
+          <a class="btn ghost" id="device-email" href="#">Email it to me</a>
+        </div>
+        <p class="device-warn">🔒 This link is you. Don’t share it with others.</p>
+        <p class="error" id="device-error" role="alert" hidden></p>
+      </div>
+    </div>
+    <p class="link-notice" id="link-notice" role="status" hidden></p>
+
+    <!-- Get the app: the same plan, with pushes when it changes. -->
+    <a class="get-app" id="get-app" href="https://apps.apple.com/us/app/tablewhere-where-to-eat/id6829308313" target="_blank" rel="noopener" hidden>
+      <img class="get-app-icon" src="/apple-touch-icon.png" alt="" width="56" height="56">
+      <span class="get-app-text">
+        <span class="get-app-kicker">FREE ON THE APP STORE</span>
+        <span class="get-app-title">Get Tablewhere</span>
+        <span class="get-app-sub">Spin for dinner, vote with friends, plan potlucks. Plus a heads-up when plans change.</span>
+      </span>
+      <span class="get-app-cta" id="get-app-cta">Get</span>
+    </a>
+
+    <footer id="footer" hidden>
+      With the Tablewhere app you get an alert when it’s decided or changes, plus a leave-by reminder and a Lock Screen countdown.<br>
+      Have it? Join in the app with code <span class="code" id="code"></span>
+    </footer>
+    <p class="made-by">Tablewhere · Created by <b>Chip Mullins</b></p>
+  </main>
+
+  <script type="module" src="/app.js?v=57"></script>
+</body>
+</html>

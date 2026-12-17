@@ -3,321 +3,203 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <!-- Safari's Smart App Banner: "Get" for people without Tablewhere (people with it are sent to the app by the Universal Link). -->
+  <title>Tablewhere · Let the table decide</title>
+  <meta name="description" content="Tablewhere picks where to eat in one spin, or helps your whole group decide together. Vote, spin, plan a potluck, and see who’s on the way. Free on iPhone.">
   <meta name="apple-itunes-app" content="app-id=6829308313">
-  <meta name="theme-color" content="#0B0B0F">
-  <title>Tablewhere · Group plan</title>
-  <!-- The link preview in Messages. Set once for every plan and every stage
-       (a sent preview never updates), so it says nothing that can go stale. -->
+  <meta name="theme-color" content="#F7F4EE">
   <meta property="og:site_name" content="Tablewhere">
-  <meta property="og:title" content="Tablewhere · Group plan">
-  <meta property="og:description" content="See the plan, vote, add a pick, or claim a dish. No app needed.">
+  <meta property="og:title" content="Tablewhere · Let the table decide">
+  <meta property="og:description" content="Pick where to eat in one spin, or decide together with friends. Free on iPhone.">
   <meta property="og:image" content="https://forkroad-app.web.app/preview-icon.png">
-  <meta name="description" content="See the plan, vote, add a pick, or claim a dish. No app needed.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap">
-  <link rel="stylesheet" href="/app.css?v=1">
-  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="icon" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap">
+  <style>
+body{margin:0;background:#F7F4EE}
+a{color:#8A5200}a:hover{color:#5E3800}
+.tw-shot{display:block;width:100%;height:auto;border-radius:28px;box-shadow:0 30px 60px -30px rgba(20,20,26,.35)}
+.tw-btn:hover{transform:translateY(-1px)}
+@media (max-width: 720px){.tw-h1{font-size:52px !important}.tw-hide-sm{display:none !important}}
+
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}.tw-btn:hover{transform:none}}
+@media (max-width: 560px){#potluck > div, #developer > div{padding:32px 24px !important}#developer img{width:160px !important;height:160px !important;flex-basis:160px !important}h2{font-size:34px !important}}
+  </style>
 </head>
 <body>
-  <main>
-    <div class="brand">
-      <svg viewBox="0 0 240 240" aria-hidden="true"><rect width="240" height="240" rx="54" fill="#FFB23F"/><path d="M182.2 57.8 A88 88 0 1 1 57.8 57.8" fill="none" stroke="#14141A" stroke-width="16" stroke-linecap="round"/><path d="M72 43 L67.5 68 L47 47 Z" fill="#14141A"/><circle cx="120" cy="120" r="62" fill="#F6F1E7"/><path d="M84 142 C88 104 118 86 156 92 C152 130 122 150 84 142 Z" fill="#7CC24F"/><circle cx="142" cy="142" r="15" fill="#E5533D"/></svg>
-      <span>Table<span class="where">where</span></span>
-    </div>
+<div style="background: #F7F4EE; color: #14141A; font-family: 'DM Sans', system-ui, sans-serif; min-width: 0">
 
-    <section id="loading"><p class="muted">Loading…</p></section>
-
-    <section id="error" hidden>
-      <h1>Hmm.</h1>
-      <p class="error" id="error-text"></p>
-      <button type="button" class="btn primary wide" id="error-retry" hidden style="margin-top:16px">Try again</button>
-    </section>
-
-    <section id="name-step" hidden>
-      <h1 id="name-title">Help pick where to eat</h1>
-      <p class="muted" id="name-sub"></p>
-      <form id="name-form" class="card stack" style="margin-top:18px">
-        <div>
-          <label for="name-input">Your first name</label>
-          <input id="name-input" autocomplete="given-name" maxlength="30" required>
-        </div>
-        <button class="btn primary" type="submit">Continue</button>
-      </form>
-      <!-- Someone with this name is already in: probably you, on another device. -->
-      <div class="card same-name" id="same-name" hidden role="alertdialog" aria-labelledby="same-name-q">
-        <p class="same-q" id="same-name-q"></p>
-        <div class="stack" id="same-name-ask">
-          <button class="btn light" id="same-yes" type="button">Yes, that’s me</button>
-          <button class="btn ghost" id="same-no" type="button"></button>
-        </div>
-        <div id="same-name-help" hidden>
-          <p class="muted" style="margin:0 0 10px">Open your <b>personal link</b> from the phone or computer you joined on. At the bottom of the plan there, tap <b>“On another device?”</b>. That way your dishes and votes come with you, and you don’t show up twice.</p>
-          <button class="linkish" id="same-new" type="button">Join as someone new instead</button>
-        </div>
-      </div>
-    </section>
-
-    <section id="vote-step" hidden>
-      <h1 id="title"></h1>
-      <p id="meet-line" class="meet-line" hidden></p>
-      <p id="filters-line" class="filters-line" hidden></p>
-      <p class="muted" id="status"></p>
-      <p class="muted" style="margin:4px 0 0;font-size:13px"><span id="you-are"></span> <button class="linkish" id="change-name" type="button">Not you? Change name</button></p>
-      <div class="card pick-confirm" id="pick-confirm" role="status" hidden>
-        <div class="pc-eyebrow">✓ YOU’RE IN</div>
-        <div class="pc-head" id="pick-confirm-head"></div>
-        <p class="muted" id="pick-confirm-sub"></p>
-        <button class="btn ghost wide" id="pick-change" type="button" style="width:100%">Change my pick</button>
-      </div>
-      <div id="options" class="stack" style="margin-top:18px"></div>
-      <div id="suggest" style="margin-top:10px" hidden>
-        <button class="btn ghost" id="suggest-open" type="button" style="width:100%">+ Suggest a place</button>
-        <div id="suggest-panel" class="card stack suggest-panel" hidden>
-          <div>
-            <label for="suggest-input">Find a restaurant</label>
-            <input id="suggest-input" type="search" placeholder="A name or a craving, like “tacos”" autocomplete="off" enterkeyhint="search">
-          </div>
-          <div class="pick-map" id="suggest-map" hidden role="region" aria-label="Map of restaurants near the group. Tap a pin to add it."></div>
-          <p class="muted" id="suggest-status" style="margin:0;font-size:13px" aria-live="polite"></p>
-          <div class="list-label" id="suggest-list-label" hidden>Nearby</div>
-          <div id="suggest-results" class="stack suggest-results"></div>
-          <p class="muted" style="margin:0;font-size:11px">Search by Apple Maps. Map data © Apple and its data providers.</p>
-          <button class="btn ghost" id="suggest-close" type="button">Done</button>
-        </div>
-      </div>
-      <p class="muted" id="vote-help" style="font-size:13px;margin-top:14px">Tap a place to vote. Tap it again to take your vote back. Ties are broken fairly by the app.</p>
-    </section>
-
-    <section id="potluck-step" hidden>
-      <div class="pl-head">
-      <div class="section-label" style="margin:16px 0 0">Potluck</div>
-      <h1 id="pl-title" style="margin-top:6px"></h1>
-      <p class="muted" id="pl-hosts" style="margin:0"></p>
-      <p class="muted" id="pl-you-row" style="margin:4px 0 0;font-size:13px" hidden><span id="pl-you"></span> <button class="linkish" id="pl-change-name" type="button">Not you? Change name</button></p>
-      </div>
-      <div class="pl-grid">
-      <div class="pl-side">
-      <div class="potluck-hero">
-        <div class="ph-top" id="pl-when-row">
-          <div><div class="ph-label" id="pl-countdown-label">STARTS IN</div><div class="ph-count" id="pl-countdown"></div></div>
-          <div class="ph-when"><div id="pl-date"></div><div class="ph-time" id="pl-time"></div></div>
-        </div>
-        <div class="ph-address" id="pl-address" hidden></div>
-        <div id="pl-progress" hidden>
-          <div class="ph-progress-line"><span id="pl-progress-line"></span><span class="ph-needed" id="pl-needed-line"></span></div>
-          <div class="ph-bar"><span id="pl-bar"></span></div>
-        </div>
-        <div class="ph-progress-line" id="pl-open-line" hidden></div>
-      </div>
-      <div class="pl-actions">
-        <a class="pl-pill" id="pl-apple-maps" target="_blank" rel="noopener" aria-label="Directions in Apple Maps"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Apple Maps</a>
-        <a class="pl-pill" id="pl-google-maps" target="_blank" rel="noopener" aria-label="Directions in Google Maps"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Google Maps</a>
-        <button class="pl-pill" id="pl-calendar" type="button" hidden aria-label="Add to Calendar"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2zm12 8H5v9h14v-9z"/></svg>Calendar</button>
-      </div>
-
-      <!-- Host tools: only the host and planners see these. -->
-      <div class="pl-host" id="pl-host" hidden>
-        <div class="card pl-invite" id="pl-invite">
-          <b class="pl-invite-title" id="pl-invite-title">Invite everyone</b>
-          <p class="muted pl-invite-sub" id="pl-invite-sub">Drop this link in Slack or a group text. It works on any phone or computer, no app needed.</p>
-          <div class="pl-link-row">
-            <input id="pl-invite-url" readonly aria-label="Link to this potluck">
-            <button class="pl-claim" id="pl-invite-copy" type="button">Copy</button>
-          </div>
-          <div class="pl-host-btns">
-            <button class="btn ghost" id="pl-invite-slack" type="button">Copy for Slack</button>
-            <button class="btn ghost" id="pl-invite-share" type="button" hidden>Share…</button>
-          </div>
-        </div>
-        <div class="pl-host-tools">
-          <button class="pl-pill" id="pl-list-toggle" type="button" aria-pressed="false">Edit list</button>
-          <button class="pl-pill" id="pl-people-open" type="button" aria-pressed="false">Who’s coming</button>
-          <button class="pl-pill" id="pl-edit-open" type="button">Edit details</button>
-          <button class="pl-pill pl-danger" id="pl-end-open" type="button" hidden>End potluck</button>
-        </div>
-        <div class="card pl-people" id="pl-people" hidden>
-          <div class="pl-people-head"><b id="pl-people-title">Who’s coming</b></div>
-          <div id="pl-people-list"></div>
-          <p class="muted pl-people-foot" id="pl-people-foot"></p>
-          <p class="error" id="pl-people-error" role="alert" hidden></p>
-        </div>
-        <form class="card pl-edit stack" id="pl-edit" hidden>
-          <div id="pl-edit-title-row">
-            <label for="pl-edit-title">Name</label>
-            <input id="pl-edit-title" maxlength="60">
-          </div>
-          <div class="np-two">
-            <div><label for="pl-edit-date">Date</label><input id="pl-edit-date" type="date" required></div>
-            <div><label for="pl-edit-time">Time</label><input id="pl-edit-time" type="time" required></div>
-          </div>
-          <div><label for="pl-edit-address">Where</label><input id="pl-edit-address" maxlength="200"></div>
-          <div><label for="pl-edit-note">Note for everyone</label><input id="pl-edit-note" maxlength="200" placeholder="Optional"></div>
-          <label class="np-toggle"><input type="checkbox" id="pl-edit-extras"><span><b>Guests can add their own</b></span></label>
-          <p class="error" id="pl-edit-error" role="alert" hidden></p>
-          <div class="pl-host-btns">
-            <button class="btn primary" id="pl-edit-save" type="submit">Save</button>
-            <button class="btn ghost" id="pl-edit-cancel" type="button">Cancel</button>
-          </div>
-        </form>
-        <div class="card pl-end" id="pl-end" hidden role="alertdialog" aria-labelledby="pl-end-q">
-          <b id="pl-end-q">End this potluck for everyone?</b>
-          <p class="muted" style="margin:6px 0 12px;font-size:13px">The list and the link stop working for everyone. This can’t be undone.</p>
-          <div class="pl-host-btns">
-            <button class="btn pl-end-yes" id="pl-end-yes" type="button">End for everyone</button>
-            <button class="btn ghost" id="pl-end-no" type="button">Cancel</button>
-          </div>
-        </div>
-      </div>
-      <!-- Wide screens: the personal link and app card sit in this column. -->
-      <div id="pl-side-extras"></div>
-      </div>
-      <div class="pl-main">
-      <p class="error" id="pl-error" role="alert" style="margin:14px 0 0" hidden></p>
-      <div id="pl-needed-wrap">
-        <div class="section-label">Still needed</div>
-        <div class="list-card" id="pl-needed"></div>
-      </div>
-      <form id="pl-extra" hidden>
-        <label class="section-label" for="pl-extra-input" id="pl-extra-label">Bring something else</label>
-        <div class="pl-extra-row">
-          <input id="pl-extra-input" maxlength="60" placeholder="Like “Deviled eggs”" autocomplete="off" enterkeyhint="done">
-          <button class="pl-claim" type="submit" id="pl-extra-add">Add</button>
-        </div>
-        <p class="dup" id="pl-dup" role="status" hidden></p>
-      </form>
-      <div id="pl-bringing-wrap" hidden>
-        <div class="section-label">Who’s bringing what</div>
-        <div class="list-card" id="pl-bringing"></div>
-      </div>
-      <div id="pl-not-needed-wrap" hidden>
-        <div class="section-label">Not needed anymore</div>
-        <div class="list-card" id="pl-not-needed"></div>
-      </div>
-      <div class="note" id="pl-note" hidden>
-        <span aria-hidden="true">💬</span>
-        <div><div id="pl-note-text" style="font-weight:600"></div><div class="by" id="pl-note-by"></div></div>
-      </div>
-      </div>
-      </div>
-    </section>
-
-    <section id="decided-step" hidden>
-      <div class="winner">
-        <div class="label" id="winner-label">THE GROUP PICKED</div>
-        <h2 id="winner-name"></h2>
-        <div id="winner-detail" style="font-weight:600"></div>
-      </div>
-      <div class="winner-map" id="winner-map" hidden role="img" aria-label="Map of the restaurant. Tap for directions."></div>
-      <div class="stack" style="margin-top:14px">
-        <a class="btn light" id="apple-maps" target="_blank" rel="noopener">Directions in Apple Maps</a>
-        <a class="btn ghost" id="google-maps" target="_blank" rel="noopener">Directions in Google Maps</a>
-        <button class="btn ghost" id="apple-card" type="button" hidden>Hours, photos &amp; reviews</button>
-        <a class="btn ghost" id="website" target="_blank" rel="noopener" hidden>Menu &amp; hours</a>
-        <button class="btn ghost" id="calendar" type="button" hidden>Add to Calendar</button>
-      </div>
-      <div class="app-pitch" id="app-pitch" hidden>
-        <span aria-hidden="true" style="font-size:22px">🚗</span>
-        <div><b>Never be the one who’s late</b><span class="muted">The Tablewhere app tells you when to leave, with live traffic, and puts a countdown on your Lock Screen.</span></div>
-      </div>
-      <div class="card rsvp" id="rsvp" hidden>
-        <div class="section-label" style="margin-top:0">Who’s coming</div>
-        <div class="rsvp-count" id="rsvp-count"></div>
-        <div class="muted rsvp-deadline" id="rsvp-deadline"></div>
-        <div class="rsvp-actions" id="rsvp-actions">
-          <button class="btn ghost" id="rsvp-in" type="button" aria-pressed="false">👍 I’m in</button>
-          <button class="btn ghost" id="rsvp-out" type="button" aria-pressed="false">Can’t make it</button>
-        </div>
-        <div class="rsvp-guests" id="rsvp-guests" hidden>
-          <span id="rsvp-guests-text">Just me</span>
-          <span class="stepper">
-            <button type="button" id="guests-minus" aria-label="One fewer guest">−</button>
-            <button type="button" id="guests-plus" aria-label="One more guest">+</button>
-          </span>
-        </div>
-        <div class="rsvp-names" id="rsvp-names"></div>
-        <div class="muted" id="rsvp-help" role="status"></div>
-      </div>
-      <div class="card omw" id="omw" hidden>
-        <div class="section-label" style="margin-top:0">On my way</div>
-        <div class="omw-line" id="omw-line" aria-live="polite"></div>
-        <button class="btn primary" id="omw-go" type="button" style="margin-top:12px;width:100%">🚗 I’m on my way</button>
-        <div id="omw-going" hidden>
-          <div class="omw-late" role="group" aria-label="Running late">
-            <span class="muted">Running late:</span>
-            <button class="chip" type="button" data-late="10">+10 min</button>
-            <button class="chip" type="button" data-late="15">+15</button>
-            <button class="chip" type="button" data-late="30">+30</button>
-            <button class="chip" type="button" data-late="text">I’ll text you</button>
-          </div>
-          <div class="omw-row">
-            <button class="btn ghost" id="omw-here" type="button">✓ I’m here</button>
-            <button class="btn ghost" id="omw-stop" type="button">Stop sharing</button>
-          </div>
-        </div>
-        <p class="muted omw-help" id="omw-help">Shares when you’ll get there, never where you are.</p>
-      </div>
-      <div class="note" id="note" hidden>
-        <span aria-hidden="true">💬</span>
-        <div><div id="note-text" style="font-weight:600"></div><div class="by" id="note-by"></div></div>
-      </div>
-      <div id="breakdown-wrap" hidden>
-        <div class="section-label">How everyone voted</div>
-        <div class="breakdown" id="breakdown"></div>
-      </div>
-    </section>
-
-    <dialog class="place-card" id="place-card" aria-labelledby="place-card-title">
-      <div class="pc-head">
-        <b id="place-card-title">From Apple Maps</b>
-        <button class="linkish" id="place-card-close" type="button">Done</button>
-      </div>
-      <div class="pc-body" id="place-card-body"></div>
-    </dialog>
-
-    <!-- Your personal link: the same you on a laptop and a phone. -->
-    <div class="device-link" id="device-link" hidden>
-      <button class="device-open" id="device-open" type="button">
-        <span aria-hidden="true" class="device-icon">💻</span>
-        <span><b>On another device?</b><span class="muted"> Get your personal link, so you don’t show up twice.</span></span>
-      </button>
-      <div class="card device-panel" id="device-panel" hidden>
-        <div class="device-row">
-          <canvas id="device-qr" width="132" height="132" aria-label="QR code for your personal link"></canvas>
-          <div>
-            <b>Scan with your phone</b>
-            <p class="muted" style="margin:4px 0 0;font-size:13px">Or copy the link and open it on your laptop. It signs you in as you.</p>
-          </div>
-        </div>
-        <div class="device-actions">
-          <button class="btn light" id="device-copy" type="button">Copy link</button>
-          <a class="btn ghost" id="device-email" href="#">Email it to me</a>
-        </div>
-        <p class="device-warn">🔒 This link is you. Don’t share it with others.</p>
-        <p class="error" id="device-error" role="alert" hidden></p>
-      </div>
-    </div>
-    <p class="link-notice" id="link-notice" role="status" hidden></p>
-
-    <!-- Get the app: the same plan, with pushes when it changes. -->
-    <a class="get-app" id="get-app" href="https://apps.apple.com/us/app/tablewhere-where-to-eat/id6829308313" target="_blank" rel="noopener" hidden>
-      <img class="get-app-icon" src="/apple-touch-icon.png" alt="" width="56" height="56">
-      <span class="get-app-text">
-        <span class="get-app-kicker">FREE ON THE APP STORE</span>
-        <span class="get-app-title">Get Tablewhere</span>
-        <span class="get-app-sub">Spin for dinner, vote with friends, plan potlucks. Plus a heads-up when plans change.</span>
-      </span>
-      <span class="get-app-cta" id="get-app-cta">Get</span>
+  <!-- Nav -->
+  <header style="max-width: 1200px; margin: 0 auto; padding: 22px 24px; display: flex; align-items: center; gap: 24px; flex-wrap: wrap">
+    <a href="#top" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #14141A">
+      <img src="/apple-touch-icon.png" alt="" style="width: 40px; height: 40px; border-radius: 10px">
+      <span style="font-family: Outfit, sans-serif; font-weight: 800; font-size: 24px; letter-spacing: -0.02em">Table<span style="color: #C87A00">where</span></span>
     </a>
+    <nav class="tw-hide-sm" aria-label="Main" style="display: flex; gap: 28px; margin-left: auto; font-weight: 600; font-size: 15px">
+      <a href="#features" style="color: #14141A; text-decoration: none">Features</a>
+      <a href="#potluck" style="color: #14141A; text-decoration: none">Potlucks</a>
+      <a href="#developer" style="color: #14141A; text-decoration: none">The developer</a>
+    </nav>
+    <a class="tw-btn" href="https://apps.apple.com/us/app/tablewhere-where-to-eat/id6829308313" style="margin-left: auto; background: #14141A; color: #F7F4EE; text-decoration: none; font-weight: 700; font-size: 15px; padding: 12px 18px; border-radius: 14px; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center">Get the app</a>
+  </header>
 
-    <footer id="footer" hidden>
-      With the Tablewhere app you get an alert when it’s decided or changes, plus a leave-by reminder and a Lock Screen countdown.<br>
-      Have it? Join in the app with code <span class="code" id="code"></span>
-    </footer>
-    <p class="made-by">Tablewhere · Created by <b>Chip Mullins</b></p>
-  </main>
+  <!-- Hero -->
+  <section id="top" style="max-width: 1200px; margin: 0 auto; padding: 40px 24px 80px; display: flex; flex-wrap: wrap; align-items: center; gap: 48px">
+    <div style="flex: 1 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 22px">
+      <span style="align-self: flex-start; background: rgba(255,178,63,.22); color: #6E4100; font-weight: 700; font-size: 13px; letter-spacing: .08em; padding: 8px 14px; border-radius: 999px">FREE ON IPHONE</span>
+      <h1 class="tw-h1" style="margin: 0; font-family: Outfit, sans-serif; font-weight: 800; font-size: 76px; line-height: 1; letter-spacing: -0.035em">Let the table <span style="color: #C87A00">decide.</span></h1>
+      <p style="margin: 0; font-size: 20px; line-height: 1.5; color: #55525C; max-width: 30em">Tablewhere picks where to eat in one spin, or helps your whole group decide together. Vote, spin, plan a potluck, and see who’s on the way, all from one link.</p>
+      <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px">
+        <a class="tw-btn" href="https://apps.apple.com/us/app/tablewhere-where-to-eat/id6829308313" style="display: inline-flex; align-items: center; text-decoration: none; min-height: 60px">
+          <img src="/img/app-store-badge.webp" alt="Download on the App Store" width="180" height="60" style="width: 180px; height: 60px; display: block; object-fit: contain">
+        </a>
+        <span style="display: inline-flex; align-items: center; gap: 12px; border: 1.5px dashed #B9B2A4; color: #55525C; padding: 12px 22px 12px 18px; border-radius: 16px; min-height: 60px; box-sizing: border-box">
+          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16V11a7 7 0 0 1 14 0v5z"/><path d="M8 6 6.5 3.5M16 6l1.5-2.5"/><circle cx="9.5" cy="11" r=".6" fill="currentColor"/><circle cx="14.5" cy="11" r=".6" fill="currentColor"/><path d="M5 16v2a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2"/></svg>
+          <span style="display: flex; flex-direction: column; line-height: 1.1"><span style="font-size: 12px; font-weight: 500">Android</span><span style="font-family: Outfit, sans-serif; font-weight: 700; font-size: 21px">Coming soon</span></span>
+        </span>
+      </div>
+      <p style="margin: 0; font-size: 14px; color: #6A6670">No account needed. Friends without the app join from any browser.</p>
+    </div>
+    <div style="flex: 1 1 440px; min-width: 0; display: flex; gap: 20px; align-items: flex-end; justify-content: center">
+      <div style="width: 46%; max-width: 260px; transform: translateY(28px) rotate(-3deg)"><img class="tw-shot" width="440" height="956" decoding="async" src="/img/shot-group.webp" alt="Starting a group plan: vote, spin our picks, surprise us, or I’ll pick"></div>
+      <div style="width: 50%; max-width: 280px; transform: rotate(2deg)"><img class="tw-shot" width="440" height="956" decoding="async" src="/img/shot-way.webp" alt="A decided plan with the leave-by time and who’s on the way"></div>
+    </div>
+  </section>
 
-  <script type="module" src="/app.js?v=57"></script>
+  <!-- What it is -->
+  <section style="background: #14141A; color: #F7F4EE">
+    <div style="max-width: 1200px; margin: 0 auto; padding: 80px 24px; display: flex; flex-wrap: wrap; gap: 48px; align-items: center">
+      <h2 style="flex: 1 1 380px; margin: 0; font-family: Outfit, sans-serif; font-weight: 800; font-size: 46px; line-height: 1.05; letter-spacing: -0.03em">“Where do you want to eat?” <span style="color: #FFB23F">Solved.</span></h2>
+      <div style="flex: 1 1 480px; display: flex; flex-direction: column; gap: 16px; font-size: 18px; line-height: 1.6; color: #C9C6CF">
+        <p style="margin: 0">Tablewhere is a dinner decider for real life. On your own, spin the wheel and it picks a place nearby, from your favorites, or from your “to try” list, skipping anything you’ve blacklisted.</p>
+        <p style="margin: 0">With friends, start a group plan and drop the link in the group chat. Everyone votes or adds a pick, the app locks in the winner, and you get one plan: where, when, and who’s on the way.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section id="features" style="max-width: 1200px; margin: 0 auto; padding: 96px 24px 40px">
+    <div style="display: flex; flex-direction: column; gap: 12px; max-width: 640px">
+      <span style="font-weight: 700; font-size: 13px; letter-spacing: .1em; color: #8A5200">FEATURES</span>
+      <h2 style="margin: 0; font-family: Outfit, sans-serif; font-weight: 800; font-size: 46px; line-height: 1.05; letter-spacing: -0.03em">Everything between hungry and seated.</h2>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 40px">
+      <div style="background: #FFFFFF; border: 1px solid #ECE7DE; border-radius: 22px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
+        <span style="width: 44px; height: 44px; border-radius: 13px; background: #FFB23F; display: grid; place-items: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#14141A" stroke-width="2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></span>
+        <h3 style="margin: 0; font-family: Outfit, sans-serif; font-size: 21px">Spin for a pick</h3>
+        <p style="margin: 0; color: #55525C; line-height: 1.55">One tap picks from places nearby, your favorites, or your “to try” list. Skips repeats from the past week.</p>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid #ECE7DE; border-radius: 22px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
+        <span style="width: 44px; height: 44px; border-radius: 13px; background: #FFB23F; display: grid; place-items: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#14141A" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></span>
+        <h3 style="margin: 0; font-family: Outfit, sans-serif; font-size: 21px">Find what you’re craving</h3>
+        <p style="margin: 0; color: #55525C; line-height: 1.55">Search by name or craving, filter by cuisine, vegetarian, vegan or gluten-free, and leave fast food out.</p>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid #ECE7DE; border-radius: 22px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
+        <span style="width: 44px; height: 44px; border-radius: 13px; background: #FFB23F; display: grid; place-items: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#14141A" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 19c.6-3 3-5 6-5s5.4 2 6 5M15 14.5c2.6 0 4.5 1.7 5 4.5"/></svg></span>
+        <h3 style="margin: 0; font-family: Outfit, sans-serif; font-size: 21px">Decide together</h3>
+        <p style="margin: 0; color: #55525C; line-height: 1.55">Four ways to plan: vote, spin everyone’s picks, let the wheel surprise you, or just pick and send the plan.</p>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid #ECE7DE; border-radius: 22px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
+        <span style="width: 44px; height: 44px; border-radius: 13px; background: #FFB23F; display: grid; place-items: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#14141A" stroke-width="2" stroke-linecap="round"><path d="M4 11h16a8 8 0 0 1-16 0z"/><path d="M12 7V4M9 8 8 6M15 8l1-2"/></svg></span>
+        <h3 style="margin: 0; font-family: Outfit, sans-serif; font-size: 21px">Potlucks</h3>
+        <p style="margin: 0; color: #55525C; line-height: 1.55">List what’s needed, or categories like “Desserts × 3,” and friends claim what they’re bringing.</p>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid #ECE7DE; border-radius: 22px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
+        <span style="width: 44px; height: 44px; border-radius: 13px; background: #FFB23F; display: grid; place-items: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#14141A" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="7"/><path d="M12 9v4l2.5 2M9 3h6"/></svg></span>
+        <h3 style="margin: 0; font-family: Outfit, sans-serif; font-size: 21px">Leave on time</h3>
+        <p style="margin: 0; color: #55525C; line-height: 1.55">A “leave by” time with live traffic, a reminder when it’s time to go, and a countdown on your Lock Screen.</p>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid #ECE7DE; border-radius: 22px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
+        <span style="width: 44px; height: 44px; border-radius: 13px; background: #FFB23F; display: grid; place-items: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#14141A" stroke-width="2" stroke-linecap="round"><path d="M5 16l1.5-5h11L19 16"/><rect x="3" y="16" width="18" height="3" rx="1"/><circle cx="7.5" cy="19.5" r="1"/><circle cx="16.5" cy="19.5" r="1"/></svg></span>
+        <h3 style="margin: 0; font-family: Outfit, sans-serif; font-size: 21px">On my way</h3>
+        <p style="margin: 0; color: #55525C; line-height: 1.55">Friends see when you’ll get there, never where you are. Running late? One tap tells the table.</p>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid #ECE7DE; border-radius: 22px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
+        <span style="width: 44px; height: 44px; border-radius: 13px; background: #FFB23F; display: grid; place-items: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#14141A" stroke-width="2" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg></span>
+        <h3 style="margin: 0; font-family: Outfit, sans-serif; font-size: 21px">Join from a link</h3>
+        <p style="margin: 0; color: #55525C; line-height: 1.55">Send the link anywhere. Friends join from any phone or computer, no app or account needed.</p>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid #ECE7DE; border-radius: 22px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
+        <span style="width: 44px; height: 44px; border-radius: 13px; background: #FFB23F; display: grid; place-items: center"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#14141A" stroke-width="2" stroke-linecap="round"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></span>
+        <h3 style="margin: 0; font-family: Outfit, sans-serif; font-size: 21px">Your lists</h3>
+        <p style="margin: 0; color: #55525C; line-height: 1.55">Favorites, places to try, a blacklist, and home meals for nights you’d rather eat in.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screenshots -->
+  <section style="max-width: 1200px; margin: 0 auto; padding: 48px 24px 96px">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; align-items: start">
+      <img class="tw-shot" width="440" height="956" loading="lazy" decoding="async" src="/img/shot-group.webp" alt="Pick a place, together: the new group plan screen">
+      <img class="tw-shot" width="440" height="956" loading="lazy" decoding="async" src="/img/shot-lock.webp" alt="Right on your Lock Screen: the countdown with I’m here and running late buttons">
+      <img class="tw-shot" width="440" height="956" loading="lazy" decoding="async" src="/img/shot-way.webp" alt="See who’s on the way: arrival times for the whole table">
+      <img class="tw-shot" width="440" height="956" loading="lazy" decoding="async" src="/img/shot-join.webp" alt="Friends join from a link: the plan in any browser">
+    </div>
+  </section>
+
+  <!-- Potluck -->
+  <section id="potluck" style="max-width: 1200px; margin: 0 auto; padding: 0 24px 96px">
+    <div style="background: #FFB23F; border-radius: 32px; padding: 56px 48px; display: flex; flex-wrap: wrap; gap: 32px; align-items: center">
+      <div style="flex: 1 1 420px; display: flex; flex-direction: column; gap: 14px">
+        <span style="font-weight: 700; font-size: 13px; letter-spacing: .1em; color: #3D2600">NEW · POTLUCKS</span>
+        <h2 style="margin: 0; font-family: Outfit, sans-serif; font-weight: 800; font-size: 44px; line-height: 1.05; letter-spacing: -0.03em; color: #14141A">No more five people bringing chips.</h2>
+        <p style="margin: 0; font-size: 18px; line-height: 1.55; color: #2B2418">Make the list, share one link in Slack or a group text, and everyone claims what they’re bringing. Plan it on your phone or from any computer.</p>
+      </div>
+      <div style="flex: 0 1 320px; display: flex; flex-direction: column; gap: 12px">
+        <a class="tw-btn" href="/potluck" style="background: #14141A; color: #F7F4EE; text-decoration: none; font-family: Outfit, sans-serif; font-weight: 700; font-size: 18px; padding: 18px 24px; border-radius: 18px; text-align: center; min-height: 56px; box-sizing: border-box">Plan a potluck on the web</a>
+        <span style="text-align: center; font-weight: 600; color: #2B2418; font-size: 15px">tablewhere.app/potluck</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Developer -->
+  <section id="developer" style="max-width: 1200px; margin: 0 auto; padding: 0 24px 96px">
+    <div style="background: #FFFFFF; border: 1px solid #ECE7DE; border-radius: 32px; padding: 48px; display: flex; flex-wrap: wrap; gap: 40px; align-items: center">
+      <img src="/img/chip.webp" width="220" height="220" loading="lazy" alt="Chip Mullins, the developer of Tablewhere" style="flex: 0 0 220px; width: 220px; height: 220px; border-radius: 50%; object-fit: cover; background: #FFD68C; box-shadow: 0 0 0 6px #FFF3DD">
+      <div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+        <span style="font-weight: 700; font-size: 13px; letter-spacing: .1em; color: #8A5200">MEET THE DEVELOPER</span>
+        <h2 style="margin: 0; font-family: Outfit, sans-serif; font-weight: 800; font-size: 40px; line-height: 1.05; letter-spacing: -0.03em">Hi, I’m Chip Mullins.</h2>
+        <p style="margin: 0; font-size: 18px; line-height: 1.6; color: #55525C">I design and build Tablewhere from Lexington, Kentucky, on iPhone, Android and the web. It started with a group chat that couldn’t decide where to eat, and grew into the app I wanted for every dinner, game night and work potluck since.</p>
+        <p style="margin: 0; font-size: 16px; line-height: 1.6; color: #55525C">Ideas or bugs? I read every message.</p>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px">
+          <a href="https://chipmullins.com" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 14px; background: #14141A; color: #F7F4EE; text-decoration: none; font-weight: 700"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg>chipmullins.com</a>
+          <a href="https://github.com/chipmullins" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 14px; border: 1px solid #DCD4C6; color: #14141A; text-decoration: none; font-weight: 700"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg>GitHub</a>
+          <a href="https://www.linkedin.com/in/chipmullins" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 14px; border: 1px solid #DCD4C6; color: #14141A; text-decoration: none; font-weight: 700"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg>LinkedIn</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Download band -->
+  <section style="background: #14141A; color: #F7F4EE">
+    <div style="max-width: 1200px; margin: 0 auto; padding: 80px 24px; display: flex; flex-wrap: wrap; gap: 32px; align-items: center; justify-content: space-between">
+      <div style="display: flex; align-items: center; gap: 20px; flex: 1 1 420px">
+        <img src="/apple-touch-icon.png" alt="Tablewhere app icon" style="width: 84px; height: 84px; border-radius: 20px">
+        <div>
+          <h2 style="margin: 0; font-family: Outfit, sans-serif; font-weight: 800; font-size: 38px; letter-spacing: -0.03em">Dinner’s easier with Tablewhere.</h2>
+          <p style="margin: 6px 0 0; color: #C9C6CF; font-size: 17px">Free on iPhone. Android is coming soon.</p>
+        </div>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 12px">
+        <a class="tw-btn" href="https://apps.apple.com/us/app/tablewhere-where-to-eat/id6829308313" style="display: inline-flex; align-items: center; background: #FFB23F; color: #14141A; text-decoration: none; padding: 0 24px; border-radius: 16px; min-height: 60px; box-sizing: border-box; font-family: Outfit, sans-serif; font-weight: 700; font-size: 19px">Get it free on iPhone</a>
+        <span style="display: inline-flex; align-items: center; gap: 12px; border: 1.5px dashed #5A5762; color: #C9C6CF; padding: 12px 22px 12px 18px; border-radius: 16px; min-height: 60px; box-sizing: border-box">
+          <span style="display: flex; flex-direction: column; line-height: 1.1"><span style="font-size: 12px; font-weight: 500">Android</span><span style="font-family: Outfit, sans-serif; font-weight: 700; font-size: 21px">Coming soon</span></span>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer style="max-width: 1200px; margin: 0 auto; padding: 32px 24px 40px; display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: center; font-size: 14px; color: #6A6670">
+    <span>© 2026 Tablewhere · Created by <b style="color: #14141A">Chip Mullins</b></span>
+    <nav aria-label="Footer" style="display: flex; gap: 22px; margin-left: auto">
+      <a href="/potluck" style="color: #55525C">Plan a potluck</a>
+      <a href="/privacy" style="color: #55525C">Privacy</a>
+      <a href="/support" style="color: #55525C">Support</a>
+    </nav>
+  </footer>
+</div>
 </body>
 </html>

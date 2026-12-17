@@ -696,6 +696,28 @@ await test("Potluck with no list: everyone says what they're bringing", async ()
 });
 
 // ---------------------------------------------------------------------------
+// The home page (tablewhere.app/)
+
+await test("Home page: App Store badge, Android coming soon, the developer, and working images", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { path: "/" });
+  await page.waitForSelector("h1");
+  assert((await page.textContent("h1")).includes("Let the table"), "headline");
+  assert(await page.getAttribute('img[alt="Download on the App Store"]', "src") === "/img/app-store-badge.webp", "official badge");
+  assert((await page.textContent("body")).includes("Coming soon"), "Android coming soon");
+  for (const href of ["https://chipmullins.com", "https://github.com/chipmullins", "https://www.linkedin.com/in/chipmullins", "/potluck"]) {
+    assert(await page.$(`a[href="${href}"]`), `link ${href}`);
+  }
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.waitForFunction(() => [...document.images].every((i) => i.complete), null, { timeout: 5000 });
+  const broken = await page.evaluate(() => [...document.images].filter((i) => !i.naturalWidth).map((i) => i.getAttribute("src")));
+  assert(!broken.length, `broken images: ${broken.join(", ")}`);
+  assert(!(await page.content()).includes("/_blob/"), "no design-tool image links left");
+  assert(page.url().endsWith("/"), "stays on the home page (no redirect to /potluck)");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+// ---------------------------------------------------------------------------
 // Hosting on the web (/potluck, then host tools on the potluck page)
 
 await test("Plan a potluck: creates it like the app does and opens it as the host", async () => {
