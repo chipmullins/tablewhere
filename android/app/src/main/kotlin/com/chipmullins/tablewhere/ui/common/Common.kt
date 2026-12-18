@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -137,14 +138,19 @@ fun HintCard(hint: Hint, modifier: Modifier = Modifier) {
     }
 }
 
-/** Material bottom sheet with the cream background and a title. */
+/**
+ * Material bottom sheet with the cream background and a title. [full] opens it
+ * at full height: use it for sheets whose results load after they open (place
+ * pickers, searches). Otherwise the sheet sizes itself to the first, short
+ * content and stays there when the list arrives.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(title: String?, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun Sheet(title: String?, onDismiss: () -> Unit, full: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val p = T
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = p.night, shape = RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).navigationBarsPadding().padding(bottom = 24.dp),
+        Column(Modifier.fillMaxWidth().then(if (full) Modifier.fillMaxHeight() else Modifier).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).navigationBarsPadding().padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (title != null) Text(title, style = display(24), color = p.text)
             content()

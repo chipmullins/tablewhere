@@ -97,7 +97,7 @@ fun GroupPlacePicker(
     val list = (if (query.trim().length >= 2) results else (savedPlaces + Randomizer.eligible(nearby ?: emptyList(), rules)).distinctBy { it.id })
         .filter { it.id !in taken }.take(30)
 
-    Sheet(title, onDismiss) {
+    Sheet(title, onDismiss, full = true) {
         if (multi) Text("${selected.size} of $limit", style = body(13), color = p.muted)
         filters?.summary?.let { Text(it, style = body(13), color = p.muted) }
         SleekField(query, { query = it }, "Search restaurants or cravings")

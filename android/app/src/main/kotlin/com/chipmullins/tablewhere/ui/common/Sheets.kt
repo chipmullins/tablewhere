@@ -85,7 +85,7 @@ fun LocationPickerSheet(model: AppViewModel, onDismiss: () -> Unit) {
         delay(350)
         results = Geocoding.searchCities(context, query.trim(), model.location.coordinate.value)
     }
-    Sheet("Where should we look?", onDismiss) {
+    Sheet("Where should we look?", onDismiss, full = true) {
         SleekField(query, { query = it }, "Pick a city or neighborhood")
         if (results.isNotEmpty()) results.forEach { loc ->
             SleekRow(Icons.Rounded.LocationCity, loc.name, subtitle = loc.subtitle.ifEmpty { null }, showsChevron = false) {

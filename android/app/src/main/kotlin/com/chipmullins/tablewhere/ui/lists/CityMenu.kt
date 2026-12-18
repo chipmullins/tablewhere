@@ -90,7 +90,7 @@ fun AddAreaSheet(model: AppViewModel, onDismiss: () -> Unit) {
         delay(350)
         results = Geocoding.searchCities(context, query.trim(), null)
     }
-    Sheet("Add an area", onDismiss) {
+    Sheet("Add an area", onDismiss, full = true) {
         Text("Planning a trip? Add the city, then browse it on Discover and save spots for it.", style = body(14), color = T.muted)
         SleekField(query, { query = it }, "Nashville, Chevy Chase…")
         results.forEach { loc ->
