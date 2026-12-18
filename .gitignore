@@ -38,3 +38,5 @@ web/public/fsq/
 *.p8
 *.pem
 *service-account*.json
+*.jks
+*.keystore
