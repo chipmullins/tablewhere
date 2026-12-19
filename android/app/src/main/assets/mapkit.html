@@ -158,9 +158,6 @@ window.tw = {
         data: { id: i.id },
         // Results always show (MapKit hides lower-priority pins that overlap).
         displayPriority: i.priority || 1000,
-        // No drop-in animation: MapKit plays it per pin, so a full result
-        // set trickled in one by one over a few seconds. Now they all show at once.
-        animates: false,
       });
       if (i.action) {
         pin.callout = {
