@@ -3,9 +3,11 @@
     android:width="240dp" android:height="240dp" android:viewportWidth="240" android:viewportHeight="240">
     <!-- Splash icon: the app icon on a saffron disc. Android shows a 160 dp circle
          of this 240 dp drawable, so the disc is baked in (more reliable than
-         windowSplashScreenIconBackgroundColor, which many launchers ignore). -->
+         windowSplashScreenIconBackgroundColor, which many launchers ignore).
+         The plate is scaled like the launcher icon (0.72), so the splash looks
+         like the icon you just tapped. The wordmark is splash_wordmark (API 31+). -->
     <path android:fillColor="#FFB23F" android:pathData="M120,40 A80,80 0 1,1 119.99,40 Z"/>
-    <group android:pivotX="120" android:pivotY="120" android:scaleX="0.5" android:scaleY="0.5">
+    <group android:pivotX="120" android:pivotY="120" android:scaleX="0.72" android:scaleY="0.72">
         <path android:strokeColor="#14141A" android:strokeWidth="12" android:strokeLineCap="round" android:pathData="M182.2,57.8 A88,88 0 1,1 57.8,57.8"/>
         <path android:fillColor="#14141A" android:pathData="M70.5,45.1 L66.3,66.3 L49.3,49.3 Z"/>
         <path android:fillColor="#F6F1E7" android:pathData="M58,120 a62,62 0 1,0 124,0 a62,62 0 1,0 -124,0 Z"/>

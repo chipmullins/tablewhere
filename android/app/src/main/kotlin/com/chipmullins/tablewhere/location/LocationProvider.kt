@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -16,6 +17,7 @@ import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Fused location: a coordinate for searches (LocationManager.swift). */
 class LocationProvider private constructor(private val context: Context) {
@@ -70,15 +72,34 @@ class LocationProvider private constructor(private val context: Context) {
         if (!denied) start()
     }
 
-    /** One fresh fix (On my way, leave-by), or null. */
+    /**
+     * Where you are now (On my way, leave-by), or null. Uses the last known
+     * location when it's under `maxAgeMs` old, so this is usually instant;
+     * otherwise asks for a fresh fix but never waits more than `timeoutMs`
+     * (a fresh fix indoors can take 10+ seconds), then falls back to the
+     * last location we had.
+     */
     @SuppressLint("MissingPermission")
-    suspend fun current(): Pair<Double, Double>? {
+    suspend fun current(maxAgeMs: Long = 120_000, timeoutMs: Long = 5_000): Pair<Double, Double>? {
         if (!hasPermission) return null
-        return runCatching {
-            client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, CancellationTokenSource().token).await()
-                ?.let { it.latitude to it.longitude }
-        }.getOrNull() ?: _coordinate.value
+        val last = runCatching { client.lastLocation.await() }.getOrNull()
+        if (last != null && ageMs(last) <= maxAgeMs) return last.latitude to last.longitude
+        val cancel = CancellationTokenSource()
+        val fresh = withTimeoutOrNull(timeoutMs) {
+            runCatching { client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cancel.token).await() }.getOrNull()
+        }
+        if (fresh == null) cancel.cancel()
+        return fresh?.let { it.latitude to it.longitude } ?: last?.let { it.latitude to it.longitude } ?: _coordinate.value
     }
+
+    /** The last known location right away, whatever its age, or null. */
+    @SuppressLint("MissingPermission")
+    suspend fun lastKnown(): Pair<Double, Double>? {
+        if (!hasPermission) return null
+        return runCatching { client.lastLocation.await() }.getOrNull()?.let { it.latitude to it.longitude } ?: _coordinate.value
+    }
+
+    private fun ageMs(loc: Location) = (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1_000_000
 
     companion object {
         /** Lexington, KY: only used to draw something before any location exists. */

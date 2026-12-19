@@ -187,6 +187,8 @@ fun OnMyWayCard(sessionId: String, session: GroupSession, state: LiveSession.Sta
         busy = false
     } }
     LaunchedEffect(autoStart) { if (autoStart && mine == null) go() }
+    // Fetch the Maps token now, so the drive time after a tap doesn't wait for it.
+    LaunchedEffect(Unit) { if (mine == null) com.chipmullins.tablewhere.maps.DriveTimes.warmUp() }
     val now = Instant.now()
 
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card)).background(p.surface).border(1.dp, p.hairline, RoundedCornerShape(Radius.card))

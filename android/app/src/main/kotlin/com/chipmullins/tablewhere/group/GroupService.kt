@@ -26,6 +26,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
 import java.time.Instant
@@ -248,8 +249,16 @@ object GroupService {
         if (sessionId in joined) return
         val name = prefs.displayName.value ?: return
         val uid = ensureSignedIn()
-        val member = runCatching { sessionRef(sessionId).collection("members").document(uid).get().await() }.getOrNull()
-        if (member?.exists() != true) join(sessionId, name) else shareBlacklist(sessionId)
+        val ref = sessionRef(sessionId).collection("members").document(uid)
+        // The plan screen listens to members, so this is usually already on the phone.
+        val cached = runCatching { ref.get(Source.CACHE).await() }.getOrNull()
+        val member = if (cached?.exists() == true) cached else runCatching { ref.get().await() }.getOrNull()
+        if (member?.exists() != true) join(sessionId, name)
+        else {
+            // Not awaited: nothing here needs the server to confirm it.
+            val hashes = GroupBlacklist.hashes(ListActions(app).blockedIds(), sessionId)
+            ref.update("blockedHashes", hashes)
+        }
         joined += sessionId
     }
 
@@ -389,9 +398,14 @@ object GroupService {
 
     // On my way
 
-    /** Shares your arrival time (never your location). Merged so `leftAt` survives. */
+    /**
+     * Shares your arrival time (never your location). Merged so `leftAt` survives.
+     * With `waitForServer` false it
+     * returns as soon as Firestore has it locally (your card updates at once)
+     * and the write reaches the server in the background, retrying if offline.
+     */
     suspend fun shareEta(sessionId: String, eta: Instant?, status: GroupEta.Status, lateMinutes: Int? = null,
-                         lateNote: String? = null, leftAt: Instant? = null) {
+                         lateNote: String? = null, leftAt: Instant? = null, waitForServer: Boolean = true) {
         val uid = ensureSignedIn()
         joinIfNeeded(sessionId)
         val data = mutableMapOf<String, Any>(
@@ -405,7 +419,8 @@ object GroupService {
             "lateNote" to (lateNote ?: FieldValue.delete()),
         )
         leftAt?.let { data["leftAt"] = it.ts() }
-        sessionRef(sessionId).collection("eta").document(uid).set(data, SetOptions.merge()).await()
+        val write = sessionRef(sessionId).collection("eta").document(uid).set(data, SetOptions.merge())
+        if (waitForServer) write.await()
     }
 
     suspend fun removeEta(sessionId: String) {

@@ -3,7 +3,12 @@ package com.chipmullins.tablewhere.maps
 import android.content.Context
 import com.google.firebase.Firebase
 import com.google.firebase.functions.functions
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -23,11 +28,23 @@ object DriveTimes {
     @Volatile private var token: String? = null
     @Volatile private var tokenExpires = 0L
 
-    private suspend fun accessToken(): String? {
-        if (token != null && tokenExpires - System.currentTimeMillis() > 60_000) return token
-        return runCatching {
+    private val tokenLock = Mutex()
+
+    /**
+     * Gets the token ahead of time (On my way card, plan screen), so the first
+     * drive time doesn't wait for a cold Cloud Function. Safe to call often.
+     */
+    fun warmUp() {
+        if (token != null && tokenExpires - System.currentTimeMillis() > 5 * 60_000) return
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { accessToken() }
+    }
+
+    /** Cached until a minute before it expires (~30 min); one request at a time. */
+    private suspend fun accessToken(): String? = tokenLock.withLock {
+        if (token != null && tokenExpires - System.currentTimeMillis() > 60_000) return@withLock token
+        runCatching {
             com.chipmullins.tablewhere.group.GroupService.ensureSignedIn()
-            val result = Firebase.functions.getHttpsCallable("mapsToken").call().await()
+            val result = Firebase.functions.getHttpsCallable("mapsToken").apply { setTimeout(12, TimeUnit.SECONDS) }.call().await()
             @Suppress("UNCHECKED_CAST")
             val data = result.getData() as Map<String, Any?>
             token = data["accessToken"] as String

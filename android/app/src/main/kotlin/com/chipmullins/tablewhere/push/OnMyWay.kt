@@ -46,21 +46,44 @@ object OnMyWay {
         return until < 4 * 3600 && until > -45 * 60
     }
 
-    /** One tap: your drive time from here, shared; then live updates while you drive. */
-    suspend fun start(context: Context, sessionId: String, destLat: Double, destLon: Double, meetTime: Instant): Instant? {
-        val here = LocationProvider.get(context).current()
-        var eta: Instant? = null
-        if (here != null) {
+    /** Finishes what `start` leaves for later (the drive time), even if the card goes away. */
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * One tap. You're marked "On the way" right away (Firestore shows it on this
+     * phone at once and sends it in the background); your arrival time follows
+     * a few seconds later, once there's a location and a drive time. Then live
+     * updates while you drive.
+     */
+    suspend fun start(context: Context, sessionId: String, destLat: Double, destLon: Double, meetTime: Instant) {
+        val app = context.applicationContext
+        DriveTimes.warmUp()
+        val location = LocationProvider.get(app)
+        // "You're already here": the last known spot is instant. Only when it says
+        // so, double-check with a current one (it might be from your last visit).
+        fun near(p: Pair<Double, Double>?) = p != null && Geo.meters(p.first, p.second, destLat, destLon) <= ARRIVAL_METERS
+        if (near(location.lastKnown()) && near(location.current())) { arrived(app, sessionId); return }
+        GroupService.shareEta(sessionId, null, GroupEta.Status.ON_THE_WAY, leftAt = Instant.now(), waitForServer = false)
+        shared[sessionId] = Shared(GroupEta.Status.ON_THE_WAY, null)
+        UsageStats.record(app, UsageStats.Stat.ON_MY_WAY)
+        // Started now, while the app is on screen (Android won't start a location service from the background).
+        if (location.hasPermission) OnMyWayService.start(app, sessionId, destLat, destLon, meetTime)
+
+        background.launch {
+            val here = location.current() ?: return@launch
             if (Geo.meters(here.first, here.second, destLat, destLon) <= ARRIVAL_METERS) {
-                arrived(context, sessionId); return Instant.now()
+                runCatching { arrived(app, sessionId) }; return@launch
             }
-            eta = DriveTimes.minutes(context, here.first, here.second, destLat, destLon)?.let { Instant.now().plusSeconds(it * 60L) }
+            val minutes = DriveTimes.minutes(app, here.first, here.second, destLat, destLon) ?: return@launch
+            // You may have tapped "Late" or "I'm here" (or stopped) meanwhile: don't undo that.
+            val now = shared[sessionId] ?: return@launch
+            if (now.status != GroupEta.Status.ON_THE_WAY || now.eta != null) return@launch
+            val eta = Instant.now().plusSeconds(minutes * 60L)
+            runCatching {
+                GroupService.shareEta(sessionId, eta, GroupEta.Status.ON_THE_WAY, waitForServer = false)
+                shared[sessionId] = now.copy(eta = eta)
+            }
         }
-        GroupService.shareEta(sessionId, eta, GroupEta.Status.ON_THE_WAY, leftAt = Instant.now())
-        shared[sessionId] = Shared(GroupEta.Status.ON_THE_WAY, eta)
-        UsageStats.record(context, UsageStats.Stat.ON_MY_WAY)
-        if (here != null) OnMyWayService.start(context, sessionId, destLat, destLon, meetTime)
-        return eta
     }
 
     /** A fresh time while driving. Keeps "late". Skips writes under 2 minutes of change. */
@@ -122,7 +145,8 @@ class OnMyWayService : Service() {
             // Until you arrive, or 45 minutes after the meet time.
             while (isActive && System.currentTimeMillis() < meet + 45 * 60_000) {
                 delay(60_000)
-                val here = location.current() ?: continue
+                // Driving: a location under 30 s old, and up to 15 s for a new one.
+                val here = location.current(maxAgeMs = 30_000, timeoutMs = 15_000) ?: continue
                 if (Geo.meters(here.first, here.second, lat, lon) <= OnMyWay.ARRIVAL_METERS) {
                     runCatching { OnMyWay.arrived(this@OnMyWayService, sessionId) }
                     break
