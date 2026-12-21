@@ -135,7 +135,7 @@ fun voteFrom(doc: DocumentSnapshot) = GroupVote(
 @Suppress("UNCHECKED_CAST")
 fun memberFrom(doc: DocumentSnapshot) = GroupMember(
     doc.getString("id") ?: doc.id, doc.getString("name") ?: "", doc.get("joinedAt").instant(),
-    (doc.get("blockedHashes") as? List<String>),
+    (doc.get("blockedHashes") as? List<String>), doc.getString("remind"),
 )
 
 fun rsvpFrom(doc: DocumentSnapshot) = GroupRsvp(

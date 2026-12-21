@@ -14,7 +14,7 @@ enum GroupWording {
             case .vote: return "Locked in by \(session.createdByName)"
             case .spin: return "Spun by \(session.createdByName)"
             case .plan: return "Planned by \(session.createdByName)"
-            case .potluck: return "Hosted by \(session.createdByName)"
+            case .potluck: return "Organized by \(session.createdByName)"
             }
         }
         switch session.mode {
@@ -31,7 +31,7 @@ enum GroupWording {
         case .plan:
             return "Planned by \(session.createdByName)"
         case .potluck:
-            return "Hosted by \(session.createdByName)"
+            return "Organized by \(session.createdByName)"
         }
     }
 
@@ -44,7 +44,7 @@ enum GroupWording {
                 ? "\(session.createdByName) will spin, and the wheel picks one of these"
                 : "\(session.createdByName) will spin when everyone’s ready"
         case .plan: return "\(session.createdByName) picked the place"
-        case .potluck: return "\(session.createdByName) is hosting"
+        case .potluck: return "\(session.createdByName) is organizing"
         }
     }
 

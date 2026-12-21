@@ -533,7 +533,7 @@ struct GroupLobbyView: View {
         case .vote: return "\(votes) of \(plural(live.tally.totalVotes, "vote"))"
         case .spin: return "Picked by the spin"
         case .plan: return "Picked by \(session.createdByName)"
-        case .potluck: return "Hosted by \(session.createdByName)"
+        case .potluck: return "Organized by \(session.createdByName)"
         }
     }
 

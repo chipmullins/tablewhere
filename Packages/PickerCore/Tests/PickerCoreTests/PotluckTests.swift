@@ -168,4 +168,42 @@ final class PotluckTests: XCTestCase {
         XCTAssertFalse(board.bringing.contains { $0.spotOf == "Desserts" })
         XCTAssertEqual(board.totalCount, 3)
     }
+
+    // 1.4: suggestions, the general-item prompt, and your spot number.
+
+    func testSuggestionsWaitForAnOrganizer() {
+        let ice = PotluckItem(id: "Ice", name: "Ice", addedBy: "Sam", addedByID: "uid-Sam",
+                              status: .suggested, createdAt: Date(timeIntervalSince1970: 120))
+        let board = PotluckBoard([item("Turkey", 1), ice, item("Rolls", 3, status: .notNeeded)])
+        XCTAssertEqual(board.suggested.map(\.name), ["Ice"])
+        XCTAssertEqual(board.notNeeded.map(\.name), ["Rolls"])
+        XCTAssertFalse(board.stillNeeded.contains { $0.id == "Ice" })
+        XCTAssertEqual(board.totalCount, 1)
+        let added = PotluckBoard(board.items.map { item in
+            var item = item
+            if item.id == "Ice" { item.status = .needed }
+            return item
+        })
+        XCTAssertEqual(added.stillNeeded.map(\.name), ["Turkey", "Ice"])
+        XCTAssertEqual(added.suggester(of: added.items.first { $0.id == "Ice" }!, organizers: ["host"]), "Sam")
+        XCTAssertNil(added.suggester(of: added.items.first { $0.id == "Turkey" }!, organizers: ["host"]))
+    }
+
+    func testGeneralItemAsksWhichOne() {
+        XCTAssertEqual(PotluckBoard.singular("Desserts"), "dessert")
+        XCTAssertEqual(PotluckBoard.singular(" Sides "), "side")
+        XCTAssertEqual(PotluckBoard.singular("Berries"), "berry")
+        XCTAssertNil(PotluckBoard.singular("Glass"))
+        XCTAssertNil(PotluckBoard.singular("Paper goods"))
+        XCTAssertEqual(PotluckBoard.claimPrompt("Sides"), "That’s a general item. Which side are you bringing?")
+        XCTAssertEqual(PotluckBoard.claimPrompt("Paper goods"), "That’s a general item. What are you bringing for Paper goods?")
+    }
+
+    func testSpotPositionCountsFromOne() {
+        let board = categories
+        let jo = board.items.first { $0.id == "Desserts-Jo" }!
+        XCTAssertEqual(board.spotPosition(jo)?.index, 2)
+        XCTAssertEqual(board.spotPosition(jo)?.total, 3)
+        XCTAssertNil(board.spotPosition(board.items.first { $0.id == "Turkey" }!))
+    }
 }

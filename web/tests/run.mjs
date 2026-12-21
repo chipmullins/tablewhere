@@ -501,9 +501,9 @@ await test("Potluck: shows what's needed, who's bringing what, and what's not ne
   const bringing = await page.$$eval("#pl-bringing .pl-row .name", (els) => els.map((e) => e.textContent));
   assert(bringing.join("|") === "Turkey|Mac & cheese", `bringing: ${bringing.join("|")}`);
   const sub = await page.$eval("#pl-bringing .pl-row .sub", (e) => e.textContent);
-  assert(sub === "Chip · Host", `sub: ${sub}`);
+  assert(sub === "Chip · Organizer", `sub: ${sub}`);
   assert((await page.textContent("#pl-progress-line")) === "2 of 4 claimed", "progress");
-  assert((await page.textContent("#pl-hosts")) === "Hosted by Chip, planning with Sam", "hosts");
+  assert((await page.textContent("#pl-hosts")) === "Organized by Chip, with Sam", "hosts");
   assert((await page.textContent("#pl-not-needed .sub")).includes("Rob’s bringing a cooler"), "reason");
   assert(await page.isVisible("#pl-extra"), "extras on");
   assert((await page.getAttribute("#pl-apple-maps", "href")).includes("12%20Elm%20St"), "directions");
@@ -580,10 +580,40 @@ await test("Potluck: extras warn about duplicates and add with your name", async
   await context.close();
 });
 
-await test("Potluck: no extras when the host turned them off", async () => {
-  const { page, context } = await openPlan(browser, base, { setup: setupScript(potluckSeed({ allowsExtras: false })), storage: named });
+await test("Potluck: extras off, guests can only suggest (and take it back)", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(potluckSeed({ allowsExtras: false })), storage: named });
   await page.waitForSelector("#potluck-step:not([hidden])");
-  assert(await page.isHidden("#pl-extra"), "extra form hidden");
+  assert(await page.isVisible("#pl-extra"), "the form shows, to suggest");
+  assert(await page.isHidden("#pl-modes"), "no I'll-bring-it choice with extras off");
+  assert((await page.textContent("#pl-extra-label")) === "Add to the potluck", "label");
+  assert((await page.textContent("#pl-extra-add")) === "Suggest", "button");
+  await page.fill("#pl-extra-input", "Bag of ice");
+  await page.fill("#pl-suggest-note", "Cooler's empty");
+  await page.click("#pl-extra-add");
+  await page.waitForFunction(() => [...window.__fake.docs.values()].some((d) => d.name === "Bag of ice"));
+  const it = await page.evaluate(() => [...window.__fake.docs.values()].find((d) => d.name === "Bag of ice"));
+  assert(it.status === "suggested" && it.extra === false && !it.claimedByID && it.reason === "Cooler's empty" && it.addedByID === "web-user",
+    JSON.stringify(it));
+  await page.waitForSelector("#pl-suggested-wrap:not([hidden])");
+  assert((await page.textContent("#pl-suggested-label")) === "Your suggestions", "guest label");
+  assert((await page.textContent("#pl-suggested")).includes("Waiting for an organizer"), "waiting");
+  assert(!(await page.textContent("#pl-needed")).includes("Bag of ice"), "not on the list yet");
+  await page.click(`[data-decline='${it.id}']`);
+  await page.waitForFunction((id) => !window.__fake.get(`sessions/s1/items/${id}`), it.id);
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Potluck: with extras on, guests choose to bring it or suggest it", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(potluckSeed()), storage: named });
+  await page.waitForSelector("#potluck-step:not([hidden])");
+  assert(await page.isVisible("#pl-modes"), "both choices");
+  assert(await page.isHidden("#pl-suggest-note"), "no note when bringing it");
+  assert((await page.textContent("#pl-extra-add")) === "Add", "Add");
+  await page.check("#pl-mode-suggest");
+  await page.waitForSelector("#pl-suggest-note:not([hidden])");
+  assert((await page.textContent("#pl-extra-add")) === "Suggest", "Suggest");
+  assert(!errors.length, errors.join("; "));
   await context.close();
 });
 
@@ -670,6 +700,73 @@ await test("Potluck categories: claim a spot with what you're bringing, change i
   assert((await page.textContent("#pl-bringing")).includes("Desserts, TBD"), "blank is TBD");
   await page.click(`[data-give='${mine.id}']`);
   await page.waitForFunction((id) => !window.__fake.get(`sessions/s1/items/${id}`), mine.id);
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("You're bringing: your dishes, your spot, and Say which for a TBD spot", async () => {
+  const seed = categorySeed({
+    "sessions/s1/items/mine": { id: "mine", name: "Desserts", addedBy: "Sam", addedByID: "web-user", claimedBy: "Sam",
+      claimedByID: "web-user", status: "needed", extra: false, spotOf: "desserts", tbd: true, createdAt: { __ts: Date.now() - 60000 } },
+  });
+  seed.extra["sessions/s1/items/pie"].claimedBy = "Sam";
+  seed.extra["sessions/s1/items/pie"].claimedByID = "web-user";
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(seed), storage: named });
+  await page.waitForSelector("#pl-mine-wrap:not([hidden])");
+  const rows = await page.$$eval("#pl-mine .pl-row", (rs) => rs.map((r) =>
+    `${r.querySelector(".name").textContent}:${r.querySelector(".sub").textContent}`));
+  assert(rows.join("|") === "Apple pie:From the list|Desserts · TBD:Desserts · spot 3 of 3", rows.join("|"));
+  assert((await page.textContent("#pl-mine-count")) === "2 things", "count");
+  await page.click("#pl-mine [data-edit-spot='mine']");
+  assert((await page.$$("#pl-mine .pl-spot-form")).length === 1, "form opens in the card");
+  assert((await page.$$("#pl-bringing .pl-spot-form")).length === 0, "and only there");
+  await page.fill("#pl-spot-input", "Fudge");
+  await page.click(".pl-spot-form .pl-claim");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/items/mine")?.name === "Fudge");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("You're bringing: hidden until you've claimed something", async () => {
+  const { page, context } = await openPlan(browser, base, { setup: setupScript(categorySeed()), storage: named });
+  await page.waitForSelector("#potluck-step:not([hidden])");
+  assert(await page.isHidden("#pl-mine-wrap"), "hidden");
+  await context.close();
+});
+
+await test("Claiming a general item asks which one", async () => {
+  const { page, context } = await openPlan(browser, base, { setup: setupScript(categorySeed()), storage: named });
+  await page.waitForSelector("[data-spot='desserts']");
+  await page.click("[data-spot='desserts']");
+  const prompt = await page.textContent("#pl-spot-prompt");
+  assert(prompt.startsWith("That’s a general item. Which dessert are you bringing? 2 of 3 claimed."), prompt);
+  await context.close();
+});
+
+await test("Suggestions: organizers add one to the list or say it isn't needed", async () => {
+  // Same as hostSeed() below (defined later in this file).
+  const seed = categorySeed();
+  seed.session.createdBy = "web-user";
+  seed.members["web-user"] = { id: "web-user", name: "Sam" };
+  const s = (id, name, minute, reason) => ({ id, name, addedBy: "Jess", addedByID: "jess", status: "suggested", extra: false,
+    createdAt: { __ts: Date.now() - 600000 + minute * 60000 }, ...(reason ? { reason } : {}) });
+  seed.extra["sessions/s1/items/ice2"] = s("ice2", "Bag of ice", 1, "Cooler's empty");
+  seed.extra["sessions/s1/items/plates"] = s("plates", "Paper plates", 2);
+  seed.members.jess = { id: "jess", name: "Jess" };
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(seed), storage: named });
+  await page.waitForSelector("#pl-suggested-wrap:not([hidden])");
+  assert((await page.textContent("#pl-suggested-label")) === "Suggestions · 2", "label");
+  assert((await page.textContent("#pl-suggested")).includes("Jess: “Cooler's empty”"), "who and why");
+  assert(await page.isHidden("#pl-modes"), "organizers don't suggest");
+  await page.click("[data-accept='ice2']");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/items/ice2")?.status === "needed");
+  const ice = await page.evaluate(() => window.__fake.get("sessions/s1/items/ice2"));
+  assert(!ice.reason && ice.changedByID === "web-user", JSON.stringify(ice));
+  await page.waitForFunction(() => [...document.querySelectorAll("#pl-needed .pl-row")].some((r) =>
+    r.textContent.includes("Bag of ice") && r.textContent.includes("suggested by Jess")));
+  await page.click("[data-decline='plates']");
+  await page.waitForFunction(() => !window.__fake.get("sessions/s1/items/plates"));
+  await page.waitForSelector("#pl-suggested-wrap", { state: "hidden" });
   assert(!errors.length, errors.join("; "));
   await context.close();
 });

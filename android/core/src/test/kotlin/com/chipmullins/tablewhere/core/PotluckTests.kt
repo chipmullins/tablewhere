@@ -157,4 +157,36 @@ class PotluckTests {
         assertFalse(board.bringing.any { it.spotOf == "Desserts" })
         assertEquals(3, board.totalCount)
     }
+
+    // 1.4: suggestions, the general-item prompt, and your spot number.
+
+    @Test fun suggestionsWaitForAnOrganizer() {
+        val ice = PotluckItem(id = "Ice", name = "Ice", addedBy = "Sam", addedById = "uid-Sam",
+            status = PotluckItem.Status.SUGGESTED, createdAt = Instant.ofEpochSecond(120))
+        val b = PotluckBoard(listOf(item("Turkey", 1), ice, item("Rolls", 3, status = PotluckItem.Status.NOT_NEEDED)))
+        assertEquals(listOf("Ice"), b.suggested.map { it.name })
+        assertEquals(listOf("Rolls"), b.notNeeded.map { it.name })
+        assertFalse(b.stillNeeded.any { it.id == "Ice" })
+        assertEquals(1, b.totalCount)
+        assertEquals(PotluckItem.Status.SUGGESTED, PotluckItem.Status.fromRaw("suggested"))
+        val added = PotluckBoard(b.items.map { if (it.id == "Ice") it.copy(status = PotluckItem.Status.NEEDED) else it })
+        assertEquals(listOf("Turkey", "Ice"), added.stillNeeded.map { it.name })
+        assertEquals("Sam", added.suggester(added.items.first { it.id == "Ice" }, setOf("host")))
+        assertNull(added.suggester(added.items.first { it.id == "Turkey" }, setOf("host")))
+    }
+
+    @Test fun generalItemAsksWhichOne() {
+        assertEquals("dessert", PotluckBoard.singular("Desserts"))
+        assertEquals("side", PotluckBoard.singular(" Sides "))
+        assertEquals("berry", PotluckBoard.singular("Berries"))
+        assertNull(PotluckBoard.singular("Glass"))
+        assertNull(PotluckBoard.singular("Paper goods"))
+        assertEquals("That’s a general item. Which side are you bringing?", PotluckBoard.claimPrompt("Sides"))
+        assertEquals("That’s a general item. What are you bringing for Paper goods?", PotluckBoard.claimPrompt("Paper goods"))
+    }
+
+    @Test fun spotPositionCountsFromOne() {
+        assertEquals(2 to 3, categories.spotPosition(categories.items.first { it.id == "Desserts-Jo" }))
+        assertNull(categories.spotPosition(categories.items.first { it.id == "Turkey" }))
+    }
 }

@@ -1056,7 +1056,7 @@ function rsvpOpen() {
 function headcount() {
   const all = [...rsvps];
   if (session.createdBy && !all.some((r) => r.userID === session.createdBy)) {
-    all.push({ userID: session.createdBy, name: session.createdByName || "Host", going: true, guests: 0 });
+    all.push({ userID: session.createdBy, name: session.createdByName || "Organizer", going: true, guests: 0 });
   }
   const byName = (a, b) => String(a.name).localeCompare(String(b.name));
   const going = all.filter((r) => r.going).sort(byName);
@@ -2331,11 +2331,39 @@ function potluckBoard() {
   return {
     stillNeeded: listed.filter((i) => (isCategory(i) ? openSpots(i) > 0 : !i.claimedByID)),
     bringing: [...claimed.filter((i) => !i.extra), ...claimed.filter((i) => i.extra)],
-    notNeeded: sorted.filter((i) => i.status !== "needed" && !i.spotOf),
+    notNeeded: sorted.filter((i) => i.status === "notNeeded" && !i.spotOf),
+    suggested: sorted.filter((i) => i.status === "suggested" && !i.spotOf),
     listed,
     total,
     claimedCount,
   };
+}
+
+/** Organizers: the creator and co-organizers. */
+function organizerIDs() {
+  return new Set([session?.createdBy, ...(Array.isArray(session?.hosts) ? session.hosts : [])].filter(Boolean));
+}
+
+/** "Sam" when someone suggested a dish that's on the list now (not an organizer's own, or an extra). */
+function suggesterOf(item) {
+  if (item.extra || item.spotOf || organizerIDs().has(item.addedByID)) return null;
+  return personName(item.addedByID, item.addedBy) || null;
+}
+
+/** "dessert" for "Desserts", "side" for "Sides", "berry" for "Berries"; null when unsure. Same as the app. */
+function singular(category) {
+  const word = String(category || "").trim().toLowerCase();
+  if (word.includes(" ") || word.length < 4) return null;
+  if (word.endsWith("ies")) return word.slice(0, -3) + "y";
+  if (word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
+  return null;
+}
+
+/** "That’s a general item. Which dessert are you bringing?" */
+function claimPrompt(category) {
+  const one = singular(category);
+  return one ? `That’s a general item. Which ${one} are you bringing?`
+    : `That’s a general item. What are you bringing for ${String(category || "").trim()}?`;
 }
 
 function joinNames(names) {
@@ -2363,7 +2391,7 @@ function renderPotluckFlow() {
   // Tapped Claim (or Add) without a name yet: ask for it first.
   if ((pendingPotluck || askingPotluckName) && !myName()) {
     $("name-title").textContent = session.title || "Potluck";
-    $("name-sub").textContent = `Your name, so ${session.createdByName || "the host"} knows who’s bringing what.`;
+    $("name-sub").textContent = `Your name, so ${session.createdByName || "the organizer"} knows who’s bringing what.`;
     show("name-step");
     return;
   }
@@ -2376,9 +2404,9 @@ function renderPotluckFlow() {
   }
 }
 
-function potluckRow({ name, sub, dot = null, struck = false, action = null }) {
+function potluckRow({ name, sub, dot = null, struck = false, action = null, stack = false }) {
   const row = document.createElement("div");
-  row.className = "pl-row" + (struck ? " struck" : "");
+  row.className = "pl-row" + (struck ? " struck" : "") + (stack ? " pl-wrap" : "");
   if (dot) {
     const d = document.createElement("span");
     d.className = "dot";
@@ -2430,8 +2458,8 @@ function renderPotluck() {
   $("pl-title").textContent = session.title || "Potluck";
   const coHosts = (Array.isArray(session.hosts) ? session.hosts : [])
     .map((id) => members.find((m) => m.id === id)?.name).filter(Boolean);
-  const hostName = personName(session.createdBy, session.createdByName) || "the host";
-  $("pl-hosts").textContent = coHosts.length ? `Hosted by ${hostName}, planning with ${joinNames(coHosts)}` : `Hosted by ${hostName}`;
+  const hostName = personName(session.createdBy, session.createdByName) || "the organizer";
+  $("pl-hosts").textContent = coHosts.length ? `Organized by ${hostName}, with ${joinNames(coHosts)}` : `Organized by ${hostName}`;
   const name = myName();
   $("pl-you-row").hidden = !name;
   $("pl-you").textContent = name ? `You’re ${name}.` : "";
@@ -2487,7 +2515,7 @@ function renderPotluck() {
   if (!board.stillNeeded.length && !locked && !editingList) {
     const empty = document.createElement("div");
     empty.className = "pl-empty";
-    empty.textContent = board.listed.length ? "Everything’s claimed. Nice." : "The host hasn’t added what’s needed yet. Check back soon.";
+    empty.textContent = board.listed.length ? "Everything’s claimed. Nice." : "The organizer hasn’t added what’s needed yet. Check back soon.";
     needed.append(empty);
   }
   for (const item of board.stillNeeded) {
@@ -2506,9 +2534,10 @@ function renderPotluck() {
       if (spotFormFor === item.id && !locked) needed.append(spotForm(item));
       continue;
     }
+    const suggester = suggesterOf(item);
     needed.append(potluckRow({
       name: item.name,
-      sub: locked ? "Nobody claimed it" : "Up for grabs",
+      sub: (locked ? "Nobody claimed it" : "Up for grabs") + (suggester ? ` · suggested by ${suggester}` : ""),
       action: editingList ? hostControls(item)
         : locked ? null : actionButton("Claim", "pl-claim", { claim: item.id }, potluckBusy.has(item.id), `Claim ${item.name}`),
     }));
@@ -2522,8 +2551,8 @@ function renderPotluck() {
     const mine = item.claimedByID === uid;
     const who = personName(item.claimedByID, item.claimedBy) || "Someone";
     const parts = [mine ? "You" : who];
-    if (item.claimedByID === session.createdBy) parts.push("Host");
-    else if ((session.hosts || []).includes(item.claimedByID)) parts.push("Planner");
+    if (item.claimedByID === session.createdBy) parts.push("Organizer");
+    else if ((session.hosts || []).includes(item.claimedByID)) parts.push("Co-organizer");
     if (item.extra && !open) parts.push("Extra");
     if (item.spotOf) parts.push(categoryOf(item)?.name || "");
     let action = null;
@@ -2541,12 +2570,26 @@ function renderPotluck() {
     // Editing the list: hosts can take a claimed dish off (not someone's spot or extra).
     if (editingList && !item.spotOf && !item.extra) action = hostControls(item);
     bringing.append(potluckRow({ name: dishLabel(item), sub: parts.filter(Boolean).join(" · "), dot: who, action }));
-    if (spotFormFor === item.id && mine && !locked) bringing.append(spotForm(categoryOf(item), item));
+    if (spotFormFor === item.id && mine && !locked && !spotFormInMine) bringing.append(spotForm(categoryOf(item), item));
   }
 
-  // Bring something else (when the host allows extras).
-  $("pl-extra").hidden = session.allowsExtras !== true || locked;
-  $("pl-extra-label").textContent = !open ? "Bring something else"
+  renderMine(board, locked);
+  renderSuggestions(board, locked);
+
+  // Add to the potluck: bring something yourself (when extras are on), or
+  // suggest something for the organizers to put on the list (guests only).
+  const extras = session.allowsExtras === true;
+  const canSuggest = !amHost() && !locked;
+  $("pl-extra").hidden = locked || (!extras && !canSuggest);
+  $("pl-modes").hidden = !(extras && canSuggest);
+  if (!extras) $("pl-mode-suggest").checked = true;
+  const suggesting = canSuggest && $("pl-mode-suggest").checked;
+  $("pl-suggest-note").hidden = !suggesting;
+  $("pl-suggest-help").hidden = !suggesting;
+  $("pl-extra-add").textContent = suggesting ? "Suggest" : "Add";
+  $("pl-extra-input").placeholder = suggesting ? "Like “Bag of ice”" : "Like “Deviled eggs”";
+  $("pl-extra-label").textContent = canSuggest && (!open || !extras) ? "Add to the potluck"
+    : !open ? "Bring something else"
     : board.bringing.some((i) => i.claimedByID === uid) ? "Bringing something else too?" : "What are you bringing?";
   updateDuplicate();
 
@@ -2564,7 +2607,7 @@ function renderPotluck() {
   const note = typeof session.note === "string" ? session.note.trim() : "";
   $("pl-note").hidden = !note;
   $("pl-note-text").textContent = note;
-  $("pl-note-by").textContent = note ? `— ${personName(session.createdBy, session.createdByName) || "the host"}` : "";
+  $("pl-note-by").textContent = note ? `— ${personName(session.createdBy, session.createdByName) || "the organizer"}` : "";
   renderHost(board, locked);
   show("potluck-step");
   placeSideExtras();
@@ -2581,6 +2624,121 @@ function amHost() {
 }
 function amCreator() { return !!session && session.createdBy === uid; }
 function planURL() { return `${location.origin}/v/${sessionId}`; }
+
+/** You're bringing: what you claimed, which spot, and a nudge for anything still TBD. */
+function renderMine(board, locked) {
+  const mine = uid ? board.bringing.filter((i) => i.claimedByID === uid) : [];
+  $("pl-mine-wrap").hidden = !mine.length;
+  $("pl-mine-count").textContent = mine.length === 1 ? "1 thing" : `${mine.length} things`;
+  const list = $("pl-mine");
+  list.replaceChildren();
+  for (const item of mine) {
+    let sub = item.extra ? "Your own addition" : "From the list";
+    let name = item.name;
+    if (item.spotOf) {
+      const category = categoryOf(item);
+      const spots = category ? spotsIn(category) : [];
+      const at = spots.findIndex((s) => s.id === item.id) + 1;
+      sub = `${category?.name || ""}${at > 0 && category ? ` · spot ${at} of ${category.spots}` : ""}`;
+      if (item.tbd === true) name = `${category?.name || item.name} · TBD`;
+    }
+    const action = item.spotOf && item.tbd === true && !locked
+      ? actionButton("Say which", "pl-claim", { editSpot: item.id }, false, `Say what you’re bringing for ${categoryOf(item)?.name || item.name}`)
+      : null;
+    list.append(potluckRow({ name, sub, action }));
+    if (spotFormFor === item.id && !locked && spotFormInMine) list.append(spotForm(categoryOf(item), item));
+  }
+}
+
+/** Suggestions: organizers add them or say they aren't needed; you see your own until they decide. */
+function renderSuggestions(board, locked) {
+  const host = amHost();
+  const shown = board.suggested.filter((i) => host || i.addedByID === uid);
+  $("pl-suggested-wrap").hidden = !shown.length;
+  $("pl-suggested-label").textContent = host ? `Suggestions · ${shown.length}` : "Your suggestions";
+  const list = $("pl-suggested");
+  list.replaceChildren();
+  for (const item of shown) {
+    const who = personName(item.addedByID, item.addedBy) || "Someone";
+    const note = typeof item.reason === "string" && item.reason.trim() ? `“${item.reason.trim()}”` : "";
+    let action = null;
+    if (host) {
+      action = document.createElement("span");
+      action.className = "pl-two";
+      action.append(
+        actionButton("Add to the list", "pl-claim", { accept: item.id }, potluckBusy.has(item.id), `Add ${item.name} to the list`),
+        actionButton("Not needed", "pl-give", { decline: item.id }, potluckBusy.has(item.id), `${item.name} isn’t needed`),
+      );
+    } else if (!locked) {
+      action = actionButton("Take back", "pl-give", { decline: item.id }, potluckBusy.has(item.id), `Take back your suggestion of ${item.name}`);
+    }
+    const sub = host ? [who, note].filter(Boolean).join(": ") : ["Waiting for an organizer", note].filter(Boolean).join(" · ");
+    list.append(potluckRow({ name: item.name, sub, dot: host ? who : null, action, stack: host }));
+  }
+}
+
+async function suggestItem(text, note) {
+  const name = cleanDish(text);
+  if (!name || amHost() || potluckStarted()) return;
+  if (!myName()) { pendingPotluck = () => suggestItem(name, note); render(); return; }
+  if (potluckBusy.has("extra")) return;
+  potluckBusy.add("extra");
+  potluckError("");
+  try {
+    await ensureJoined();
+    const id = newItemId();
+    const why = String(note || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    await setDoc(doc(sessionRef, "items", id), {
+      id, name, addedBy: dishName(), addedByID: uid,
+      status: "suggested", extra: false, createdAt: serverTimestamp(),
+      ...(why ? { reason: why } : {}),
+    });
+    $("pl-extra-input").value = "";
+    $("pl-suggest-note").value = "";
+  } catch {
+    potluckError("That didn’t go through. Check your connection and try again.");
+  } finally {
+    potluckBusy.delete("extra");
+    renderPotluck();
+  }
+}
+
+/** An organizer puts a suggestion on the list. */
+async function acceptSuggestion(id) {
+  const item = items.find((i) => i.id === id);
+  if (!item || item.status !== "suggested" || !amHost() || potluckBusy.has(id)) return;
+  potluckBusy.add(id);
+  potluckError("");
+  renderPotluck();
+  try {
+    await updateDoc(doc(sessionRef, "items", id), { status: "needed", reason: deleteField(), changedByID: uid });
+  } catch {
+    potluckError("That didn’t go through. Check your connection and try again.");
+  } finally {
+    potluckBusy.delete(id);
+    renderPotluck();
+  }
+}
+
+/** An organizer says it isn't needed (the person who suggested it hears), or you take back your own. */
+async function declineSuggestion(id) {
+  const item = items.find((i) => i.id === id);
+  if (!item || item.status !== "suggested" || potluckBusy.has(id)) return;
+  if (!amHost() && item.addedByID !== uid) return;
+  potluckBusy.add(id);
+  potluckError("");
+  renderPotluck();
+  try {
+    const ref = doc(sessionRef, "items", id);
+    if (amHost() && item.addedByID !== uid) await updateDoc(ref, { removedByID: uid });
+    await deleteDoc(ref);
+  } catch {
+    potluckError("That didn’t go through. Check your connection and try again.");
+  } finally {
+    potluckBusy.delete(id);
+    renderPotluck();
+  }
+}
 
 function renderHost(board, locked) {
   const host = amHost();
@@ -2748,13 +2906,13 @@ function renderPeople() {
     const isCreator = m.id === session.createdBy;
     const isPlanner = planners.includes(m.id);
     const bringing = items.filter((i) => i.status === "needed" && i.claimedByID === m.id).map(dishLabel);
-    const bits = [isCreator ? "Host" : isPlanner ? "Planner" : null, bringing.length ? bringing.join(", ") : "Not bringing anything yet"].filter(Boolean);
+    const bits = [isCreator ? "Organizer" : isPlanner ? "Co-organizer" : null, bringing.length ? bringing.join(", ") : "Not bringing anything yet"].filter(Boolean);
     const actions = document.createElement("span");
     actions.className = "pl-host-row";
     if (creator && !isCreator) {
       actions.append(isPlanner
-        ? actionButton("Remove planner", "pl-give", { planner: m.id, make: "0" }, potluckBusy.has(`p:${m.id}`))
-        : actionButton("Make planner", "pl-give", { planner: m.id, make: "1" }, potluckBusy.has(`p:${m.id}`) || planners.length >= 3));
+        ? actionButton("Remove as co-organizer", "pl-give", { planner: m.id, make: "0" }, potluckBusy.has(`p:${m.id}`))
+        : actionButton("Make co-organizer", "pl-give", { planner: m.id, make: "1" }, potluckBusy.has(`p:${m.id}`) || planners.length >= 3));
     }
     if (!isCreator && members.length > 1) {
       actions.append(actionButton("⋯", "pl-more", { mergeOpen: m.id }, false, `Same person as… for ${m.name}`));
@@ -2763,7 +2921,7 @@ function renderPeople() {
     if (mergingFor === m.id) list.append(mergeForm(m));
   }
   $("pl-people-foot").textContent = creator
-    ? "Planners can change the list and the details. You can have up to 3. “⋯” is for someone who joined twice, like on their phone and their laptop."
+    ? "Co-organizers can change the list and the details. You can have up to 3. “⋯” is for someone who joined twice, like on their phone and their laptop."
     : "“⋯” is for someone who joined twice, like on their phone and their laptop.";
 }
 
@@ -3139,7 +3297,7 @@ async function addExtra(text) {
     });
     $("pl-extra-input").value = "";
   } catch {
-    potluckError("That didn’t go through. The host may have turned off extras. Try again in a moment.");
+    potluckError("That didn’t go through. The organizer may have turned off extras. Try again in a moment.");
   } finally {
     potluckBusy.delete("extra");
     renderPotluck();
@@ -3149,6 +3307,7 @@ async function addExtra(text) {
 // MARK: Spots in a category
 
 let spotFormFor = null;   // the category (or your spot) with "What are you bringing?" open
+let spotFormInMine = false; // opened from the You're bringing card (so it shows there, not in the list)
 
 /** "What are you bringing? (optional)" + Claim, under a category (or your spot, to change it). */
 function spotForm(category, editing = null) {
@@ -3163,6 +3322,17 @@ function spotForm(category, editing = null) {
   input.enterKeyHint = "done";
   input.placeholder = `What are you bringing? (optional)`;
   input.setAttribute("aria-label", `What you’re bringing for ${category?.name || "this"}`);
+  // "That’s a general item. Which dessert are you bringing? 1 of 3 claimed."
+  const prompt = document.createElement("p");
+  prompt.className = "pl-spot-prompt";
+  prompt.id = "pl-spot-prompt";
+  if (category && !editing) {
+    const taken = spotsIn(category).length;
+    prompt.textContent = `${claimPrompt(category.name)} ${taken} of ${category.spots} claimed. Not sure yet? Leave it blank and say later.`;
+  } else {
+    prompt.textContent = category ? `What are you bringing for ${category.name}?` : "What are you bringing?";
+  }
+  input.setAttribute("aria-describedby", "pl-spot-prompt");
   if (editing && editing.tbd !== true) input.value = editing.name;
   const go = document.createElement("button");
   go.type = "submit";
@@ -3173,7 +3343,7 @@ function spotForm(category, editing = null) {
   cancel.className = "linkish";
   cancel.dataset.spotCancel = "1";
   cancel.textContent = "Cancel";
-  form.append(input, go, cancel);
+  form.append(prompt, input, go, cancel);
   return form;
 }
 
@@ -3268,12 +3438,22 @@ function wirePotluck() {
     if (claim) return claimItem(claim.dataset.claim);
     const give = event.target.closest("[data-give]");
     if (give) return giveBackItem(give.dataset.give);
+    const accept = event.target.closest("[data-accept]");
+    if (accept) return acceptSuggestion(accept.dataset.accept);
+    const decline = event.target.closest("[data-decline]");
+    if (decline) return declineSuggestion(decline.dataset.decline);
     const removeItem = event.target.closest("[data-remove-item]");
     if (removeItem) return removeFromList(removeItem.dataset.removeItem);
     const spot = event.target.closest("[data-spot]");
-    if (spot) { spotFormFor = spot.dataset.spot; renderPotluck(); $("pl-spot-input")?.focus(); return; }
+    if (spot) { spotFormFor = spot.dataset.spot; spotFormInMine = false; renderPotluck(); $("pl-spot-input")?.focus(); return; }
     const edit = event.target.closest("[data-edit-spot]");
-    if (edit) { spotFormFor = edit.dataset.editSpot; renderPotluck(); $("pl-spot-input")?.focus(); return; }
+    if (edit) {
+      spotFormFor = edit.dataset.editSpot;
+      spotFormInMine = !!edit.closest("#pl-mine");
+      renderPotluck();
+      $("pl-spot-input")?.focus();
+      return;
+    }
     if (event.target.closest("[data-spot-cancel]")) { spotFormFor = null; renderPotluck(); }
   });
   $("potluck-step").addEventListener("submit", (event) => {
@@ -3286,8 +3466,10 @@ function wirePotluck() {
   });
   $("pl-extra").addEventListener("submit", (event) => {
     event.preventDefault();
-    addExtra($("pl-extra-input").value);
+    if (!amHost() && $("pl-mode-suggest").checked) suggestItem($("pl-extra-input").value, $("pl-suggest-note").value);
+    else addExtra($("pl-extra-input").value);
   });
+  $("pl-modes").addEventListener("change", () => renderPotluck());
   $("pl-extra-input").addEventListener("input", updateDuplicate);
   $("pl-calendar").addEventListener("click", potluckCalendar);
   wireHost();

@@ -175,16 +175,30 @@
       </div>
       <div class="pl-main">
       <p class="error" id="pl-error" role="alert" style="margin:14px 0 0" hidden></p>
+      <section class="pl-mine" id="pl-mine-wrap" aria-labelledby="pl-mine-title" hidden>
+        <div class="pl-mine-top"><h2 id="pl-mine-title">You’re bringing</h2><span id="pl-mine-count"></span></div>
+        <div id="pl-mine"></div>
+      </section>
+      <div id="pl-suggested-wrap" hidden>
+        <div class="section-label" id="pl-suggested-label">Suggestions</div>
+        <div class="list-card" id="pl-suggested"></div>
+      </div>
       <div id="pl-needed-wrap">
         <div class="section-label">Still needed</div>
         <div class="list-card" id="pl-needed"></div>
       </div>
       <form id="pl-extra" hidden>
         <label class="section-label" for="pl-extra-input" id="pl-extra-label">Bring something else</label>
+        <div class="pl-modes" id="pl-modes" role="radiogroup" aria-label="Who brings it" hidden>
+          <label><input type="radio" name="pl-mode" value="bring" id="pl-mode-bring" checked> I’ll bring it</label>
+          <label><input type="radio" name="pl-mode" value="suggest" id="pl-mode-suggest"> Suggest it for someone else</label>
+        </div>
         <div class="pl-extra-row">
           <input id="pl-extra-input" maxlength="60" placeholder="Like “Deviled eggs”" autocomplete="off" enterkeyhint="done">
           <button class="pl-claim" type="submit" id="pl-extra-add">Add</button>
         </div>
+        <input id="pl-suggest-note" class="pl-suggest-note" maxlength="80" placeholder="Why it’s needed (optional)" autocomplete="off" aria-label="Note for the organizers (optional)" hidden>
+        <p class="muted pl-suggest-help" id="pl-suggest-help" hidden>The organizers decide whether it goes on the list. You’ll hear what they pick in the app.</p>
         <p class="dup" id="pl-dup" role="status" hidden></p>
       </form>
       <div id="pl-bringing-wrap" hidden>

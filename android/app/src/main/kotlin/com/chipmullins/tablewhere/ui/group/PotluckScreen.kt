@@ -72,6 +72,7 @@ import com.chipmullins.tablewhere.core.GroupSession
 import com.chipmullins.tablewhere.core.JoinCode
 import com.chipmullins.tablewhere.core.PotluckBoard
 import com.chipmullins.tablewhere.core.PotluckItem
+import com.chipmullins.tablewhere.core.PotluckReminder
 import com.chipmullins.tablewhere.group.GroupService
 import com.chipmullins.tablewhere.group.LivePotluck
 import com.chipmullins.tablewhere.group.LiveSession
@@ -234,11 +235,35 @@ fun PotluckScreen(model: AppViewModel, nav: Navigator, live: LiveSession, state:
                 }
             }
 
+            // You're bringing: what you claimed, your spot, and your reminders.
+            val mine = me?.let { board.mine(it) }.orEmpty()
+            if (mine.isNotEmpty()) {
+                val reminder = state.members.firstOrNull { it.id == me }?.reminder ?: PotluckReminder.BOTH
+                MineCard(mine, board, locked, reminder,
+                    onSayWhich = { prompt = Prompt.EditSpot(it) },
+                    onReminder = { choice -> act("remind") { PotluckService.setReminder(choice, sessionId) } })
+            }
+
             if (isOwner && s.coHosts.isEmpty() && !locked) {
                 PlannersCard(state.members.size > 1) { showPeople = true }
             }
 
             error?.let { Text(it, style = body(14), color = p.danger) }
+
+            // Suggestions: organizers see all of them; guests see their own until it's decided.
+            val organizers = setOf(s.createdBy) + s.coHosts
+            val suggestions = board.suggested.filter { isHost || it.addedById == me }
+            if (suggestions.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionLabel(if (isHost) "Suggestions · ${suggestions.size}" else "Your suggestions")
+                ListCard {
+                    suggestions.forEachIndexed { i, item ->
+                        if (i > 0) Divider()
+                        SuggestionRow(item, names[item.addedById] ?: item.addedBy, isHost, locked, busy = item.id in working,
+                            onAccept = { act(item.id) { PotluckService.acceptSuggestion(item, sessionId) } },
+                            onDecline = { act(item.id) { PotluckService.declineSuggestion(item, sessionId) } })
+                    }
+                }
+            }
 
             // Still needed
             val needed = board.stillNeeded
@@ -259,7 +284,7 @@ fun PotluckScreen(model: AppViewModel, nav: Navigator, live: LiveSession, state:
                     else if (needed.isNotEmpty()) ListCard {
                         needed.forEachIndexed { i, item ->
                             if (i > 0) Divider()
-                            NeededRow(item, board, locked, isHost, busy = item.id in working,
+                            NeededRow(item, board, locked, isHost, busy = item.id in working, suggester = board.suggester(item, organizers),
                                 onClaim = { claim(item) },
                                 onMenu = { action -> hostAction(action, item, { prompt = it }, { spotsFor = it }, { k, b -> act(k, b) }, sessionId, ::claim) })
                         }
@@ -267,15 +292,17 @@ fun PotluckScreen(model: AppViewModel, nav: Navigator, live: LiveSession, state:
                 }
             }
 
-            // Bring something / say what you're bringing
+            // Bring something / say what you're bringing / suggest something
             if ((s.takesExtras || isHost) && !locked) {
                 if (isOpen) {
-                    val mine = me?.let { board.mine(it) }.orEmpty()
                     SleekButton(if (mine.isEmpty()) "Say what you’re bringing" else "Bring something else too", kind = SleekKind.SAFFRON,
                         height = 54.dp, icon = Icons.Rounded.Add) { withName { showExtra = true } }
-                } else DashedButton("Bring something else") { withName { showExtra = true } }
+                } else DashedButton(if (isHost) "Bring something else" else "Add to the potluck") { withName { showExtra = true } }
+            } else if (!locked && !isHost) {
+                // Extras off: guests can still suggest something for the organizers to add.
+                DashedButton("Suggest something we need") { withName { showExtra = true } }
             }
-            if (isOpen && !s.takesExtras && !isHost && !locked) NoteRow(Icons.Rounded.Schedule, "The host hasn’t added what’s needed yet. Check back soon.")
+            if (isOpen && !s.takesExtras && !isHost && !locked) NoteRow(Icons.Rounded.Schedule, "The organizer hasn’t added what’s needed yet. Check back soon.")
 
             // Who's bringing what
             val bringing = board.bringing
@@ -382,7 +409,12 @@ fun PotluckScreen(model: AppViewModel, nav: Navigator, live: LiveSession, state:
             confirmButton = { TextButton({ spotsFor = null }) { Text("Cancel") } })
     }
 
-    if (showExtra) PotluckExtraSheet(board, asHost = isHost, open = isOpen, recipes = recipes.map { it.name }, onDismiss = { showExtra = false }) { name ->
+    if (showExtra) PotluckExtraSheet(board, asHost = isHost, open = isOpen, recipes = recipes.map { it.name }, onDismiss = { showExtra = false },
+        canBring = s.takesExtras || isHost, canSuggest = !isHost,
+        onSuggest = { name, note ->
+            showExtra = false
+            if (!lockedNow()) act("extra") { PotluckService.suggest(name, note, sessionId, rawItems.size) }
+        }) { name ->
         showExtra = false
         if (!lockedNow()) act("extra") {
             // Always an extra (even a host's): something you offered to bring.
@@ -414,6 +446,74 @@ fun PotluckScreen(model: AppViewModel, nav: Navigator, live: LiveSession, state:
     )
 }
 
+// MARK: You're bringing (1.4)
+
+@Composable
+private fun MineCard(mine: List<PotluckItem>, board: PotluckBoard, locked: Boolean, reminder: PotluckReminder,
+                     onSayWhich: (PotluckItem) -> Unit, onReminder: (PotluckReminder) -> Unit) {
+    val p = T
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.hero)).background(p.ink).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("YOU’RE BRINGING", style = body(11, FontWeight.Bold).copy(letterSpacing = 1.8.sp), color = p.saffron, modifier = Modifier.weight(1f))
+            Text(if (mine.size == 1) "1 thing" else "${mine.size} things", style = body(13), color = p.onInkMuted)
+        }
+        mine.forEach { item ->
+            val category = board.category(item)
+            val detail = when {
+                category != null -> board.spotPosition(item)?.let { (i, n) -> "${category.name} · spot $i of $n" } ?: category.name
+                item.extra -> "Your own addition"
+                else -> "From the list"
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (item.isTbd) "${category?.name ?: item.name} · TBD" else item.name, style = body(16, FontWeight.SemiBold), color = p.onInk)
+                    Text(detail, style = body(13), color = p.onInkMuted)
+                }
+                if (item.isTbd && !locked) Box(Modifier.heightIn(min = 36.dp).clip(CircleShape).background(p.saffron)
+                    .pressable { onSayWhich(item) }.padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    Text("Say which", style = body(14, FontWeight.Bold), color = p.onSaffron)
+                }
+            }
+        }
+        if (!locked) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(Color.White.copy(alpha = 0.1f)))
+            Box {
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).pressable { menu = true }, verticalAlignment = Alignment.CenterVertically) {
+                    Text(reminder.line, style = body(14, FontWeight.Medium), color = p.onInk, modifier = Modifier.weight(1f))
+                    Text("Change", style = body(14, FontWeight.Bold), color = p.saffron)
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    PotluckReminder.entries.forEach { choice ->
+                        DropdownMenuItem({ Text((if (choice == reminder) "✓ " else "") + choice.label) }, { menu = false; onReminder(choice) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionRow(item: PotluckItem, who: String, isHost: Boolean, locked: Boolean, busy: Boolean,
+                          onAccept: () -> Unit, onDecline: () -> Unit) {
+    val p = T
+    val note = item.trimmedReason?.let { "“$it”" }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column {
+            Text(item.name, style = body(16, FontWeight.Bold), color = p.text)
+            Text(if (isHost) listOfNotNull(who, note).joinToString(": ") else listOfNotNull("Waiting for an organizer", note).joinToString(" · "),
+                style = body(13), color = p.muted)
+        }
+        if (isHost) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SleekButton(if (busy) "…" else "Add to the list", Modifier.weight(1f), kind = SleekKind.SAFFRON, height = 44.dp, enabled = !busy) { onAccept() }
+            SleekButton("Not needed", Modifier.weight(1f), kind = SleekKind.PLAIN, height = 44.dp, enabled = !busy) { onDecline() }
+        } else if (!locked) TextButton(onDecline, enabled = !busy) {
+            Text("Take back", style = body(14, FontWeight.Bold), color = p.accentText)
+        }
+    }
+}
+
 // MARK: Item actions
 
 internal enum class ItemAction { CLAIM, SAY_WHAT, GIVE_BACK, CLEAR, RENAME, SPOTS, NOT_NEEDED, REMOVE }
@@ -432,7 +532,7 @@ private fun hostAction(action: ItemAction, item: PotluckItem, prompt: (Prompt) -
 }
 
 @Composable
-private fun NeededRow(item: PotluckItem, board: PotluckBoard, locked: Boolean, isHost: Boolean, busy: Boolean,
+private fun NeededRow(item: PotluckItem, board: PotluckBoard, locked: Boolean, isHost: Boolean, busy: Boolean, suggester: String?,
                       onClaim: () -> Unit, onMenu: (ItemAction) -> Unit) {
     val p = T
     val detail = if (item.isCategory) {
@@ -440,7 +540,7 @@ private fun NeededRow(item: PotluckItem, board: PotluckBoard, locked: Boolean, i
         val open = board.openSpots(item)
         val spots = if (open == 1) "1 spot open" else "$open spots open"
         if (locked) "$open ${if (open == 1) "spot" else "spots"} nobody took" else if (total - open == 0) spots else "${total - open} of $total · $spots"
-    } else if (locked) "Nobody claimed it" else "Up for grabs"
+    } else (if (locked) "Nobody claimed it" else "Up for grabs") + (suggester?.let { " · suggested by $it" } ?: "")
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = if (isHost) 4.dp else 16.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -468,7 +568,7 @@ private fun BringingRow(item: PotluckItem, board: PotluckBoard, s: GroupSession,
     val who = item.claimedBy ?: "Someone"
     val mine = item.claimedById != null && item.claimedById == me
     val parts = mutableListOf(if (mine) "You" else who)
-    item.claimedById?.let { if (it == s.createdBy) parts += "Host" else if (it in s.coHosts) parts += "Planner" }
+    item.claimedById?.let { if (it == s.createdBy) parts += "Organizer" else if (it in s.coHosts) parts += "Co-organizer" }
     if (item.extra && !isOpen) parts += "Extra"
     board.category(item)?.takeIf { !item.isTbd }?.let { parts += it.name }
     val actions = buildList {
@@ -542,7 +642,7 @@ private fun PotluckHeader(s: GroupSession, state: LiveSession.State, creatorName
                         Text(if (state.members.size == 1) "1 in the potluck" else "${state.members.size} in the potluck",
                             style = body(15, FontWeight.SemiBold), color = p.text)
                         val planners = s.coHosts.mapNotNull { id -> state.members.firstOrNull { it.id == id }?.name }
-                        Text("Hosted by $creatorName" + if (planners.isEmpty()) "" else ", planning with ${joinNames(planners)}",
+                        Text("Organized by $creatorName" + if (planners.isEmpty()) "" else ", with ${joinNames(planners)}",
                             style = body(13), color = p.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -628,9 +728,9 @@ private fun PlannersCard(hasOthers: Boolean, onClick: () -> Unit) {
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("Want help planning?", style = body(15, FontWeight.SemiBold), color = p.text)
-            Text(if (hasOthers) "Make up to ${GroupSession.MAX_CO_HOSTS} people planners. They can change the list, time, and address."
-                else "Once friends join, make up to ${GroupSession.MAX_CO_HOSTS} of them planners to help with the list.",
+            Text("Want a co-organizer?", style = body(15, FontWeight.SemiBold), color = p.text)
+            Text(if (hasOthers) "Make up to ${GroupSession.MAX_CO_HOSTS} people co-organizers. They can change the list, time, and address."
+                else "Once friends join, make up to ${GroupSession.MAX_CO_HOSTS} of them co-organizers to help with the list.",
                 style = body(13), color = p.muted)
         }
     }
@@ -685,8 +785,9 @@ private fun PromptDialog(prompt: Prompt, board: PotluckBoard, onDismiss: () -> U
     var text by remember { mutableStateOf(start) }
     var spots by remember { mutableStateOf(1) }
     val (title, placeholder, button, help) = when (prompt) {
-        is Prompt.TakeSpot -> listOf("Bringing ${prompt.category.name.lowercase()}", "Like “Brownies” (optional)", "Claim",
-            "Not sure yet? Leave it blank. It shows as TBD and you can say later.")
+        is Prompt.TakeSpot -> listOf(prompt.category.name, "Like “Brownies” (optional)", "Claim",
+            "${PotluckBoard.claimPrompt(prompt.category.name)} ${board.spots(prompt.category).size} of ${prompt.category.spots ?: 1} claimed.\n\n" +
+                "Not sure yet? Leave it blank. It shows as TBD and you can say later.")
         is Prompt.EditSpot -> listOf("What are you bringing?", "Like “Brownies” (optional)", "Save", "Leave it blank to show it as TBD.")
         is Prompt.Rename -> listOf("Edit name", "Name", "Save", "")
         is Prompt.NotNeeded -> listOf("Not needed anymore?", "Why? Optional, like “Rob has a cooler”", "Mark not needed",

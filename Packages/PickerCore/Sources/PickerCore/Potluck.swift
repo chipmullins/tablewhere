@@ -18,6 +18,8 @@ public struct PotluckItem: Codable, Hashable, Identifiable, Sendable {
         case needed
         /// A host took it off: "Not needed anymore" (it can be put back).
         case notNeeded
+        /// Someone suggested it; an organizer adds it to the list or says it isn't needed.
+        case suggested
     }
 
     public var id: String
@@ -75,6 +77,7 @@ public struct PotluckItem: Codable, Hashable, Identifiable, Sendable {
     /// A spot whose claimer hasn't said what they're bringing.
     public var isTBD: Bool { isSpot && tbd == true }
     public var isNeeded: Bool { status == .needed }
+    public var isSuggested: Bool { status == .suggested }
 
     /// The reason, trimmed, or nil when it's blank.
     public var trimmedReason: String? {
@@ -171,8 +174,39 @@ public struct PotluckBoard: Sendable {
         return claimed.filter { !$0.extra } + claimed.filter(\.extra)
     }
 
-    /// Taken off the list by a host.
-    public var notNeeded: [PotluckItem] { items.filter { !$0.isNeeded && !$0.isSpot } }
+    /// Taken off the list by an organizer.
+    public var notNeeded: [PotluckItem] { items.filter { $0.status == .notNeeded && !$0.isSpot } }
+
+    /// Suggested by someone, waiting for an organizer.
+    public var suggested: [PotluckItem] { items.filter { $0.isSuggested && !$0.isSpot } }
+
+    /// "Sam": who suggested something that's on the list now (not an organizer's own item or an extra).
+    public func suggester(of item: PotluckItem, organizers: Set<String>) -> String? {
+        guard !item.extra, !item.isSpot, !organizers.contains(item.addedByID), !item.addedBy.isEmpty else { return nil }
+        return item.addedBy
+    }
+
+    /// Your spot's place in its category: (2, 3) for "spot 2 of 3".
+    public func spotPosition(_ spot: PotluckItem) -> (index: Int, total: Int)? {
+        guard let category = category(of: spot),
+              let index = spots(in: category).firstIndex(where: { $0.id == spot.id }) else { return nil }
+        return (index + 1, category.spots ?? 1)
+    }
+
+    /// "dessert" for "Desserts", "side" for "Sides", "berry" for "Berries"; nil when unsure.
+    public static func singular(_ category: String) -> String? {
+        let word = category.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !word.contains(" "), word.count >= 4 else { return nil }
+        if word.hasSuffix("ies") { return String(word.dropLast(3)) + "y" }
+        if word.hasSuffix("s") && !word.hasSuffix("ss") { return String(word.dropLast()) }
+        return nil
+    }
+
+    /// "That’s a general item. Which dessert are you bringing?"
+    public static func claimPrompt(_ category: String) -> String {
+        if let one = singular(category) { return "That’s a general item. Which \(one) are you bringing?" }
+        return "That’s a general item. What are you bringing for \(category.trimmingCharacters(in: .whitespacesAndNewlines))?"
+    }
 
     /// The host's list, without extras, spots, or what's not needed anymore.
     public var listed: [PotluckItem] { items.filter { $0.isNeeded && !$0.extra && !$0.isSpot } }

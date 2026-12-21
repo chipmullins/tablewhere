@@ -272,7 +272,7 @@ service cloud.firestore {
           && d.name is string && d.name.size() > 0 && d.name.size() <= 60
           && d.addedBy is string && d.addedBy.size() <= 40
           && d.addedByID is string
-          && d.status in ['needed', 'notNeeded']
+          && d.status in ['needed', 'notNeeded', 'suggested']
           && d.extra is bool
           && (!('reason' in d) || d.reason == null || (d.reason is string && d.reason.size() <= 80))
           && (!('claimedByID' in d) || d.claimedByID == null || d.claimedByID is string)
@@ -360,13 +360,26 @@ service cloud.firestore {
           && stampsMe();
       }
 
+      // Suggest something the potluck needs, for an organizer to add (1.4):
+      // anyone in it, before it starts, unclaimed, with an optional note in `reason`.
+      function suggestsIt() {
+        let d = request.resource.data;
+        return d.status == 'suggested'
+          && notStarted()
+          && d.extra == false
+          && d.get('claimedByID', null) == null
+          && isPlain(d)
+          && d.get('spotOf', null) == null
+          && exists(/databases/$(database)/documents/sessions/$(sessionId)/members/$(request.auth.uid));
+      }
+
       match /items/{itemId} {
         allow read: if signedIn();
         allow create: if signedIn()
           && session(sessionId).get('mode', '') == 'potluck'
           && validItem(itemId)
           && request.resource.data.addedByID == request.auth.uid
-          && (isHost() || claimsSpot() || (
+          && (isHost() || claimsSpot() || suggestsIt() || (
             session(sessionId).get('allowsExtras', false) == true
             && notStarted()
             && request.resource.data.extra == true
@@ -383,6 +396,8 @@ service cloud.firestore {
         allow delete: if signedIn() && (
           isHost()
           || (resource.data.extra == true && resource.data.addedByID == request.auth.uid && notStarted())
+          // Take back your own suggestion.
+          || (resource.data.status == 'suggested' && resource.data.addedByID == request.auth.uid)
           // Give back your spot in a category.
           || (resource.data.get('spotOf', null) != null && resource.data.get('claimedByID', null) == request.auth.uid
               && notStarted())

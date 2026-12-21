@@ -39,8 +39,16 @@ data class PotluckItem(
     val tbd: Boolean? = null,
 ) {
     enum class Status(val raw: String) {
-        NEEDED("needed"), NOT_NEEDED("notNeeded");
-        companion object { fun fromRaw(raw: String?): Status = if (raw == "notNeeded") NOT_NEEDED else NEEDED }
+        NEEDED("needed"), NOT_NEEDED("notNeeded"),
+        /** Someone suggested it; an organizer adds it to the list or says it isn't needed. */
+        SUGGESTED("suggested");
+        companion object {
+            fun fromRaw(raw: String?): Status = when (raw) {
+                "notNeeded" -> NOT_NEEDED
+                "suggested" -> SUGGESTED
+                else -> NEEDED
+            }
+        }
     }
 
     val isClaimed: Boolean get() = claimedById != null
@@ -48,6 +56,7 @@ data class PotluckItem(
     val isSpot: Boolean get() = spotOf != null
     val isTbd: Boolean get() = isSpot && tbd == true
     val isNeeded: Boolean get() = status == Status.NEEDED
+    val isSuggested: Boolean get() = status == Status.SUGGESTED
     val trimmedReason: String? get() = reason?.trim()?.ifEmpty { null }
 
     companion object {
@@ -110,8 +119,22 @@ class PotluckBoard(items: List<PotluckItem>) {
             return claimed.filter { !it.extra } + claimed.filter { it.extra }
         }
 
-    /** Taken off the list by a host. */
-    val notNeeded: List<PotluckItem> get() = items.filter { !it.isNeeded && !it.isSpot }
+    /** Taken off the list by an organizer. */
+    val notNeeded: List<PotluckItem> get() = items.filter { it.status == PotluckItem.Status.NOT_NEEDED && !it.isSpot }
+
+    /** Suggested by someone, waiting for an organizer. */
+    val suggested: List<PotluckItem> get() = items.filter { it.isSuggested && !it.isSpot }
+
+    /** "Sam": who suggested something that's on the list now (not an organizer's own item or an extra). */
+    fun suggester(item: PotluckItem, organizers: Collection<String>): String? =
+        if (item.extra || item.isSpot || item.addedById in organizers) null else item.addedBy.ifEmpty { null }
+
+    /** Your spot's place in its category: (2, 3) for "spot 2 of 3". */
+    fun spotPosition(spot: PotluckItem): Pair<Int, Int>? {
+        val category = category(spot) ?: return null
+        val index = spots(category).indexOfFirst { it.id == spot.id }
+        return if (index < 0) null else (index + 1) to (category.spots ?: 1)
+    }
 
     /** The host's list, without extras, spots, or what's not needed anymore. */
     val listed: List<PotluckItem> get() = items.filter { it.isNeeded && !it.extra && !it.isSpot }
@@ -155,6 +178,22 @@ class PotluckBoard(items: List<PotluckItem>) {
     }
 
     companion object {
+        /** "dessert" for "Desserts", "side" for "Sides", "berry" for "Berries"; null when unsure. */
+        fun singular(category: String): String? {
+            val word = category.trim().lowercase()
+            if (word.contains(' ') || word.length < 4) return null
+            return when {
+                word.endsWith("ies") -> word.dropLast(3) + "y"
+                word.endsWith("s") && !word.endsWith("ss") -> word.dropLast(1)
+                else -> null
+            }
+        }
+
+        /** "That’s a general item. Which dessert are you bringing?" */
+        fun claimPrompt(category: String): String =
+            singular(category)?.let { "That’s a general item. Which $it are you bringing?" }
+                ?: "That’s a general item. What are you bringing for ${category.trim()}?"
+
         /** Lowercased, "&" read as "and", only letters and digits. */
         fun matchKey(name: String): String =
             name.lowercase().replace("&", " and ").split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.joinToString(" ")

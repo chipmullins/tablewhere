@@ -122,6 +122,49 @@ object PotluckService {
         ref.set(data).await()
     }
 
+    // Suggestions (1.4)
+
+    /** Guests: suggests something the potluck needs, with an optional note, for an organizer to add. */
+    suspend fun suggest(name: String, note: String, sessionId: String, count: Int) {
+        if (count >= PotluckItem.MAX_ITEMS) throw PotluckError.TooMany()
+        val clean = PotluckItem.cleanName(name)
+        if (clean.isEmpty()) return
+        val uid = GroupService.ensureSignedIn()
+        GroupService.joinIfNeeded(sessionId)
+        val me = myName(sessionId)
+        val ref = items(sessionId).document()
+        val data = mutableMapOf<String, Any>(
+            "id" to ref.id, "name" to clean, "addedBy" to me, "addedByID" to uid,
+            "status" to PotluckItem.Status.SUGGESTED.raw, "extra" to false, "createdAt" to Timestamp(Date()),
+        )
+        note.replace("\n", " ").trim().take(PotluckItem.MAX_REASON_LENGTH).takeIf { it.isNotEmpty() }?.let { data["reason"] = it }
+        ref.set(data).await()
+    }
+
+    /** Organizers: puts a suggestion on the list (whoever suggested it hears). */
+    suspend fun acceptSuggestion(item: PotluckItem, sessionId: String) {
+        val uid = GroupService.ensureSignedIn()
+        items(sessionId).document(item.id).update(mapOf(
+            "status" to PotluckItem.Status.NEEDED.raw, "reason" to FieldValue.delete(), "changedByID" to uid,
+        )).await()
+    }
+
+    /** Organizers say a suggestion isn't needed (whoever suggested it hears), or you take back your own. */
+    suspend fun declineSuggestion(item: PotluckItem, sessionId: String) {
+        val uid = GroupService.ensureSignedIn()
+        val ref = items(sessionId).document(item.id)
+        if (item.addedById != uid) ref.update("removedByID", uid).await()
+        ref.delete().await()
+    }
+
+    /** When you want reminders for this potluck (`remind` on your member doc; the server reads it). */
+    suspend fun setReminder(choice: com.chipmullins.tablewhere.core.PotluckReminder, sessionId: String) {
+        val uid = GroupService.ensureSignedIn()
+        GroupService.joinIfNeeded(sessionId)
+        GroupService.sessionRef(sessionId).collection("members").document(uid)
+            .set(mapOf("remind" to choice.raw), com.google.firebase.firestore.SetOptions.merge()).await()
+    }
+
     // Categories
 
     /** Takes a spot in a category, saying what you're bringing ("Brownies") or not yet (TBD). */

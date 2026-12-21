@@ -818,14 +818,17 @@ async function potluckSessionChanges(sessionId: string, before: DocumentData, af
   const added = hosts.filter((h) => !oldHosts.has(h));
   if (added.length > 0) {
     const to = await recipients(sessionId, { only: added });
-    const by = str(after.createdByName) ?? "The host";
-    await send(sessionId, to, title, `${by} made you a planner. You can change the list, the time, and the address.`);
+    const by = str(after.createdByName) ?? "The organizer";
+    await send(sessionId, to, title, `${by} made you a co-organizer. You can change the list, the time, and the address.`);
   }
   // New time: the day-before reminder goes out again for the new day.
   const beforeTime = before.meetTime instanceof Timestamp ? before.meetTime.toMillis() : undefined;
   const afterTime = after.meetTime instanceof Timestamp ? after.meetTime.toMillis() : undefined;
-  if (beforeTime !== afterTime && after.potluckReminded === true) {
-    await db.collection("sessions").doc(sessionId).update({ potluckReminded: FieldValue.delete() });
+  if (beforeTime !== afterTime && (after.potluckReminded === true || after.potluckRemindedSoon === true)) {
+    await db.collection("sessions").doc(sessionId).update({
+      potluckReminded: FieldValue.delete(),
+      potluckRemindedSoon: FieldValue.delete(),
+    });
   }
   const label = str(after.meetTimeLabel);
   if (label && label !== str(before.meetTimeLabel)) {
@@ -862,6 +865,14 @@ export const onPotluckItemWritten = onDocumentWritten(
       // (Removals mark removedByID first; ending the potluck or leaving doesn't.)
       if (!after) {
         const remover = str(before?.removedByID);
+        // An organizer said a suggestion isn't needed: the person who suggested it hears.
+        if (before && before.status === "suggested") {
+          const suggester = str(before.addedByID);
+          if (!suggester || !remover || remover === suggester) return;
+          const to = await recipients(sessionId, { only: [suggester] });
+          await send(sessionId, to, title, `Thanks for suggesting ${str(before.name) ?? "that"}. The organizers don't need it this time.`);
+          return;
+        }
         // Someone gave back their spot in a category: the hosts hear a spot's open.
         if (before && str(before.spotOf) && oldClaimer && !remover) {
           const category = (await db.collection("sessions").doc(sessionId).collection("items")
@@ -879,7 +890,7 @@ export const onPotluckItemWritten = onDocumentWritten(
         if (before && before.status === "needed" && oldClaimer && remover && remover !== oldClaimer) {
           const to = await recipients(sessionId, { only: [oldClaimer] });
           const what = str(before.name) ?? "Something you were bringing";
-          await send(sessionId, to, title, `The host took ${what} off the list. No need to bring it.`);
+          await send(sessionId, to, title, `The organizer took ${what} off the list. No need to bring it.`);
         }
         return;
       }
@@ -888,6 +899,33 @@ export const onPotluckItemWritten = onDocumentWritten(
       const changer = str(after.changedByID);
       // Only marks removedByID before a removal: nothing to say yet.
       if (before && str(after.removedByID) && !str(before.removedByID)) return;
+
+      // 0b. Suggestions: someone suggests something the potluck needs, and an organizer adds it.
+      if (after.status === "suggested") {
+        if (before) return;
+        const suggester = str(after.addedByID);
+        const to = await recipients(sessionId, { only: hosts.filter((h) => h !== suggester) });
+        if (to.length === 0) return;
+        const who = str(after.addedBy) ?? "Someone";
+        const note = str(after.reason);
+        await send(sessionId, to, title,
+          `${who} suggests ${name}${note ? ` (“${note}”)` : ""}. Add it to the list?`,
+          { collapse: `potluck-suggest-${event.params.itemId}` });
+        return;
+      }
+      if (before && before.status === "suggested" && after.status === "needed") {
+        const suggester = str(after.addedByID);
+        if (suggester && suggester !== changer) {
+          const me = await recipients(sessionId, { only: [suggester] });
+          await send(sessionId, me, title, `${name} is on the list now. Thanks for the idea!`);
+        }
+        const to = await recipients(sessionId, { except: [suggester, changer].filter((x): x is string => !!x) });
+        const spots = spotsOf(after);
+        await send(sessionId, to, title,
+          spots > 1 ? `New on the list: ${name} (${spots} spots). Tap to claim one.` : `New on the list: ${name}. Tap to claim it.`,
+          { collapse: "potluck-new", quiet: true });
+        return;
+      }
 
       // 1. Not needed anymore.
       if (before && before.status === "needed" && after.status === "notNeeded") {
@@ -958,71 +996,114 @@ export const onPotluckItemWritten = onDocumentWritten(
   },
 );
 
-// MARK: - Potluck: the day before
+// MARK: - Potluck: reminders
 
 const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
 
 /**
- * About a day before a potluck, everyone gets a reminder: what they're
- * bringing, or (if nothing) what's still needed. Runs every 15 minutes and
- * sends once per potluck; a new time sends it again for the new day.
- * A potluck set up less than a day ahead gets no reminder.
+ * Each person's reminder choice, on their member doc as `remind`:
+ * "both" (the default), "day" (the day before only), "soon" (2 hours
+ * before only), or "off".
+ */
+function remindChoice(member: DocumentData | undefined): "both" | "day" | "soon" | "off" {
+  const v = member?.remind;
+  return v === "day" || v === "soon" || v === "off" ? v : "both";
+}
+
+/**
+ * Two reminders per potluck, both from this job (every 15 minutes):
+ * - about a day before, to everyone: what they're bringing, or what's still
+ *   needed (skipped for a potluck set up less than a day ahead);
+ * - about 2 hours before, to everyone bringing something: "Remember, you're
+ *   bringing …" (skipped for a potluck set up less than 3 hours ahead).
+ * Each sends once per potluck (`potluckReminded`, `potluckRemindedSoon`);
+ * a new time sends them again. People choose which they get (`remind`).
  */
 export const potluckReminders = onSchedule("every 15 minutes", async () => {
+  const now = Date.now();
+  await remindWindow("potluckReminded", now + 20 * HOUR, now + 24 * HOUR, 24 * HOUR, "day");
+  await remindWindow("potluckRemindedSoon", now + 90 * MINUTE, now + 2 * HOUR, 3 * HOUR, "soon");
+});
+
+async function remindWindow(flag: string, from: number, to: number, setUpAhead: number, kind: "day" | "soon"): Promise<void> {
   try {
-    const now = Date.now();
     const due = await db.collection("sessions")
-      .where("meetTime", ">", Timestamp.fromMillis(now + 20 * HOUR))
-      .where("meetTime", "<=", Timestamp.fromMillis(now + 24 * HOUR))
+      .where("meetTime", ">", Timestamp.fromMillis(from))
+      .where("meetTime", "<=", Timestamp.fromMillis(to))
       .get();
     for (const doc of due.docs) {
       const session = doc.data();
-      if (session.mode !== "potluck" || session.status !== "open" || session.potluckReminded === true) continue;
+      if (session.mode !== "potluck" || session.status !== "open" || session[flag] === true) continue;
       const created = session.createdAt instanceof Timestamp ? session.createdAt.toMillis() : 0;
       // Mark first, so two runs never both send it.
       const claimed = await db.runTransaction(async (tx) => {
         const fresh = await tx.get(doc.ref);
-        if (!fresh.exists || fresh.get("potluckReminded") === true) return false;
-        tx.update(doc.ref, { potluckReminded: true });
+        if (!fresh.exists || fresh.get(flag) === true) return false;
+        tx.update(doc.ref, { [flag]: true });
         return true;
       });
       if (!claimed) continue;
-      // Set up less than a day ahead: they already know it's soon.
-      if (created > (session.meetTime as Timestamp).toMillis() - 24 * HOUR) continue;
-      await remindPotluck(doc.id, session);
+      // Set up only shortly before: they already know it's soon.
+      if (created > (session.meetTime as Timestamp).toMillis() - setUpAhead) continue;
+      await remindPotluck(doc.id, session, kind);
     }
   } catch (err) {
-    logger.error("potluckReminders failed", { err });
+    logger.error("potluckReminders failed", { flag, err });
   }
-});
+}
 
-async function remindPotluck(sessionId: string, session: DocumentData): Promise<void> {
+/** "dessert" for "Desserts", "side" for "Sides", "berry" for "Berries"; nil when unsure. */
+function singular(category: string): string | undefined {
+  const word = category.trim().toLowerCase();
+  if (word.includes(" ") || word.length < 4) return undefined;
+  if (word.endsWith("ies")) return word.slice(0, -3) + "y";
+  if (word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
+  return undefined;
+}
+
+async function remindPotluck(sessionId: string, session: DocumentData, kind: "day" | "soon"): Promise<void> {
   const title = sessionTitle(session);
   const items = (await db.collection("sessions").doc(sessionId).collection("items").get()).docs
     .map((d) => d.data())
     .filter((i) => i.status === "needed");
   const bringing = new Map<string, string[]>();
+  const undecided = new Map<string, string[]>();
   for (const item of items) {
     const who = str(item.claimedByID);
     let name = str(item.name);
     if (!who || !name) continue;
-    // A spot with nothing named yet: "something for Desserts".
+    // A spot with nothing named yet: "a dessert", and a nudge to say which.
     if (str(item.spotOf) && item.tbd === true) {
       const category = items.find((i) => i.id === item.spotOf);
       if (!category) continue;
-      name = `something for ${str(category.name) ?? "the potluck"}`;
+      const group = str(category.name) ?? "the potluck";
+      const one = singular(group);
+      name = one ? `a ${one}` : `something for ${group}`;
+      undecided.set(who, [...(undecided.get(who) ?? []), one ?? group]);
     }
     bringing.set(who, [...(bringing.get(who) ?? []), name]);
   }
   const open = potluckCounts(items).open;
-  const everyone = await recipients(sessionId, {});
+  const members = new Map((await db.collection("sessions").doc(sessionId).collection("members").get()).docs
+    .map((d) => [d.id, d.data()] as const));
+  const everyone = (await recipients(sessionId, {})).filter((r) => {
+    const choice = remindChoice(members.get(r.uid));
+    return choice === "both" || choice === kind;
+  });
   const where = str(session.address);
   const hosts = new Set(hostIDs(session));
   for (const person of everyone) {
     const mine = bringing.get(person.uid) ?? [];
+    const tbd = undecided.get(person.uid) ?? [];
+    const sayWhich = tbd.length === 1 ? ` Which ${tbd[0]}? Tap to say.` : tbd.length > 1 ? " Tap to say what you're bringing." : "";
     let body: string;
-    if (mine.length > 0) {
-      body = `Tomorrow! You're bringing ${listText(mine)}.`;
+    if (kind === "soon") {
+      // Only for people bringing something: this one is about not forgetting it.
+      if (mine.length === 0) continue;
+      body = `Starts in 2 hours. Remember, you're bringing ${listText(mine)}.${sayWhich}`;
+    } else if (mine.length > 0) {
+      body = `Tomorrow! You're bringing ${listText(mine)}.${sayWhich}`;
     } else if (open > 0) {
       body = hosts.has(person.uid)
         ? `Tomorrow! ${open} ${open === 1 ? "dish still needs" : "dishes still need"} someone.`
@@ -1030,8 +1111,8 @@ async function remindPotluck(sessionId: string, session: DocumentData): Promise<
     } else {
       body = "Tomorrow! Everything's claimed.";
     }
-    if (where) body += ` ${where}`;
-    await send(sessionId, [person], title, body.slice(0, 240));
+    if (where && kind === "day") body += ` ${where}`;
+    await send(sessionId, [person], title, body.slice(0, 240), { collapse: `potluck-remind-${kind}` });
   }
 }
 

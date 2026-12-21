@@ -314,3 +314,23 @@ input[type="date"], input[type="time"] { color-scheme: dark; }
 .pl-merge-form { flex-wrap: wrap; border-top: 0; padding: 0 0 12px; }
 .pl-merge-label { flex: 1 1 100%; font-size: 13px; color: var(--muted); }
 .pl-select { flex: 1; min-width: 0; height: 44px; border-radius: 14px; border: 1px solid var(--hairline); background: var(--surface-high); color: var(--text); font: 600 15px 'DM Sans', sans-serif; padding: 0 12px; color-scheme: dark; }
+
+/* You're bringing (1.4) */
+.pl-mine { background: #0F1013; border: 1px solid var(--hairline); border-radius: 22px; padding: 16px 16px 6px; margin-top: 16px; }
+.pl-mine-top { display: flex; align-items: baseline; justify-content: space-between; }
+.pl-mine-top h2 { margin: 0; font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--saffron); }
+.pl-mine-top span { font-size: 13px; color: var(--muted); }
+.pl-mine .pl-row { border-bottom: 0; }
+/* Suggestions and the Add to the potluck form */
+.pl-modes { display: flex; flex-direction: column; gap: 8px; margin: 0 0 10px; }
+.pl-modes label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px; border: 1px solid var(--hairline); border-radius: 14px; font-weight: 600; cursor: pointer; }
+.pl-modes input { accent-color: var(--saffron); width: 18px; height: 18px; margin: 0; }
+.pl-modes label:has(input:checked) { border-color: var(--saffron); }
+.pl-suggest-note { width: 100%; box-sizing: border-box; margin-top: 8px; }
+.pl-suggest-help { font-size: 13px; margin: 8px 0 0; }
+.pl-spot-prompt { flex: 1 1 100%; margin: 4px 0 0; font-size: 14px; line-height: 1.4; color: var(--text); }
+/* A row whose buttons go on their own line (organizer suggestions). */
+.pl-row.pl-wrap { flex-wrap: wrap; }
+.pl-row.pl-wrap .grow { flex: 1 1 0; }
+.pl-row.pl-wrap .pl-two { flex-basis: 100%; justify-content: flex-start; gap: 10px; padding: 0 0 4px 46px; }
+

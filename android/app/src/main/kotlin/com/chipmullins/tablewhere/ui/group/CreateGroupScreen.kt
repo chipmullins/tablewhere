@@ -254,8 +254,8 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
         }
         SectionLabel("Note for the group")
         SleekField(note, { note = it.take(GroupSession.MAX_NOTE_LENGTH) }, if (isPotluck) "Optional, like “Bring a container for leftovers”" else "Optional, like “Bring a gift!”", icon = null)
-        if (isPotluck) SleekRow(Icons.Rounded.Groups, "Get help planning",
-            subtitle = "Once friends join, you can make up to ${GroupSession.MAX_CO_HOSTS} of them planners from Who’s coming.", showsChevron = false)
+        if (isPotluck) SleekRow(Icons.Rounded.Groups, "Add a co-organizer",
+            subtitle = "Once friends join, you can make up to ${GroupSession.MAX_CO_HOSTS} of them co-organizers from Who’s coming.", showsChevron = false)
 
         error?.let { Text(it, style = body(14), color = p.danger) }
         SleekButton(if (busy) "Starting…" else when (mode) {

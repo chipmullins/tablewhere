@@ -92,8 +92,8 @@ export const mergeMembers = onCall({ maxInstances: 10 }, async (request) => {
   const sessionRef = db().collection("sessions").doc(sessionId);
   const session = (await sessionRef.get()).data();
   if (!session) throw new HttpsError("not-found", "That plan has ended.");
-  if (!hostsOf(session).includes(uid)) throw new HttpsError("permission-denied", "Only hosts can do that.");
-  if (from === session.createdBy) throw new HttpsError("failed-precondition", "The host can't be merged into someone else.");
+  if (!hostsOf(session).includes(uid)) throw new HttpsError("permission-denied", "Only organizers can do that.");
+  if (from === session.createdBy) throw new HttpsError("failed-precondition", "The organizer can't be merged into someone else.");
 
   const members = sessionRef.collection("members");
   const [fromMember, intoMember] = await Promise.all([members.doc(from).get(), members.doc(into).get()]);

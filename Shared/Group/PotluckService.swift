@@ -164,6 +164,57 @@ extension GroupService {
         try await ref.setData(data)
     }
 
+    /// Guests: suggests something the potluck needs, with an optional note.
+    /// An organizer adds it to the list or says it isn't needed.
+    func suggest(name: String, note: String, sessionID: String, count: Int) async throws {
+        guard count < PotluckItem.maxItems else { throw PotluckError.tooMany }
+        let clean = PotluckItem.cleanName(name)
+        guard !clean.isEmpty else { return }
+        let uid = try await userID()
+        try await joinIfNeeded(sessionID: sessionID)
+        let me = try potluckName(sessionID)
+        let ref = itemsRef(sessionID).document()
+        var data: [String: Any] = [
+            "id": ref.documentID,
+            "name": clean,
+            "addedBy": me,
+            "addedByID": uid,
+            "status": PotluckItem.Status.suggested.rawValue,
+            "extra": false,
+            "createdAt": Timestamp(date: Date())
+        ]
+        let why = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(PotluckItem.maxReasonLength))
+        if !why.isEmpty { data["reason"] = why }
+        try await ref.setData(data)
+    }
+
+    /// Organizers: puts a suggestion on the list (whoever suggested it hears).
+    func acceptSuggestion(_ item: PotluckItem, sessionID: String) async throws {
+        let uid = try await userID()
+        try await itemsRef(sessionID).document(item.id).updateData([
+            "status": PotluckItem.Status.needed.rawValue,
+            "reason": FieldValue.delete(),
+            "changedByID": uid
+        ])
+    }
+
+    /// Organizers say a suggestion isn't needed (whoever suggested it hears),
+    /// or you take back your own.
+    func declineSuggestion(_ item: PotluckItem, sessionID: String) async throws {
+        let uid = try await userID()
+        let ref = itemsRef(sessionID).document(item.id)
+        if item.addedByID != uid { try await ref.updateData(["removedByID": uid]) }
+        try await ref.delete()
+    }
+
+    /// When you want reminders for this potluck (`remind` on your member doc; the server reads it).
+    func setReminder(_ choice: PotluckReminder, sessionID: String) async throws {
+        let uid = try await userID()
+        try await joinIfNeeded(sessionID: sessionID)
+        try await sessionRef(sessionID).collection("members").document(uid)
+            .setData(["remind": choice.rawValue], merge: true)
+    }
+
     /// Renames a dish (hosts, or a guest's own extra).
     func renameItem(_ item: PotluckItem, to name: String, sessionID: String) async throws {
         let clean = PotluckItem.cleanName(name)

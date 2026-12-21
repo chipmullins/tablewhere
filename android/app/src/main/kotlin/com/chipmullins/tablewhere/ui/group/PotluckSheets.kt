@@ -67,29 +67,45 @@ import java.time.Instant
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PotluckExtraSheet(board: PotluckBoard, asHost: Boolean, open: Boolean, recipes: List<String>, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
+fun PotluckExtraSheet(board: PotluckBoard, asHost: Boolean, open: Boolean, recipes: List<String>, onDismiss: () -> Unit,
+                      canBring: Boolean = true, canSuggest: Boolean = false, onSuggest: (String, String) -> Unit = { _, _ -> },
+                      onAdd: (String) -> Unit) {
     val p = T
     var name by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var suggestingPicked by remember { mutableStateOf(false) }
+    // Guests (1.4): bring it yourself (when extras are on), or suggest it for the organizers to add.
+    val suggesting = canSuggest && (suggestingPicked || !canBring)
     val clean = PotluckItem.cleanName(name)
     val dup = board.duplicate(clean)
-    Sheet(if (open) "What are you bringing?" else "Bring something else", onDismiss) {
-        SleekField(name, { name = it.take(PotluckItem.MAX_NAME_LENGTH) }, "Like “Deviled eggs”", icon = null,
-            onDone = { if (clean.isNotEmpty()) onAdd(clean) })
+    fun submit() {
+        if (clean.isEmpty()) return
+        if (suggesting) onSuggest(clean, note) else onAdd(clean)
+    }
+    Sheet(if (canSuggest) "Add to the potluck" else if (open) "What are you bringing?" else "Bring something else", onDismiss) {
+        if (canSuggest && canBring) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("I’ll bring it", !suggestingPicked) { suggestingPicked = false }
+            Chip("Suggest it for someone else", suggestingPicked) { suggestingPicked = true }
+        }
+        SleekField(name, { name = it.take(PotluckItem.MAX_NAME_LENGTH) }, if (suggesting) "Like “Bag of ice”" else "Like “Deviled eggs”", icon = null,
+            onDone = { submit() })
+        if (suggesting) SleekField(note, { note = it.take(PotluckItem.MAX_REASON_LENGTH) }, "Why it’s needed (optional)", icon = null)
         dup?.let { d ->
             Text(d.claimedBy?.let { "$it is already bringing ${d.name}. Add it anyway, or pick something else?" }
                 ?: "${d.name} is already on the list. You can claim it instead.",
                 style = body(14, FontWeight.Medium), color = p.accentText,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.accentSoft).padding(14.dp))
         }
-        if (recipes.isNotEmpty()) {
+        if (recipes.isNotEmpty() && !suggesting) {
             SectionLabel("From your home meals")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 recipes.take(12).forEach { r -> Chip(r, PotluckItem.cleanName(r) == clean) { name = r } }
             }
         }
-        SleekButton(if (asHost || open) "Add it · I’m bringing it" else "Add as an extra", kind = SleekKind.SAFFRON, height = 56.dp,
-            enabled = clean.isNotEmpty()) { onAdd(clean) }
-        Text(if (asHost) "It shows under who’s bringing what. If plans change, it comes off instead of going on the list for someone else."
+        SleekButton(if (suggesting) "Send to the organizers" else if (asHost || open) "Add it · I’m bringing it" else "Add as an extra",
+            kind = SleekKind.SAFFRON, height = 56.dp, enabled = clean.isNotEmpty()) { submit() }
+        Text(if (suggesting) "The organizers decide whether it goes on the list. You’ll get a notification either way."
+            else if (asHost) "It shows under who’s bringing what. If plans change, it comes off instead of going on the list for someone else."
             else "Everyone in the potluck sees what you’re bringing. You can change it later.", style = body(13), color = p.muted)
     }
 }
@@ -121,16 +137,16 @@ fun PotluckPeopleSheet(s: GroupSession, members: List<GroupMember>, board: Potlu
                 Text(if (m.id == me) "${m.name} (you)" else m.name, style = body(16, FontWeight.SemiBold), color = p.text)
                 Text(if (bringing.isEmpty()) "Not bringing anything yet" else bringing.joinToString(", "), style = body(13), color = p.muted, maxLines = 2)
             }
-            if (isTheCreator) Badge("Host", p.saffron, p.onSaffron)
-            else if (isPlanner) Badge("Planner", p.accentSoft, p.accentText)
+            if (isTheCreator) Badge("Organizer", p.saffron, p.onSaffron)
+            else if (isPlanner) Badge("Co-organizer", p.accentSoft, p.accentText)
             if ((isCreator || isHost) && !isTheCreator && members.size > 1) Box {
                 Box(Modifier.size(36.dp, 44.dp).pressable { menu = true }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.MoreHoriz, "Options for ${m.name}", tint = p.muted)
                 }
                 DropdownMenu(menu, { menu = false }) {
                     if (isCreator) {
-                        if (isPlanner) DropdownMenuItem({ Text("Remove as planner") }, { menu = false; onPlanner(m.id, false) })
-                        else DropdownMenuItem({ Text("Make a planner") }, { menu = false; onPlanner(m.id, true) }, enabled = canAddPlanner)
+                        if (isPlanner) DropdownMenuItem({ Text("Remove as co-organizer") }, { menu = false; onPlanner(m.id, false) })
+                        else DropdownMenuItem({ Text("Make co-organizer") }, { menu = false; onPlanner(m.id, true) }, enabled = canAddPlanner)
                     }
                     DropdownMenuItem({ Text("Same person as…") }, { menu = false; merging = m })
                 }
@@ -139,13 +155,13 @@ fun PotluckPeopleSheet(s: GroupSession, members: List<GroupMember>, board: Potlu
     }
 
     Sheet("Who’s coming", onDismiss) {
-        SectionLabel(if (s.coHosts.isEmpty()) "Host" else "Host & planners · ${s.coHosts.size} of ${GroupSession.MAX_CO_HOSTS}")
+        SectionLabel(if (s.coHosts.isEmpty()) "Organizer" else "Organizer & co-organizers · ${s.coHosts.size} of ${GroupSession.MAX_CO_HOSTS}")
         hosts.forEach { row(it) }
         SectionLabel("Guests · ${guests.size}")
         if (guests.isEmpty()) Text("Nobody else yet. Send the invite from the potluck.", style = body(14), color = p.muted)
         guests.forEach { row(it) }
-        Text(if (isCreator) "Make up to ${GroupSession.MAX_CO_HOSTS} people planners (tap ⋯ next to their name). Planners can add to what’s needed, mark things not needed, change anyone’s dish, and edit the time, address, and note. Only you can end the potluck or choose planners."
-            else "The host and planners can change the list and the details.", style = body(13), color = p.muted)
+        Text(if (isCreator) "Make up to ${GroupSession.MAX_CO_HOSTS} people co-organizers (tap ⋯ next to their name). Co-organizers can add to what’s needed, mark things not needed, change anyone’s dish, and edit the time, address, and note. Only you can end the potluck or choose co-organizers."
+            else "The organizer and co-organizers can change the list and the details.", style = body(13), color = p.muted)
     }
 
     merging?.let { dup ->

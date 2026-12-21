@@ -5,7 +5,7 @@ import PickerCore
 /// A potluck (1.3): when and where, what's still needed, who's bringing
 /// what, and what isn't needed anymore. Friends claim a dish with one tap or
 /// bring an extra of their own (when the host allows it). Hosts (the creator
-/// and up to 3 co-hosts, called "planners") edit the list and the details.
+/// and up to 3 co-hosts, called "co-organizers") edit the list and the details.
 ///
 /// Shown in place of the group screen for potlucks (`GroupLobbyView` hands
 /// over its `LiveSession`, so nothing is fetched twice).
@@ -114,9 +114,15 @@ struct PotluckView: View {
                     header(session)
                     hero(session)
                     actions(session)
+                    if let me, !board.mine(me).isEmpty { mineCard(me: me) }
                     if live.isOwner && session.coHosts.isEmpty && !isLocked { plannersCard }
+                    suggestionsSection(session)
                     neededSection(session)
-                    if (session.takesExtras || isHost(session)) && !isLocked { extraButton(session) }
+                    if !isLocked {
+                        if session.takesExtras || isHost(session) { extraButton(session) }
+                        // Extras off: guests can still suggest something for the organizers to add.
+                        else { dashedExtraButton("Suggest something we need") }
+                    }
                     if isOpenPotluck && !session.takesExtras && !isHost(session) && !isLocked { waitingForListCard }
                     bringingSection(session)
                     notNeededSection(session)
@@ -129,7 +135,7 @@ struct PotluckView: View {
         } else if live.isGone {
             StateCard(icon: "flag.checkered",
                       title: "This potluck has ended",
-                      message: "The host ended it, or it no longer exists.",
+                      message: "The organizer ended it, or it no longer exists.",
                       action: ("Back to Group", { SharedCache.forgetSession(live.sessionID); dismiss() }))
                 .padding(.top, 40)
                 .padding(.horizontal, 16)
@@ -206,13 +212,13 @@ struct PotluckView: View {
         .padding(.top, 8)
     }
 
-    /// "Hosted by Chip", "Hosted by Chip & Sam", "Hosted by Chip, Sam & Jo".
+    /// "Organized by Chip", "Organized by Chip & Sam", "Organized by Chip, Sam & Jo".
     private func hostsLine(_ session: GroupSession) -> String {
         let planners = session.coHosts.compactMap { id in
             live.members.first { $0.id == id }?.name
         }
-        let host = "Hosted by " + creatorName(session)
-        return planners.isEmpty ? host : host + ", planning with " + Self.joined(planners)
+        let host = "Organized by " + creatorName(session)
+        return planners.isEmpty ? host : host + ", with " + Self.joined(planners)
     }
 
     static func joined(_ names: [String]) -> String {
@@ -306,6 +312,161 @@ struct PotluckView: View {
         if left >= 86_400 { return "\(left / 86_400)d \((left % 86_400) / 3600)h" }
         if left >= 3600 { return "\(left / 3600)h \((left % 3600) / 60)m" }
         return "\(max(1, left / 60)) min"
+    }
+
+    // MARK: You're bringing
+
+    /// What you claimed, which spot, a nudge for a TBD spot, and your reminders.
+    private func mineCard(me: String) -> some View {
+        let mine = board.mine(me)
+        let reminder = live.members.first { $0.id == me }?.reminder ?? .both
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("YOU’RE BRINGING")
+                    .font(Theme.body(11, .bold))
+                    .tracking(1.8)
+                    .foregroundStyle(Theme.saffron)
+                Spacer()
+                Text(mine.count == 1 ? "1 thing" : "\(mine.count) things")
+                    .font(Theme.body(13))
+                    .foregroundStyle(Theme.onInkMuted)
+            }
+            ForEach(mine) { item in mineRow(item) }
+            if !isLocked {
+                Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
+                Menu {
+                    Picker("Remind me", selection: Binding(get: { reminder }, set: { setReminder($0) })) {
+                        ForEach(PotluckReminder.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: reminder == .off ? "bell.slash" : "bell")
+                            .accessibilityHidden(true)
+                        Text(reminder.line)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text("Change")
+                            .font(Theme.body(14, .bold))
+                            .foregroundStyle(Theme.saffron)
+                    }
+                    .font(Theme.body(14, .medium))
+                    .foregroundStyle(Theme.onInk)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Reminders: \(reminder.label)")
+                .accessibilityHint("Choose when you get a reminder with what you’re bringing")
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.ink, in: RoundedRectangle(cornerRadius: Theme.Radius.hero, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.hero, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.06)))
+    }
+
+    private func mineRow(_ item: PotluckItem) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: item.isTBD ? "questionmark" : "fork.knife")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.saffron)
+                .frame(width: 34, height: 34)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.isTBD ? "\(board.category(of: item)?.name ?? item.name) · TBD" : item.name)
+                    .font(Theme.body(16, .semibold))
+                    .foregroundStyle(Theme.onInk)
+                Text(mineDetail(item))
+                    .font(Theme.body(13))
+                    .foregroundStyle(Theme.onInkMuted)
+            }
+            Spacer(minLength: 8)
+            if item.isTBD && !isLocked {
+                Button("Say which") { startEditSpot(item) }
+                    .font(Theme.body(14, .bold))
+                    .foregroundStyle(Theme.onSaffron)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 36)
+                    .background(Theme.saffron, in: Capsule())
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel("Say what you’re bringing for \(board.category(of: item)?.name ?? item.name)")
+            }
+        }
+    }
+
+    /// "Desserts · spot 2 of 3", "From the list", or "Your own addition".
+    private func mineDetail(_ item: PotluckItem) -> String {
+        if let category = board.category(of: item) {
+            if let spot = board.spotPosition(item) { return "\(category.name) · spot \(spot.index) of \(spot.total)" }
+            return category.name
+        }
+        return item.extra ? "Your own addition" : "From the list"
+    }
+
+    // MARK: Suggestions
+
+    /// Organizers see every suggestion (add it, or not needed); guests see their own until it's decided.
+    @ViewBuilder
+    private func suggestionsSection(_ session: GroupSession) -> some View {
+        let host = isHost(session)
+        let shown = board.suggested.filter { host || $0.addedByID == me }
+        if !shown.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel(text: host ? "Suggestions · \(shown.count)" : "Your suggestions")
+                VStack(spacing: 0) {
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 { Divider().overlay(Theme.hairline).padding(.leading, 16) }
+                        suggestionRow(item, host: host)
+                    }
+                }
+                .padding(.vertical, 4)
+                .card()
+            }
+        }
+    }
+
+    private func suggestionRow(_ item: PotluckItem, host: Bool) -> some View {
+        let who = currentNames[item.addedByID] ?? item.addedBy
+        let note = item.trimmedReason.map { "“\($0)”" }
+        let detail = host ? [who, note].compactMap { $0 }.joined(separator: ": ")
+                          : ["Waiting for an organizer", note].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name)
+                    .font(Theme.body(16, .bold))
+                    .foregroundStyle(Theme.text)
+                Text(detail)
+                    .font(Theme.body(13))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if host {
+                HStack(spacing: 8) {
+                    Button("Add to the list") { acceptSuggestion(item) }
+                        .buttonStyle(.sleek(.saffron, height: 44))
+                    Button("Not needed") { declineSuggestion(item) }
+                        .buttonStyle(.sleek(.plain, height: 44))
+                }
+                .disabled(working.contains(item.id))
+            } else if !isLocked {
+                Button("Take back") { declineSuggestion(item) }
+                    .font(Theme.body(14, .bold))
+                    .foregroundStyle(Theme.accentText)
+                    .frame(minHeight: 44)
+                    .buttonStyle(.pressable)
+                    .disabled(working.contains(item.id))
+                    .accessibilityLabel("Take back your suggestion of \(item.name)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    /// The creator and co-organizers.
+    private var organizers: Set<String> {
+        guard let session = live.session else { return [] }
+        return Set([session.createdBy] + session.coHosts)
     }
 
     // MARK: Directions and calendar
@@ -416,7 +577,7 @@ struct PotluckView: View {
 
     /// No list, and the host turned off guests adding their own.
     private var waitingForListCard: some View {
-        Label("The host hasn’t added what’s needed yet. Check back soon.", systemImage: "clock")
+        Label("The organizer hasn’t added what’s needed yet. Check back soon.", systemImage: "clock")
             .font(Theme.body(14, .medium))
             .foregroundStyle(Theme.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -437,9 +598,12 @@ struct PotluckView: View {
         }
     }
 
-    /// "Up for grabs", or for a category "2 of 3 · 1 spot open".
+    /// "Up for grabs", "Up for grabs · suggested by Sam", or for a category "2 of 3 · 1 spot open".
     private func neededDetail(_ item: PotluckItem) -> String {
-        guard item.isCategory else { return isLocked ? "Nobody claimed it" : "Up for grabs" }
+        guard item.isCategory else {
+            let base = isLocked ? "Nobody claimed it" : "Up for grabs"
+            return board.suggester(of: item, organizers: organizers).map { "\(base) · suggested by \($0)" } ?? base
+        }
         let total = item.spots ?? 1
         let open = board.openSpots(in: item)
         let taken = total - open
@@ -545,11 +709,11 @@ struct PotluckView: View {
         .padding(.vertical, 10)
     }
 
-    /// "Chip · Host", "Sam · Planner", "You", "Rob · Extra".
+    /// "Chip · Organizer", "Sam · Co-organizer", "You", "Rob · Extra".
     private func bringingDetail(_ item: PotluckItem, session: GroupSession, mine: Bool) -> String {
         var parts = [mine ? "You" : (item.claimedBy ?? "Someone")]
         if let id = item.claimedByID {
-            if id == session.createdBy { parts.append("Host") } else if session.coHosts.contains(id) { parts.append("Planner") }
+            if id == session.createdBy { parts.append("Organizer") } else if session.coHosts.contains(id) { parts.append("Co-organizer") }
         }
         if item.extra && !isOpenPotluck { parts.append("Extra") }
         // "Sam · Desserts" (a TBD spot already says it in its name).
@@ -568,12 +732,12 @@ struct PotluckView: View {
                     .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Want help planning?")
+                    Text("Want a co-organizer?")
                         .font(Theme.body(15, .semibold))
                         .foregroundStyle(Theme.text)
                     Text(live.members.count > 1
-                         ? "Make up to \(GroupSession.maxCoHosts) people planners. They can change the list, time, and address."
-                         : "Once friends join, make up to \(GroupSession.maxCoHosts) of them planners to help with the list.")
+                         ? "Make up to \(GroupSession.maxCoHosts) people co-organizers. They can change the list, time, and address."
+                         : "Once friends join, make up to \(GroupSession.maxCoHosts) of them co-organizers to help with the list.")
                         .font(Theme.body(13))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -588,7 +752,7 @@ struct PotluckView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .accessibilityHint("Shows who’s coming, where you can choose planners")
+        .accessibilityHint("Shows who’s coming, where you can choose co-organizers")
     }
 
     @ViewBuilder
@@ -603,15 +767,16 @@ struct PotluckView: View {
             }
             .buttonStyle(.sleek(.saffron, height: 54))
         } else {
-            dashedExtraButton
+            // Guests can bring it or suggest it; organizers just bring it.
+            dashedExtraButton(isHost(session) ? "Bring something else" : "Add to the potluck")
         }
     }
 
-    private var dashedExtraButton: some View {
+    private func dashedExtraButton(_ title: String) -> some View {
         Button {
             withName { showExtraSheet = true }
         } label: {
-            Label("Bring something else", systemImage: "plus")
+            Label(title, systemImage: "plus")
                 .font(Theme.body(15, .bold))
                 .foregroundStyle(Theme.accentText)
                 .frame(maxWidth: .infinity, minHeight: 50)
@@ -947,6 +1112,37 @@ struct PotluckView: View {
         }
     }
 
+    fileprivate func suggestItem(_ name: String, note: String) {
+        guard !lockedNow() else { return }
+        let id = live.sessionID
+        let count = potluck.items.count
+        commitTaps += 1
+        run("extra") {
+            try await GroupService.shared.suggest(name: name, note: note, sessionID: id, count: count)
+            // So you hear whether it went on the list.
+            await PushTokens.requestGroupAlerts()
+        }
+    }
+
+    private func acceptSuggestion(_ item: PotluckItem) {
+        commitTaps += 1
+        let id = live.sessionID
+        run(item.id) { try await GroupService.shared.acceptSuggestion(item, sessionID: id) }
+    }
+
+    private func declineSuggestion(_ item: PotluckItem) {
+        let id = live.sessionID
+        run(item.id) { try await GroupService.shared.declineSuggestion(item, sessionID: id) }
+    }
+
+    private func setReminder(_ choice: PotluckReminder) {
+        let id = live.sessionID
+        run("remind") {
+            try await GroupService.shared.setReminder(choice, sessionID: id)
+            if choice != .off { await PushTokens.requestGroupAlerts() }
+        }
+    }
+
     fileprivate func confirmNotNeeded(_ item: PotluckItem, reason: String) {
         let id = live.sessionID
         run(item.id) { try await GroupService.shared.markNotNeeded(item, reason: reason, sessionID: id) }
@@ -1019,7 +1215,15 @@ struct PotluckView: View {
 
         private var spotTitle: String {
             if view.editingSpot != nil { return "What are you bringing?" }
-            return view.spotCategory.map { "Bringing \($0.name.lowercased())" } ?? ""
+            return view.spotCategory?.name ?? ""
+        }
+
+        /// "That’s a general item. Which dessert are you bringing? 2 of 3 claimed."
+        private var spotMessage: String {
+            let later = "Not sure yet? Leave it blank. It shows as TBD and you can say later."
+            guard let category = view.spotCategory else { return later }
+            let taken = view.board.spots(in: category).count
+            return "\(PotluckBoard.claimPrompt(category.name)) \(taken) of \(category.spots ?? 1) claimed.\n\n\(later)"
         }
 
         private var notNeededBinding: Binding<PotluckItem?> {
@@ -1044,7 +1248,7 @@ struct PotluckView: View {
                     Button(view.editingSpot == nil ? "Claim" : "Save") { view.saveSpot() }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Not sure yet? Leave it blank. It shows as TBD and you can say later.")
+                    Text(spotMessage)
                 }
                 .confirmationDialog(view.spotsItem.map { "How many people bring \($0.name)?" } ?? "",
                                     isPresented: Binding(get: { view.spotsItem != nil }, set: { if !$0 { view.spotsItem = nil } }),
@@ -1094,7 +1298,10 @@ struct PotluckView: View {
                         PotluckExtraSheet(board: view.board,
                                           recipes: recipeNames,
                                           asHost: view.isHost(session),
-                                          openPotluck: view.isOpenPotluck) { name in
+                                          openPotluck: view.isOpenPotluck,
+                                          canBring: session.takesExtras || view.isHost(session),
+                                          canSuggest: !view.isHost(session),
+                                          onSuggest: { name, note in view.suggestItem(name, note: note) }) { name in
                             view.addExtra(name, asHost: view.isHost(session))
                         }
                     }

@@ -12,11 +12,24 @@ struct PotluckExtraSheet: View {
     let recipes: [String]
     let asHost: Bool
     var openPotluck: Bool = false
+    /// Extras are on (or you're an organizer): you can bring it yourself.
+    var canBring: Bool = true
+    /// Guests (1.4): suggest something for the organizers to put on the list.
+    var canSuggest: Bool = false
+    var onSuggest: (String, String) -> Void = { _, _ in }
     let onAdd: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
+    @State private var note = ""
+    @State private var suggesting = false
     @FocusState private var focused: Bool
+
+    private var isSuggesting: Bool { canSuggest && (suggesting || !canBring) }
+    private var title: String {
+        if canSuggest { return "Add to the potluck" }
+        return openPotluck ? "What are you bringing?" : "Bring something else"
+    }
 
     private var clean: String { PotluckItem.cleanName(name) }
     private var duplicate: PotluckItem? { board.duplicate(of: clean) }
@@ -25,9 +38,16 @@ struct PotluckExtraSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if canSuggest && canBring {
+                        Picker("Who brings it", selection: $suggesting) {
+                            Text("I’ll bring it").tag(false)
+                            Text("Suggest it").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                    }
                     VStack(alignment: .leading, spacing: 8) {
-                        SectionLabel(text: "What are you bringing?")
-                        TextField("Like “Deviled eggs”", text: $name)
+                        SectionLabel(text: isSuggesting ? "What should someone bring?" : "What are you bringing?")
+                        TextField(isSuggesting ? "Like “Bag of ice”" : "Like “Deviled eggs”", text: $name)
                             .font(Theme.body(16, .semibold))
                             .focused($focused)
                             .submitLabel(.done)
@@ -53,7 +73,16 @@ struct PotluckExtraSheet: View {
                         .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
 
-                    if !recipes.isEmpty {
+                    if isSuggesting {
+                        TextField("Why it’s needed (optional)", text: $note)
+                            .font(Theme.body(15))
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 50)
+                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline))
+                    }
+
+                    if !recipes.isEmpty && !isSuggesting {
                         VStack(alignment: .leading, spacing: 10) {
                             SectionLabel(text: "From your home meals")
                             PotluckChips(items: Array(recipes.prefix(12))) { recipe in
@@ -63,12 +92,15 @@ struct PotluckExtraSheet: View {
                     }
 
                     Button(action: add) {
-                        Text(asHost || openPotluck ? "Add it · I’m bringing it" : "Add as an extra")
+                        Text(isSuggesting ? "Send to the organizers"
+                             : asHost || openPotluck ? "Add it · I’m bringing it" : "Add as an extra")
                     }
                     .buttonStyle(.sleek(.saffron, height: 56))
                     .disabled(clean.isEmpty)
 
-                    Text(asHost
+                    Text(isSuggesting
+                         ? "The organizers decide whether it goes on the list. You’ll get a notification either way."
+                         : asHost
                          ? "It shows under who’s bringing what. If plans change, it comes off instead of going on the list for someone else."
                          : "Everyone in the potluck sees what you’re bringing. You can change it later.")
                         .font(Theme.body(13))
@@ -79,7 +111,7 @@ struct PotluckExtraSheet: View {
                 .padding(16)
             }
             .background(Theme.night)
-            .navigationTitle(openPotluck ? "What are you bringing?" : "Bring something else")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -99,7 +131,7 @@ struct PotluckExtraSheet: View {
 
     private func add() {
         guard !clean.isEmpty else { return }
-        onAdd(clean)
+        if isSuggesting { onSuggest(clean, note) } else { onAdd(clean) }
         dismiss()
     }
 }
@@ -328,7 +360,7 @@ struct PotluckPeopleSheet: View {
                 Section {
                     ForEach(hosts) { member in row(member) }
                 } header: {
-                    Text(session.coHosts.isEmpty ? "Host" : "Host & planners · \(session.coHosts.count) of \(GroupSession.maxCoHosts)")
+                    Text(session.coHosts.isEmpty ? "Organizer" : "Organizer & co-organizers · \(session.coHosts.count) of \(GroupSession.maxCoHosts)")
                 }
                 .listRowBackground(Theme.surface)
 
@@ -343,8 +375,8 @@ struct PotluckPeopleSheet: View {
                     Text("Guests · \(guests.count)")
                 } footer: {
                     Text(isCreator
-                         ? "Make up to \(GroupSession.maxCoHosts) people planners (tap ⋯ next to their name). Planners can add to what’s needed, mark things not needed, change anyone’s dish, and edit the time, address, and note. Only you can end the potluck or choose planners."
-                         : "The host and planners can change the list and the details.")
+                         ? "Make up to \(GroupSession.maxCoHosts) people co-organizers (tap ⋯ next to their name). Co-organizers can add to what’s needed, mark things not needed, change anyone’s dish, and edit the time, address, and note. Only you can end the potluck or choose co-organizers."
+                         : "The organizer and co-organizers can change the list and the details.")
                 }
                 .listRowBackground(Theme.surface)
             }
@@ -387,17 +419,17 @@ struct PotluckPeopleSheet: View {
             }
             Spacer(minLength: 8)
             if isTheCreator {
-                badge("Host", fill: Theme.saffron, ink: Theme.onSaffron)
+                badge("Organizer", fill: Theme.saffron, ink: Theme.onSaffron)
             } else if isCoHost {
-                badge("Planner", fill: Theme.accentSoft, ink: Theme.accentText)
+                badge("Co-organizer", fill: Theme.accentSoft, ink: Theme.accentText)
             }
             if (isCreator || isHost) && !isTheCreator && members.count > 1 {
                 Menu {
                     if isCreator {
                         if isCoHost {
-                            Button("Remove as planner", systemImage: "star.slash") { onSetHost(member.id, false) }
+                            Button("Remove as co-organizer", systemImage: "star.slash") { onSetHost(member.id, false) }
                         } else {
-                            Button("Make a planner", systemImage: "star") { onSetHost(member.id, true) }
+                            Button("Make co-organizer", systemImage: "star") { onSetHost(member.id, true) }
                                 .disabled(!canAddCoHost)
                         }
                     }

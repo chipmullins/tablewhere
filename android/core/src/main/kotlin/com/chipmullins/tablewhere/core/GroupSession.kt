@@ -288,7 +288,7 @@ class RsvpCount(rsvps: List<GroupRsvp>, creatorId: String? = null, creatorName: 
     init {
         val all = rsvps.toMutableList()
         if (creatorId != null && rsvps.none { it.userId == creatorId }) {
-            all.add(GroupRsvp(creatorId, creatorName ?: "Host", true))
+            all.add(GroupRsvp(creatorId, creatorName ?: "Organizer", true))
         }
         val order = compareBy<GroupRsvp, String>(String.CASE_INSENSITIVE_ORDER) { it.name }
         going = all.filter { it.going }.sortedWith(order)
@@ -313,7 +313,21 @@ data class GroupMember(
     val name: String,
     val joinedAt: Instant? = null,
     val blockedHashes: List<String>? = null,
-)
+    /** Potlucks (1.4): when this person wants reminders ("both", "day", "soon", "off"). Null: both. */
+    val remind: String? = null,
+) {
+    val reminder: PotluckReminder get() = PotluckReminder.fromRaw(remind)
+}
+
+/** When someone wants potluck reminders (1.4): about a day before, about 2 hours before, both, or none. */
+enum class PotluckReminder(val raw: String, val label: String, val line: String) {
+    BOTH("both", "The day before and 2 hours before", "Reminders the day before and 2 hours before"),
+    DAY("day", "The day before", "Reminder the day before"),
+    SOON("soon", "2 hours before", "Reminder 2 hours before"),
+    OFF("off", "No reminders", "No reminders");
+
+    companion object { fun fromRaw(raw: String?): PotluckReminder = entries.firstOrNull { it.raw == raw } ?: BOTH }
+}
 
 /** One person's "On my way": an arrival time and status, never a location. */
 data class GroupEta(

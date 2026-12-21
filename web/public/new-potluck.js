@@ -134,7 +134,7 @@ async function create(event) {
   const name = clean($("np-name").value).slice(0, 30);
   const title = clean($("np-title").value);
   const when = new Date(`${$("np-date").value}T${$("np-time").value || "12:00"}`);
-  if (!name) { showError("Add your first name, so people know who’s hosting."); $("np-name").focus(); return; }
+  if (!name) { showError("Add your first name, so people know who’s organizing."); $("np-name").focus(); return; }
   if (!title) { showError("Give it a name, like “Team holiday potluck”."); $("np-title").focus(); return; }
   if (Number.isNaN(when.getTime())) { showError("Pick a date and time."); $("np-date").focus(); return; }
   if (when.getTime() < Date.now()) { showError("That time has already passed. Pick a time in the future."); $("np-date").focus(); return; }

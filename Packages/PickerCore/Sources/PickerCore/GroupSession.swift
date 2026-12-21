@@ -471,7 +471,7 @@ public struct RSVPCount: Equatable, Sendable {
     public init(_ rsvps: [GroupRSVP], creatorID: String? = nil, creatorName: String? = nil) {
         var all = rsvps
         if let creatorID, !rsvps.contains(where: { $0.userID == creatorID }) {
-            all.append(GroupRSVP(userID: creatorID, name: creatorName ?? "Host", going: true))
+            all.append(GroupRSVP(userID: creatorID, name: creatorName ?? "Organizer", going: true))
         }
         going = all.filter(\.going).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         notGoing = all.filter { !$0.going }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -498,12 +498,43 @@ public struct GroupMember: Codable, Hashable, Identifiable, Sendable {
     /// This person's blacklisted places, scrambled per group (see
     /// `GroupBlacklist`). Nil for web voters and older app versions.
     public var blockedHashes: [String]?
+    /// Potlucks (1.4): when this person wants reminders ("both", "day", "soon", "off"). Nil: both.
+    public var remind: String?
 
-    public init(id: String, name: String, joinedAt: Date? = nil, blockedHashes: [String]? = nil) {
+    public init(id: String, name: String, joinedAt: Date? = nil, blockedHashes: [String]? = nil, remind: String? = nil) {
         self.id = id
         self.name = name
         self.joinedAt = joinedAt
         self.blockedHashes = blockedHashes
+        self.remind = remind
+    }
+
+    public var reminder: PotluckReminder { remind.flatMap(PotluckReminder.init(rawValue:)) ?? .both }
+}
+
+/// When someone wants potluck reminders (1.4). The server sends one about a
+/// day before and one about 2 hours before, each listing what you're bringing.
+public enum PotluckReminder: String, CaseIterable, Sendable {
+    case both, day, soon, off
+
+    /// For the menu: "The day before and 2 hours before".
+    public var label: String {
+        switch self {
+        case .both: return "The day before and 2 hours before"
+        case .day: return "The day before"
+        case .soon: return "2 hours before"
+        case .off: return "No reminders"
+        }
+    }
+
+    /// For the card: "Remind me the day before and 2 hours before".
+    public var line: String {
+        switch self {
+        case .both: return "Reminders the day before and 2 hours before"
+        case .day: return "Reminder the day before"
+        case .soon: return "Reminder 2 hours before"
+        case .off: return "No reminders"
+        }
     }
 }
 

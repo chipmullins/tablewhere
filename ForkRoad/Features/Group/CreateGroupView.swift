@@ -430,10 +430,10 @@ struct CreateGroupView: View {
         Section {
             Label {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Get help planning")
+                    Text("Add a co-organizer")
                         .font(Theme.body(15, .semibold))
                         .foregroundStyle(Theme.text)
-                    Text("Once friends join, you can make up to \(GroupSession.maxCoHosts) of them planners from Who’s coming. Planners can change the list, the time, and the address.")
+                    Text("Once friends join, you can make up to \(GroupSession.maxCoHosts) of them co-organizers from Who’s coming. Co-organizers can change the list, the time, and the address.")
                         .font(Theme.body(13))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
