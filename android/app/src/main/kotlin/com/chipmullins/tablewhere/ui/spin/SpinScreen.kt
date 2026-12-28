@@ -93,7 +93,7 @@ import com.chipmullins.tablewhere.widget.WidgetUpdater
 import java.time.LocalTime
 
 /** A pick that landed. `spunFrom`: how many were on the wheel. */
-data class SpinResult(val place: Place, val spunFrom: Int, val isHome: Boolean, val id: Long = System.nanoTime())
+data class SpinResult(val place: Place, val spunFrom: Int, val isHome: Boolean, val isPickedWheel: Boolean = false, val id: Long = System.nanoTime())
 
 /**
  * Spin's home (SpinView.swift): the map on the top half with floating pills,
@@ -147,7 +147,7 @@ fun SpinScreen(model: AppViewModel, nav: Navigator) {
         if (!pick.id.startsWith("typed|") && !HomeRecipe.isRecipe(pick)) model.actions.recordSpin(pick)
         UsageStats.record(context, if (model.eatIn) UsageStats.Stat.EAT_IN_SPINS else UsageStats.Stat.SPINS)
         if (!model.eatIn && !pick.id.startsWith("typed|")) { model.prefs.tonightsPick = pick; WidgetUpdater.refresh(context) }
-        result = SpinResult(pick, from, model.eatIn)
+        result = SpinResult(pick, from, model.eatIn, isPickedWheel)
     }
 
     fun spin(from: List<Place> = pool) {

@@ -927,7 +927,12 @@ function renderDecided() {
   $("winner-name").textContent = winner.name;
   $("winner-label").textContent = isPlan() ? "THE PLAN" : isSpin() ? "THE WHEEL PICKED" : "THE GROUP PICKED";
   const time = formatTime(session.meetTime);
-  const how = isPlan() ? `Picked by ${session.createdByName || "the organizer"} · ${winner.category}`
+  // Why it was picked ("3 of 4 votes", "Sam’s pick"), as pills. How it was
+  // decided stays in the line under the name only when no pill says so.
+  const reasons = pickReasons(winner);
+  renderReasons(reasons);
+  const how = reasons.length ? winner.category
+    : isPlan() ? `Picked by ${session.createdByName || "the organizer"} · ${winner.category}`
     : isSurprise() ? `Picked by the spin · ${winner.category}`
     : isSpin() ? `Picked by the spin · ${winner.addedBy ? winner.addedBy + "’s pick" : winner.category}` : winner.category;
   $("winner-detail").textContent = time ? `Meet ${time} · ${how}` : how;
@@ -967,6 +972,50 @@ function renderDecided() {
   renderOnMyWay(winner);
   renderBreakdown(winner.id);
   show("decided-step");
+}
+
+/**
+ * Why it was picked: up to three facts about the winner, the same as the apps
+ * (PickReasons.swift / PickReasons.kt). Facts, never claims about the dice.
+ */
+function pickReasons(winner) {
+  const reasons = [];
+  if (session.mode === "vote") {
+    const t = tally();
+    if (t.total > 0) reasons.push(["check", `${t.counts[winner.id] || 0} of ${t.total} vote${t.total === 1 ? "" : "s"}`]);
+  } else if (isSpin()) {
+    const who = typeof winner.addedBy === "string" ? winner.addedBy.trim() : "";
+    if (!isSurprise() && who) reasons.push(["person", `${who}’s pick`]);
+  } else {
+    return [];
+  }
+  const f = session.groupFilters;
+  if (f && (f.noFastFood === true || f.noCoffeeSweets === true)) reasons.push(["filter", "Fits the group’s filters"]);
+  const n = (session.options || []).length;
+  if (isSpin() && n > 1) reasons.push(["list", isSurprise() ? `Out of ${n} places nearby` : `Out of ${n} places`]);
+  return reasons.slice(0, 3);
+}
+
+const REASON_ICONS = {
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+};
+
+function renderReasons(reasons) {
+  const list = $("winner-reasons");
+  list.replaceChildren();
+  list.hidden = !reasons.length;
+  for (const [icon, text] of reasons) {
+    const li = document.createElement("li");
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = REASON_ICONS[icon] || "";
+    li.append(svg, document.createTextNode(text));
+    list.append(li);
+  }
 }
 
 // Apple's place card for the winner: real hours, ratings and photos. Looked

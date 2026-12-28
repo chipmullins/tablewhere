@@ -68,7 +68,9 @@ import com.chipmullins.tablewhere.maps.MapRegion
 import com.chipmullins.tablewhere.ui.AppViewModel
 import com.chipmullins.tablewhere.ui.Navigator
 import com.chipmullins.tablewhere.ui.Route
+import com.chipmullins.tablewhere.core.PickReasons
 import com.chipmullins.tablewhere.ui.components.IconAction
+import com.chipmullins.tablewhere.ui.components.ReasonPills
 import com.chipmullins.tablewhere.ui.components.RoundIconButton
 import com.chipmullins.tablewhere.ui.components.SleekButton
 import com.chipmullins.tablewhere.ui.components.SleekKind
@@ -112,9 +114,16 @@ fun SpinResultScreen(
         driveMinutes = DriveTimes.minutes(context, from.first, from.second, place.latitude, place.longitude)
     }
 
+    // Why it was picked: your lists, your filters, how many were on the wheel.
+    // Only for nearby spins (your own wheel spins exactly what you chose).
+    val reasons = if (result.isHome || isTyped || result.isPickedWheel) emptyList() else PickReasons.solo(
+        place.name, place.category, onFavorites = onList == SavedList.FAVORITES, onToTry = onList == SavedList.INTERESTED,
+        cuisines = model.cuisines, diet = model.diet, noFastFood = model.excludeFastFood, poolSize = result.spunFrom)
     val subtitle = when {
         result.isHome -> recipes.firstOrNull { it.asSpinItem.id == place.id }?.note?.ifEmpty { null } ?: "Picked from ${plural(result.spunFrom, "meal")}"
         isTyped -> "From your wheel · picked from ${result.spunFrom}"
+        // "Out of 24 places" is one of the reasons, so it isn't repeated here.
+        reasons.isNotEmpty() -> "${place.category} · ${place.distanceLabel}"
         else -> "${place.category} · ${place.distanceLabel} · picked from ${plural(result.spunFrom, "place")}"
     }
 
@@ -157,6 +166,7 @@ fun SpinResultScreen(
                             style = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.ExtraBold, fontSize = if (place.name.length > 22) 40.sp else 52.sp,
                                 letterSpacing = (-2).sp, lineHeight = if (place.name.length > 22) 42.sp else 52.sp))
                         Text(subtitle, style = body(15, FontWeight.Medium), color = p.onSaffron)
+                        ReasonPills(reasons, Modifier.padding(top = 2.dp))
                     }
                 }
                 if (dragX < -24 * androidx.compose.ui.platform.LocalDensity.current.density) {

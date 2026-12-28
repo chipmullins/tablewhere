@@ -114,6 +114,8 @@ struct SpinResultView: View {
                         .font(Theme.body(15, .medium))
                         .foregroundStyle(Theme.onSaffron)
                         .fixedSize(horizontal: false, vertical: true)
+                    ReasonPills(reasons: reasons)
+                        .padding(.top, 2)
                 }
                 .offset(x: dragX)
                 .opacity(appeared ? 1 : 0)
@@ -147,7 +149,24 @@ struct SpinResultView: View {
             return note.isEmpty ? "Picked from \(plural(result.spunFrom, "meal"))" : note
         }
         if isTyped { return "From your wheel · picked from \(result.spunFrom)" }
+        // "Out of 24 places" is one of the reasons below, so it isn't repeated here.
+        if !reasons.isEmpty { return "\(place.category) · \(place.distanceLabel)" }
         return "\(place.category) · \(place.distanceLabel) · picked from \(plural(result.spunFrom, "place"))"
+    }
+
+    /// Why it was picked: your lists, your filters, how many were on the wheel.
+    /// Only for nearby spins (your own wheel spins exactly what you chose).
+    private var reasons: [PickReason] {
+        guard !result.isHome, !isTyped, !result.isPickedWheel else { return [] }
+        let list = actions.list(for: place)
+        return PickReasons.solo(name: place.name,
+                                category: place.category,
+                                onFavorites: list == .favorites,
+                                onToTry: list == .interested,
+                                cuisines: model.cuisines,
+                                diet: model.diet,
+                                noFastFood: model.excludeFastFood,
+                                poolSize: result.spunFrom)
     }
 
     /// Eat in: swipe the meal left for "Not tonight" (missing an ingredient).

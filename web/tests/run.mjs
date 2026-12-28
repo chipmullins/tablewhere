@@ -422,6 +422,45 @@ await test("On my way: others' times, and no card far from the meet time", async
   await far.context.close();
 });
 
+await test("Why it was picked: votes for a vote, whose pick for a spin, none for I'll pick", async () => {
+  const sora = opt("Sora Ramen", near(0.05, 0.05));
+  const five = opt("Five Guys", near(0.06, 0.05), { addedBy: "Sam" });
+  const reasonsOf = (page) => page.$$eval("#winner-reasons li", (lis) => lis.map((li) => li.textContent));
+  const vote = (id, who, option) => ({ [`sessions/s1/votes/${id}`]: { voterID: id, voterName: who, optionID: option.id } });
+
+  // A vote: "3 of 4 votes", the group's filters, and no "how" repeated in the line under the name.
+  let r = await openPlan(browser, base, { setup: setupScript({
+    session: { mode: "vote", status: "decided", options: [sora, five], winnerID: sora.id, groupFilters: { noFastFood: true } },
+    extra: { ...vote("a", "Ann", sora), ...vote("b", "Bo", sora), ...vote("c", "Cy", sora), ...vote("d", "Di", five) },
+  }), storage: named });
+  await r.page.waitForSelector("#winner-reasons:not([hidden])");
+  let got = await reasonsOf(r.page);
+  assert(got.join("|") === "3 of 4 votes|Fits the group’s filters", got.join("|"));
+  assert((await r.page.textContent("#winner-detail")) === "Restaurant", await r.page.textContent("#winner-detail"));
+  await r.context.close();
+
+  // Spin our picks: whose pick, and how many were on the wheel.
+  r = await openPlan(browser, base, { setup: setupScript({ session: { mode: "spin", status: "decided", options: [sora, five], winnerID: five.id } }), storage: named });
+  await r.page.waitForSelector("#winner-reasons:not([hidden])");
+  got = await reasonsOf(r.page);
+  assert(got.join("|") === "Sam’s pick|Out of 2 places", got.join("|"));
+  await r.context.close();
+
+  // Surprise us: nobody's pick, places nearby.
+  r = await openPlan(browser, base, { setup: setupScript({ session: { mode: "spin", surprise: true, status: "decided", options: [sora, five], winnerID: five.id } }), storage: named });
+  await r.page.waitForSelector("#winner-reasons:not([hidden])");
+  got = await reasonsOf(r.page);
+  assert(got.join("|") === "Out of 2 places nearby", got.join("|"));
+  await r.context.close();
+
+  // I'll pick: no reasons; the line under the name says who picked it.
+  r = await openPlan(browser, base, { setup: setupScript({ session: decidedSeed(6 * 60) }), storage: named });
+  await r.page.waitForSelector("#decided-step:not([hidden])");
+  assert(await r.page.isHidden("#winner-reasons"), "no pills for I'll pick");
+  assert((await r.page.textContent("#winner-detail")).includes("Picked by Chip"), "who picked it");
+  await r.context.close();
+});
+
 await test("On my way without a name asks for it first, then shares", async () => {
   const { page, context } = await openPlan(browser, base, {
     setup: setupScript({ session: decidedSeed(20) }), geo: { latitude: LEX.lat, longitude: LEX.lon } });

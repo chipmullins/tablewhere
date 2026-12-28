@@ -78,6 +78,7 @@ import com.chipmullins.tablewhere.core.GroupMode
 import com.chipmullins.tablewhere.core.GroupOption
 import com.chipmullins.tablewhere.core.GroupRsvp
 import com.chipmullins.tablewhere.core.GroupSession
+import com.chipmullins.tablewhere.core.PickReasons
 import com.chipmullins.tablewhere.core.GroupStatus
 import com.chipmullins.tablewhere.core.JoinCode
 import com.chipmullins.tablewhere.core.MeetTimes
@@ -405,7 +406,13 @@ private fun DecidedPlan(model: AppViewModel, s: GroupSession, state: LiveSession
         GroupMode.SPIN -> "Picked by the spin"
         else -> "Picked by ${s.createdByName}"
     }
-    WinnerCard(s, state, s.meetTime?.let { "Meet ${MeetTimes.phrase(it)} · $how" } ?: "$how · ${w.category}")
+    // Why it was picked ("3 of 4 votes", "Sam’s pick"), as pills. How it was decided
+    // only stays in the line under the name when there are no pills saying so.
+    val reasons = PickReasons.group(s, w, state.tally.count(w.id), state.tally.totalVotes)
+    WinnerCard(s, state,
+        if (reasons.isEmpty()) s.meetTime?.let { "Meet ${MeetTimes.phrase(it)} · $how" } ?: "$how · ${w.category}"
+        else s.meetTime?.let { "Meet ${MeetTimes.phrase(it)} · ${w.category}" } ?: w.category,
+        reasons)
     OnMyWayCard(s.id, s, state, autoOnMyWay)
     state.arrivalLine?.let { Text(it, style = body(13), color = p.muted) }
     DirectionsRow(w)

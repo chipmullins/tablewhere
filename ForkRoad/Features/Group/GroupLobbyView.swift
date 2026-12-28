@@ -464,15 +464,21 @@ struct GroupLobbyView: View {
     @ViewBuilder
     private func decided(_ session: GroupSession, winner: GroupOption) -> some View {
         let count = live.tally.count(for: winner.id)
-        // The meet day leads when there is one ("Meet tomorrow at 7:00 PM").
+        // Why it was picked ("3 of 4 votes", "Sam’s pick"), as pills under the name.
+        let reasons = PickReasons.group(session, winner: winner, votes: count, totalVotes: live.tally.totalVotes)
+        // The meet day leads when there is one ("Meet tomorrow at 7:00 PM"). How it was
+        // decided only shows here when there are no pills saying so.
         let how = howDecided(session, votes: count)
         WinnerCard(option: winner,
-                   detail: session.meetTime.map { "Meet \(MeetTimes.phrase(for: $0)) · \(how)" } ?? "\(how) · \(winner.category)",
+                   detail: reasons.isEmpty
+                       ? (session.meetTime.map { "Meet \(MeetTimes.phrase(for: $0)) · \(how)" } ?? "\(how) · \(winner.category)")
+                       : (session.meetTime.map { "Meet \(MeetTimes.phrase(for: $0)) · \(winner.category)" } ?? winner.category),
                    eyebrow: session.mode == .plan ? "THE PLAN" : session.mode == .spin ? "THE WHEEL PICKED" : "THE GROUP PICKED",
                    meetTime: session.meetTime,
                    people: live.comingMembers.map(\.name),
                    hereCount: live.etas.filter { $0.status == .arrived }.count,
-                   showsArrivals: session.meetTime.map { OnMyWay.isRelevant(meetTime: $0) } ?? false)
+                   showsArrivals: session.meetTime.map { OnMyWay.isRelevant(meetTime: $0) } ?? false,
+                   reasons: reasons)
 
         // Around the meet time, who's on the way comes right under the plan.
         if let meet = session.meetTime, OnMyWay.isRelevant(meetTime: meet) {

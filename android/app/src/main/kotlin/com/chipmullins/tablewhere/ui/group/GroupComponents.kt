@@ -52,6 +52,8 @@ import com.chipmullins.tablewhere.core.GroupMode
 import com.chipmullins.tablewhere.core.GroupOption
 import com.chipmullins.tablewhere.core.GroupSession
 import com.chipmullins.tablewhere.core.MeetTimes
+import com.chipmullins.tablewhere.core.PickReason
+import com.chipmullins.tablewhere.ui.components.ReasonPills
 import com.chipmullins.tablewhere.group.LiveSession
 import com.chipmullins.tablewhere.push.OnMyWay
 import com.chipmullins.tablewhere.ui.components.AvatarStack
@@ -81,7 +83,7 @@ import java.time.Instant
  * with the place. Directions, Call and Website sit under it (DirectionsRow).
  */
 @Composable
-fun WinnerCard(session: GroupSession, state: LiveSession.State, detail: String) {
+fun WinnerCard(session: GroupSession, state: LiveSession.State, detail: String, reasons: List<PickReason> = emptyList()) {
     val p = T
     val w = session.winner ?: return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -121,6 +123,7 @@ fun WinnerCard(session: GroupSession, state: LiveSession.State, detail: String) 
                     style = body(13, FontWeight.SemiBold), color = p.onInkMuted)
             }
             Text(detail, style = body(13, FontWeight.Medium), color = p.onInkMuted)
+            ReasonPills(reasons, onDark = true)
             session.trimmedNote?.let { Text("Note from ${session.createdByName}: $it", style = body(14), color = p.onInk) }
         }
     } else {
@@ -129,6 +132,7 @@ fun WinnerCard(session: GroupSession, state: LiveSession.State, detail: String) 
             Text(eyebrow, style = body(12, FontWeight.ExtraBold).copy(letterSpacing = 1.2.sp), color = p.onSaffron)
             Text(w.name, style = display(34, (-1).sp), color = p.onSaffron, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(detail, style = body(14, FontWeight.SemiBold), color = p.onSaffron)
+            ReasonPills(reasons, Modifier.padding(top = 2.dp))
             session.trimmedNote?.let { Text("Note from ${session.createdByName}: $it", style = body(14), color = p.onSaffron) }
         }
     }

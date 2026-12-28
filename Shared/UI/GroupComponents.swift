@@ -256,6 +256,8 @@ struct WinnerCard: View {
     var hereCount: Int = 0
     /// "1 of 4 here" instead of "4 in" (around the meet time).
     var showsArrivals = false
+    /// Why it was picked ("3 of 4 votes", "Sam’s pick"), the same for everyone.
+    var reasons: [PickReason] = []
 
     var body: some View {
         if let meetTime, meetTime.timeIntervalSinceNow > -45 * 60 {
@@ -277,13 +279,15 @@ struct WinnerCard: View {
                 .minimumScaleFactor(0.7)
             Text(detail)
                 .font(Theme.body(14, .semibold))
+            ReasonPills(reasons: reasons)
+                .padding(.top, 2)
         }
         .foregroundStyle(Theme.onSaffron)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(22)
         .background(Theme.saffron, in: RoundedRectangle(cornerRadius: Theme.Radius.hero, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(eyebrow.capitalized): \(option.name). \(detail)")
+        .accessibilityLabel("\(eyebrow.capitalized): \(option.name). \(detail)\(reasons.isEmpty ? "" : ". " + reasons.map(\.text).joined(separator: ", "))")
         .accessibilityAddTraits(.isHeader)
     }
 
@@ -332,6 +336,7 @@ struct WinnerCard: View {
                 .font(Theme.body(13, .medium))
                 .foregroundStyle(Theme.onInkMuted)
                 .fixedSize(horizontal: false, vertical: true)
+            ReasonPills(reasons: reasons, onDark: true)
         }
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)

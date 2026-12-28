@@ -533,7 +533,9 @@ struct MessageVoteView: View {
                    meetTime: session.meetTime,
                    people: live.comingMembers.map(\.name),
                    hereCount: live.etas.filter { $0.status == .arrived }.count,
-                   showsArrivals: session.meetTime.map { OnMyWay.isRelevant(meetTime: $0) } ?? false)
+                   showsArrivals: session.meetTime.map { OnMyWay.isRelevant(meetTime: $0) } ?? false,
+                   reasons: PickReasons.group(session, winner: winner, votes: live.tally.count(for: winner.id),
+                                              totalVotes: live.tally.totalVotes))
         // One primary (directions), the rest as icons.
         HStack(spacing: 10) {
             Button {
