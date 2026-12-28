@@ -208,7 +208,7 @@ final class GroupService {
     /// The organizer changes the group filters while it's open (creator only).
     func setGroupFilters(sessionID: String, filters: GroupFilters) async throws {
         let value: Any = filters.isActive
-            ? ["noFastFood": filters.noFastFood, "noCoffeeSweets": filters.noCoffeeSweets]
+            ? ["noFastFood": filters.noFastFood, "noCoffeeSweets": filters.noCoffeeSweets, "localOnly": filters.localOnly]
             : FieldValue.delete()
         try await sessionRef(sessionID).updateData(["groupFilters": value])
     }
@@ -450,7 +450,8 @@ final class GroupService {
                 // The organizer may have turned a filter on after the picker opened.
                 if let filters = fields["groupFilters"] as? [String: Any] {
                     let rules = GroupFilters(noFastFood: filters["noFastFood"] as? Bool ?? false,
-                                             noCoffeeSweets: filters["noCoffeeSweets"] as? Bool ?? false)
+                                             noCoffeeSweets: filters["noCoffeeSweets"] as? Bool ?? false,
+                                             localOnly: filters["localOnly"] as? Bool ?? false)
                     if let rule = rules.rule(name: name, category: category) { throw GroupError.notAllowed(rule) }
                 }
                 let existing = fields["options"] as? [[String: Any]] ?? []

@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { labelForPlace, isFastFoodCategory } from "./match-lib.mjs";
 import { arg, savedPlaces, skippedLines } from "./areas.mjs";
 import { LABELS, FAST_FOOD, tileKey } from "./tiles.mjs";
+import { ChainCounter } from "./chains.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = arg("--out", join(here, "../../web/public/fsq/v1"));
@@ -26,6 +27,8 @@ const areas = arg("--area", "lexington").split(",").map((s) => s.trim()).filter(
 
 const seen = new Set();
 const tiles = new Map();
+// Chains, for "Local spots only": every food place counts, labeled or not.
+const counter = new ChainCounter();
 let total = 0, kept = 0, release = null;
 for (const area of areas) {
   const data = savedPlaces(area);
@@ -35,6 +38,7 @@ for (const area of areas) {
     if (seen.has(p.id)) continue;        // overlapping areas
     seen.add(p.id);
     total++;
+    if (typeof p.name === "string") counter.add(p.name, p.website);
     const label = labelForPlace(p.categories);
     const flags = isFastFoodCategory(p.categories) ? FAST_FOOD : 0;
     if (!label && !flags) continue;      // nothing to add
@@ -58,6 +62,9 @@ for (const [key, places] of tiles) {
 }
 const index = { v: 1, release, built: new Date().toISOString(), labels: LABELS, tiles: [...tiles.keys()].sort() };
 writeFileSync(join(outDir, "index.json"), JSON.stringify(index));
+// Chain names (normalized), for "Local spots only" in the apps and the web page.
+const chains = counter.chains();
+writeFileSync(join(outDir, "chains.json"), JSON.stringify({ v: 1, release, built: index.built, names: chains }));
 // Apache 2.0: ship the license and say what changed (the apps link here).
 const apache = readFileSync(join(here, "../../Licenses/Apache-2.0.txt"), "utf8");
 writeFileSync(join(outDir, "LICENSE.txt"), `Cuisine data in Tablewhere comes from Foursquare Open Source Places
@@ -71,4 +78,5 @@ into map tiles that the apps match against Apple Maps results.
 ${apache}`);
 if (skippedLines()) console.log(`Skipped ${skippedLines()} unreadable lines.`);
 console.log(`${kept} of ${total} Foursquare places have a cuisine label or fast-food flag; wrote ${tiles.size} tiles (${Math.round(bytes / 1024)} KB) to ${outDir}.`);
+console.log(`${chains.length} chain names in chains.json${chains.length ? ` (e.g. ${chains.slice(0, 5).join(", ")})` : ""}.`);
 console.log("Next: firebase deploy --only hosting (from the web folder).");

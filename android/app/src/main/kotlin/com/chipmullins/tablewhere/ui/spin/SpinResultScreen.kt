@@ -118,7 +118,8 @@ fun SpinResultScreen(
     // Only for nearby spins (your own wheel spins exactly what you chose).
     val reasons = if (result.isHome || isTyped || result.isPickedWheel) emptyList() else PickReasons.solo(
         place.name, place.category, onFavorites = onList == SavedList.FAVORITES, onToTry = onList == SavedList.INTERESTED,
-        cuisines = model.cuisines, diet = model.diet, noFastFood = model.excludeFastFood, poolSize = result.spunFrom)
+        cuisines = model.cuisines, diet = model.diet, noFastFood = model.excludeFastFood,
+        localOnly = model.localOnly, poolSize = result.spunFrom)
     val subtitle = when {
         result.isHome -> recipes.firstOrNull { it.asSpinItem.id == place.id }?.note?.ifEmpty { null } ?: "Picked from ${plural(result.spunFrom, "meal")}"
         isTyped -> "From your wheel · picked from ${result.spunFrom}"

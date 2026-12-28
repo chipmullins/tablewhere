@@ -111,6 +111,7 @@ fun SpinScreen(model: AppViewModel, nav: Navigator) {
     val blockedCats by model.blockedCategories.collectAsState()
     val noFast by model.prefs.excludeFastFood.state.collectAsState()
     val noSweets by model.prefs.excludeCoffeeAndSweets.state.collectAsState()
+    val localOnly by model.prefs.localOnly.state.collectAsState()
     val useReveal by model.prefs.spinReveal.state.collectAsState()
 
     var showFilters by remember { mutableStateOf(false) }
@@ -124,7 +125,7 @@ fun SpinScreen(model: AppViewModel, nav: Navigator) {
     var message by remember { mutableStateOf<String?>(null) }
 
     val (cLat, cLon) = model.center
-    val rules = remember(blocked, blockedCats, recent, noFast, noSweets, model.spinSource, model.radiusMiles) {
+    val rules = remember(blocked, blockedCats, recent, noFast, noSweets, localOnly, model.spinSource, model.radiusMiles) {
         model.rules(recent.toSet(), if (model.spinSource == SpinSource.NEARBY) model.radiusMeters else null)
             // A coffee shop you saved yourself still spins.
             .let { if (model.spinSource != SpinSource.NEARBY) it.copy(excludeCoffeeAndSweets = false) else it }
@@ -258,7 +259,9 @@ private fun Home(
 private fun Pills(model: AppViewModel, onFilters: () -> Unit, onLocation: () -> Unit, modifier: Modifier) {
     val p = T
     val noFast by model.prefs.excludeFastFood.state.collectAsState()
-    val active = (if (model.cuisines.isEmpty()) 0 else 1) + (if (model.diet == com.chipmullins.tablewhere.core.DietFilter.NONE) 0 else 1) + (if (noFast) 1 else 0)
+    val localOnly by model.prefs.localOnly.state.collectAsState()
+    val active = (if (model.cuisines.isEmpty()) 0 else 1) + (if (model.diet == com.chipmullins.tablewhere.core.DietFilter.NONE) 0 else 1) +
+        (if (noFast) 1 else 0) + (if (localOnly) 1 else 0)
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         FloatingPill(Modifier.weight(1f), onClick = onLocation) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -388,6 +391,7 @@ private fun footnote(model: AppViewModel, count: Int): String {
     if (model.spinSource == SpinSource.PICKED) return if (count < 2) "Add at least 2 to spin" else "Spins exactly what’s on your wheel"
     val parts = mutableListOf<String>()
     if (model.excludeFastFood) parts += "No fast food"
+    if (model.localOnly) parts += "Local spots only"
     val skipped = model.skippedForNowIds.size
     if (skipped > 0) parts += "$skipped left out"
     parts += "skips places you’ve had lately"

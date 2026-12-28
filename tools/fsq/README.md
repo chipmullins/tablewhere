@@ -94,6 +94,21 @@ or `--bbox south,west,north,east`). List several to combine them:
 `--area us,kentucky`. Places are saved as JSON Lines
 (`data/<area>-fsq.jsonl`), so a whole country never has to fit in memory.
 
+## Chains ("Local spots only")
+
+`build-tiles.mjs` also writes `chains.json`: the restaurant names that are
+chains, for the apps' "Local spots only" filter. A name counts as a chain
+when it's at 10 or more places in the area **and** most of those places that
+list a website share one (olivegarden.com). That second part keeps the many
+unrelated "China Garden"s local: each has its own website or none.
+Ordering and page-building sites (Facebook, Toast, Square, Wix...) don't count
+as a shared website. The rules and an exceptions list are in `chains.mjs`.
+
+The apps match names the way they match fast food: a listed name alone or
+followed by more words ("Olive Garden Italian Restaurant"). The fast-food
+chain list always counts too, so the filter still works before `chains.json`
+loads.
+
 ## Monthly refresh (automatic)
 
 `.github/workflows/cuisine-tiles.yml` runs on the 4th of every month (and by

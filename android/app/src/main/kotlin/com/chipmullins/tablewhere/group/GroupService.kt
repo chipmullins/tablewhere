@@ -183,7 +183,7 @@ object GroupService {
     private fun cleanNote(note: String?): String? = note?.trim()?.take(GroupSession.MAX_NOTE_LENGTH)?.ifEmpty { null }
 
     suspend fun setGroupFilters(sessionId: String, filters: GroupFilters) {
-        val value: Any = if (filters.isActive) mapOf("noFastFood" to filters.noFastFood, "noCoffeeSweets" to filters.noCoffeeSweets) else FieldValue.delete()
+        val value: Any = if (filters.isActive) mapOf("noFastFood" to filters.noFastFood, "noCoffeeSweets" to filters.noCoffeeSweets, "localOnly" to filters.localOnly) else FieldValue.delete()
         sessionRef(sessionId).update("groupFilters", value).await()
     }
 

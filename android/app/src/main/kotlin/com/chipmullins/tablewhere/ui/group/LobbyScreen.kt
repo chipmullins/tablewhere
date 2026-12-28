@@ -380,6 +380,7 @@ private fun OpenPlan(model: AppViewModel, s: GroupSession, state: LiveSession.St
                 SectionLabel("Group filters")
                 val f = s.groupFilters ?: GroupFilters()
                 ToggleRow("No fast food", f.noFastFood) { onFilters(f.copy(noFastFood = it)) }
+                ToggleRow("Local spots only", f.localOnly) { onFilters(f.copy(localOnly = it)) }
                 ToggleRow("No coffee & sweets", f.noCoffeeSweets) { onFilters(f.copy(noCoffeeSweets = it)) }
                 SectionLabel("How many are eating?")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

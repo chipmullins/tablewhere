@@ -1,10 +1,13 @@
 package com.chipmullins.tablewhere.maps
 
+import com.chipmullins.tablewhere.core.Chains
 import com.chipmullins.tablewhere.core.CuisineMatch
 import com.chipmullins.tablewhere.core.FoursquareGrid
 import com.chipmullins.tablewhere.core.FoursquarePlace
 import com.chipmullins.tablewhere.core.Place
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -16,6 +19,7 @@ import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.math.cos
 import kotlin.math.max
@@ -116,5 +120,34 @@ object CuisineTiles {
     }
 
     /** Logcat filter: tag:CuisineTiles */
+    /**
+     * "Local spots only": the chain list next to the tiles. The saved copy
+     * first (so it works offline, and in the widget), then a fresh one.
+     */
+    fun loadChains(cacheDir: File, scope: CoroutineScope) {
+        val file = File(cacheDir, "fsq-chains.json")
+        scope.launch(Dispatchers.IO) {
+            if (Chains.names.isEmpty()) runCatching { readChains(file.readText()) }.getOrNull()?.let { Chains.names = it }
+            for (base in BASES) {
+                val text = runCatching {
+                    http.newCall(Request.Builder().url("${base}chains.json").cacheControl(CacheControl.FORCE_NETWORK).build()).execute()
+                        .use { if (it.isSuccessful) it.body.string() else null }
+                }.getOrNull() ?: continue
+                val names = readChains(text)
+                if (names.isNullOrEmpty()) continue
+                Chains.names = names
+                runCatching { file.writeText(text) }
+                Log.i(TAG, "chains: ${names.size} from $base")
+                return@launch
+            }
+        }
+    }
+
+    private fun readChains(text: String): Set<String>? = runCatching {
+        val json = JSONObject(text)
+        if (json.optInt("v") != 1) null
+        else json.getJSONArray("names").let { a -> Chains.clean(List(a.length()) { a.getString(it) }) }
+    }.getOrNull()
+
     private const val TAG = "CuisineTiles"
 }

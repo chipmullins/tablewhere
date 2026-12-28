@@ -36,6 +36,7 @@ public enum PickReasons {
                             cuisines: Set<CuisineFilter>,
                             diet: DietFilter,
                             noFastFood: Bool,
+                            localOnly: Bool = false,
                             poolSize: Int) -> [PickReason] {
         var reasons: [PickReason] = []
         if onFavorites {
@@ -49,7 +50,10 @@ public enum PickReasons {
         if diet != .none {
             reasons.append(PickReason(.check, "Fits your \(diet.label.lowercased()) filter"))
         }
-        if noFastFood {
+        // A local spot isn't a fast-food chain, so one line says both.
+        if localOnly {
+            reasons.append(PickReason(.check, "Local spot, like you asked"))
+        } else if noFastFood {
             reasons.append(PickReason(.check, "Not fast food, like you asked"))
         }
         if poolSize > 1 {

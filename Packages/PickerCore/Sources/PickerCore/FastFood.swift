@@ -61,8 +61,15 @@ public enum FastFood {
         }
     }
 
+    /// True when the name starts with one of the fast-food chains above (not
+    /// a local place that just calls itself fast food). "Local spots only" uses it.
+    public static func isKnownChain(_ name: String) -> Bool {
+        let n = normalize(name)
+        return normalizedChains.contains { chain in n == chain || n.hasPrefix(chain + " ") }
+    }
+
     /// Lowercase, "&" → "and", drop apostrophes, turn other punctuation into spaces.
-    static func normalize(_ text: String) -> String {
+    public static func normalize(_ text: String) -> String {
         let lowered = text.lowercased()
             .replacingOccurrences(of: "&", with: " and ")
             .replacingOccurrences(of: "’", with: "")

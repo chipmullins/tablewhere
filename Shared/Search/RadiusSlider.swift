@@ -51,19 +51,23 @@ struct RadiusSlider: View {
     }
 }
 
-/// One "Filters" chip for the place-type filters (No fast food, No coffee &
-/// sweets), so the chip row starts with the cuisines. Lit, with a count,
-/// when any are on.
+/// One "Filters" chip for the place-type filters (No fast food, Local spots
+/// only, No coffee & sweets), so the chip row starts with the cuisines. Lit,
+/// with a count, when any are on.
 struct FoodFiltersChip: View {
     @Binding var noFastFood: Bool
+    @Binding var localOnly: Bool
     @Binding var noCoffeeSweets: Bool
 
-    private var count: Int { (noFastFood ? 1 : 0) + (noCoffeeSweets ? 1 : 0) }
+    private var count: Int { (noFastFood ? 1 : 0) + (localOnly ? 1 : 0) + (noCoffeeSweets ? 1 : 0) }
 
     var body: some View {
         Menu {
             Toggle(isOn: $noFastFood) {
                 Label("No fast food", systemImage: "takeoutbag.and.cup.and.straw")
+            }
+            Toggle(isOn: $localOnly) {
+                Label("Local spots only", systemImage: "storefront")
             }
             Toggle(isOn: $noCoffeeSweets) {
                 Label("No coffee & sweets", systemImage: "cup.and.saucer")
@@ -93,6 +97,7 @@ struct FoodFiltersChip: View {
     private var accessibilityText: String {
         var on: [String] = []
         if noFastFood { on.append("no fast food") }
+        if localOnly { on.append("local spots only") }
         if noCoffeeSweets { on.append("no coffee and sweets") }
         return on.isEmpty ? "Filters, none on" : "Filters: " + on.joined(separator: ", ")
     }

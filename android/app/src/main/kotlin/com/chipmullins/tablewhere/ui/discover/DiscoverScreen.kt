@@ -95,6 +95,7 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
     val blockedCats by model.blockedCategories.collectAsState()
     val noFast by model.prefs.excludeFastFood.state.collectAsState()
     val noSweets by model.prefs.excludeCoffeeAndSweets.state.collectAsState()
+    val localOnly by model.prefs.localOnly.state.collectAsState()
     val denied by model.location.isDenied.collectAsState()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>?>(null) }
@@ -125,7 +126,7 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
         searching = false
     }
 
-    val rules = remember(blocked, blockedCats, noFast, noSweets) { model.rules() }
+    val rules = remember(blocked, blockedCats, noFast, noSweets, localOnly) { model.rules() }
     val visible = remember(model.places, rules, model.cuisines) { Randomizer.eligible(model.places, rules) }
     val favIds = saved.filter { it.list == SavedList.FAVORITES }.map { it.placeId }.toSet()
 
@@ -193,7 +194,7 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
                 }
                 else -> {
                     item {
-                        SpinForIt(visible.size, model.cuisineSummary, noFast) {
+                        SpinForIt(visible.size, model.cuisineSummary, noFast, localOnly) {
                             model.eatIn = false; model.spinSource = SpinSource.NEARBY; model.pendingSpin = true; model.select(AppTab.SPIN)
                         }
                     }
@@ -233,7 +234,7 @@ private fun Pill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: S
 }
 
 @Composable
-private fun SpinForIt(count: Int, cuisines: String, noFast: Boolean, onClick: () -> Unit) {
+private fun SpinForIt(count: Int, cuisines: String, noFast: Boolean, localOnly: Boolean, onClick: () -> Unit) {
     val p = T
     Row(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(Radius.button)).background(p.accentSoft).pressable(onClick = onClick)
         .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -241,7 +242,7 @@ private fun SpinForIt(count: Int, cuisines: String, noFast: Boolean, onClick: ()
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("Spin for it", style = body(15, FontWeight.Bold), color = p.text)
-            Text("${plural(count, "place")} · ${if (cuisines == "all") "all cuisines" else cuisines}${if (noFast) " · no fast food" else ""}",
+            Text("${plural(count, "place")} · ${if (cuisines == "all") "all cuisines" else cuisines}${if (noFast) " · no fast food" else ""}${if (localOnly) " · local spots only" else ""}",
                 style = body(13), color = p.muted)
         }
     }

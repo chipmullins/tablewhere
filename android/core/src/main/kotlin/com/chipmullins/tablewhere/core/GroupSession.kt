@@ -58,28 +58,42 @@ data class GroupOption(
 data class GroupArea(val name: String, val latitude: Double, val longitude: Double)
 
 /** Filters the organizer turned on for everyone's picks. Missing keys decode as off. */
-data class GroupFilters(val noFastFood: Boolean = false, val noCoffeeSweets: Boolean = false) {
-    val isActive: Boolean get() = noFastFood || noCoffeeSweets
+data class GroupFilters(
+    val noFastFood: Boolean = false,
+    val noCoffeeSweets: Boolean = false,
+    /** "Local spots only" (1.5): no chains. */
+    val localOnly: Boolean = false,
+) {
+    val isActive: Boolean get() = noFastFood || noCoffeeSweets || localOnly
 
     fun rule(name: String, category: String): String? {
         if (noFastFood && (FastFood.isFastFood(name) || category == "Fast food")) return "no fast food"
         if (noCoffeeSweets && CoffeeAndSweets.matches(name, category)) return "no coffee & sweets"
+        if (localOnly && Chains.isChain(name)) return "local spots only"
         return null
     }
 
     fun allows(place: Place): Boolean = rule(place.name, place.category) == null
 
     val summary: String?
-        get() = when {
-            noFastFood && noCoffeeSweets -> "No fast food or coffee & sweets in this group"
-            noFastFood -> "No fast food in this group"
-            noCoffeeSweets -> "No coffee & sweets in this group"
-            else -> null
+        get() {
+            val noes = listOfNotNull("fast food".takeIf { noFastFood }, "coffee & sweets".takeIf { noCoffeeSweets })
+            val no = if (noes.isEmpty()) null else "no " + noes.joinToString(" or ")
+            return when {
+                localOnly && no != null -> "Local spots only, $no in this group"
+                localOnly -> "Local spots only in this group"
+                no != null -> no.replaceFirstChar { it.uppercase() } + " in this group"
+                else -> null
+            }
         }
 
     companion object {
         fun fromMap(map: Map<String, Any?>?): GroupFilters? = map?.let {
-            GroupFilters(it["noFastFood"] as? Boolean ?: false, it["noCoffeeSweets"] as? Boolean ?: false)
+            GroupFilters(
+                it["noFastFood"] as? Boolean ?: false,
+                it["noCoffeeSweets"] as? Boolean ?: false,
+                it["localOnly"] as? Boolean ?: false,
+            )
         }
     }
 }

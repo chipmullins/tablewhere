@@ -18,7 +18,7 @@ object PickReasons {
 
     /** A solo spin of nearby places (not your own wheel, a typed place or a home meal). */
     fun solo(name: String, category: String, onFavorites: Boolean, onToTry: Boolean, cuisines: Set<CuisineFilter>,
-             diet: DietFilter, noFastFood: Boolean, poolSize: Int): List<PickReason> {
+             diet: DietFilter, noFastFood: Boolean, poolSize: Int, localOnly: Boolean = false): List<PickReason> {
         val reasons = mutableListOf<PickReason>()
         if (onFavorites) reasons += PickReason(PickReason.Icon.HEART, "One of your favorites")
         else if (onToTry) reasons += PickReason(PickReason.Icon.BOOKMARK, "On your To try list")
@@ -26,7 +26,9 @@ object PickReasons {
             reasons += PickReason(PickReason.Icon.CHECK, "${it.label}, like you asked")
         }
         if (diet != DietFilter.NONE) reasons += PickReason(PickReason.Icon.CHECK, "Fits your ${diet.label.lowercase()} filter")
-        if (noFastFood) reasons += PickReason(PickReason.Icon.CHECK, "Not fast food, like you asked")
+        // A local spot isn't a fast-food chain, so one line says both.
+        if (localOnly) reasons += PickReason(PickReason.Icon.CHECK, "Local spot, like you asked")
+        else if (noFastFood) reasons += PickReason(PickReason.Icon.CHECK, "Not fast food, like you asked")
         if (poolSize > 1) reasons += PickReason(PickReason.Icon.LIST, "Out of $poolSize places")
         return reasons.take(MAX_COUNT)
     }

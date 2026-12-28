@@ -28,9 +28,11 @@ actor CuisineTiles {
     private var base = URL(string: "https://tablewhere-cuisine.web.app/fsq/v1/")!
     private var index: Task<Index?, Never>?
     private var tiles: [String: Task<[FoursquarePlace]?, Never>] = [:]
+    private var chainsStarted = false
 
     /// The Foursquare places within about `radiusMeters` of `center`, or nil if none.
     func near(_ center: CLLocationCoordinate2D, radiusMeters: Double) async -> FoursquareGrid? {
+        startChains()
         guard let index = await loadIndex() else { return nil }
         let dLat = radiusMeters / 111_000 + 0.002
         let dLon = dLat / max(0.2, cos(center.latitude * .pi / 180))
@@ -41,6 +43,7 @@ actor CuisineTiles {
 
     /// Just the tiles under these results (a name search can reach far out).
     func around(_ places: [Place]) async -> FoursquareGrid? {
+        startChains()
         guard !places.isEmpty, let index = await loadIndex() else { return nil }
         var keys: [String] = []
         for p in places {
@@ -88,6 +91,37 @@ actor CuisineTiles {
     }
 
     private func useBase(_ url: URL) { base = url }
+
+    // MARK: Chains ("Local spots only")
+
+    /// Loads the chain list once per launch: the saved copy first (so it
+    /// works offline and from the first search), then a fresh one.
+    func startChains() {
+        guard !chainsStarted else { return }
+        chainsStarted = true
+        Task { await loadChains() }
+    }
+
+    private func loadChains() async {
+        if Chains.names.isEmpty, let saved = try? Data(contentsOf: Self.chainsFile), let names = Chains.parse(saved) {
+            Chains.names = names
+        }
+        for candidate in bases {
+            let request = URLRequest(url: candidate.appendingPathComponent("chains.json"), cachePolicy: .reloadIgnoringLocalCacheData)
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let names = Chains.parse(data), !names.isEmpty else { continue }
+            Chains.names = names
+            try? data.write(to: Self.chainsFile, options: .atomic)
+            log.info("chains: \(names.count) from \(candidate.host ?? "")")
+            return
+        }
+        chainsStarted = false  // offline or not deployed yet: try again next search
+    }
+
+    private static var chainsFile: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("fsq-chains.json")
+    }
 
     private static func fetchIndex(_ base: URL) async -> Index? {
         let request = URLRequest(url: base.appendingPathComponent("index.json"), cachePolicy: .reloadIgnoringLocalCacheData)

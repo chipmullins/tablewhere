@@ -123,6 +123,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         setCuisineSet(next)
     }
     val excludeFastFood: Boolean get() = prefs.excludeFastFood.value
+    val localOnly: Boolean get() = prefs.localOnly.value
     val excludeCoffeeAndSweets: Boolean get() = prefs.excludeCoffeeAndSweets.value
 
     // Results
@@ -168,6 +169,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         maxDistanceMeters = maxDistance,
         excludeFastFood = excludeFastFood,
         excludeCoffeeAndSweets = excludeCoffeeAndSweets,
+        localOnly = localOnly,
     )
 
     private var searchJob: Job? = null

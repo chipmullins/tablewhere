@@ -35,6 +35,8 @@ class Prefs(context: Context) {
     val radiusMiles = float("radiusMiles", 2f)
     val diet = string("diet", DietFilter.NONE.id)
     val excludeFastFood = bool("excludeFastFood", false)
+    /** "Local spots only": no chains (Chains). Off by default. */
+    val localOnly = bool("localOnly", false)
     /** "No coffee & sweets" is on by default (like iOS). */
     val excludeCoffeeAndSweets = bool("excludeCoffeeAndSweets", true)
     val spinReveal = bool("spinReveal", true)

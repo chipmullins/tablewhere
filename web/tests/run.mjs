@@ -331,6 +331,23 @@ await test("Group filters: hidden from Nearby, greyed in a name search, line und
   await context.close();
 });
 
+await test("Local spots only: chains from chains.json are ruled out, the line says so", async () => {
+  const context = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  await context.route(/\/fsq\/v1\/chains\.json/, (r) => r.fulfill({ contentType: "application/json",
+    body: JSON.stringify({ v: 1, names: ["olive garden"] }) }));
+  const options = [opt("Sora Ramen", near(0.002, 0.001)), opt("Olive Garden Italian Restaurant", near(0.003, 0), { addedBy: "Old app", addedByID: "old" }),
+    opt("Taco Bell", near(0.001, 0.003), { addedBy: "Old app", addedByID: "old" })];
+  const session = { mode: "vote", options, groupFilters: { localOnly: true } };
+  const { page, errors } = await openPlan(browser, base, { context, setup: setupScript({ places: basePlaces, session }), storage: named });
+  await page.waitForSelector("#filters-line:not([hidden])");
+  assert((await page.textContent("#filters-line")).includes("Local spots only in this group"), await page.textContent("#filters-line"));
+  await page.waitForFunction(() => document.querySelectorAll("#options .ruled-out").length === 2);
+  const out = await page.$$eval("#options .ruled-out", (els) => els.map((e) => e.textContent));
+  assert(out.some((t) => t.includes("Olive Garden")) && out.some((t) => t.includes("Taco Bell")), out.join(" / "));
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
 await test("Group filters off by default: nothing hidden", async () => {
   const { page, context } = await openPlan(browser, base, { setup: setupScript({ places: basePlaces }), storage: named });
   await page.waitForFunction(() => window.__mk.calls.length >= 5);

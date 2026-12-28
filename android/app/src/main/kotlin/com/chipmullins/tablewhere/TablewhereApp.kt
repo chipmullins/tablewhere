@@ -7,6 +7,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.chipmullins.tablewhere.data.Prefs
 import com.chipmullins.tablewhere.group.GroupService
 import com.chipmullins.tablewhere.group.UsageStats
+import com.chipmullins.tablewhere.maps.CuisineTiles
 import com.chipmullins.tablewhere.push.Notifications
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +22,7 @@ class TablewhereApp : Application() {
         super.onCreate()
         GroupService.init(this)
         Notifications.createChannels(this)
+        CuisineTiles.loadChains(cacheDir, scope)
         if (GroupService.isConfigured) {
             FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
                 val prefs = Prefs.get(this)

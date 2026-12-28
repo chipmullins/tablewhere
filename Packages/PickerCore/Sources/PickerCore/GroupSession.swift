@@ -97,39 +97,48 @@ public struct GroupArea: Codable, Hashable, Sendable {
 public struct GroupFilters: Codable, Hashable, Sendable {
     public var noFastFood: Bool
     public var noCoffeeSweets: Bool
+    /// "Local spots only" (1.5): no chains (see `Chains`).
+    public var localOnly: Bool
 
-    public init(noFastFood: Bool = false, noCoffeeSweets: Bool = false) {
+    public init(noFastFood: Bool = false, noCoffeeSweets: Bool = false, localOnly: Bool = false) {
         self.noFastFood = noFastFood
         self.noCoffeeSweets = noCoffeeSweets
+        self.localOnly = localOnly
     }
 
-    public var isActive: Bool { noFastFood || noCoffeeSweets }
+    public var isActive: Bool { noFastFood || noCoffeeSweets || localOnly }
 
     /// Why this place isn't allowed ("no fast food"), or nil if it's fine.
     public func rule(name: String, category: String) -> String? {
         if noFastFood && (FastFood.isFastFood(name) || category == "Fast food") { return "no fast food" }
         if noCoffeeSweets && CoffeeAndSweets.matches(name: name, category: category) { return "no coffee & sweets" }
+        if localOnly && Chains.isChain(name) { return "local spots only" }
         return nil
     }
 
     public func allows(_ place: Place) -> Bool { rule(name: place.name, category: place.category) == nil }
 
-    /// "No fast food in this group", "No fast food or coffee & sweets in this group", or nil.
+    /// "No fast food in this group", "Local spots only, no coffee & sweets in this group", or nil.
     public var summary: String? {
-        switch (noFastFood, noCoffeeSweets) {
-        case (true, true): return "No fast food or coffee & sweets in this group"
-        case (true, false): return "No fast food in this group"
-        case (false, true): return "No coffee & sweets in this group"
+        var noes: [String] = []
+        if noFastFood { noes.append("fast food") }
+        if noCoffeeSweets { noes.append("coffee & sweets") }
+        let no = noes.isEmpty ? nil : "no " + noes.joined(separator: " or ")
+        switch (localOnly, no) {
+        case (true, let no?): return "Local spots only, \(no) in this group"
+        case (true, nil): return "Local spots only in this group"
+        case (false, let no?): return String(no.prefix(1)).uppercased() + String(no.dropFirst()) + " in this group"
         default: return nil
         }
     }
 
     // Missing keys decode as off (forward and backward compatible).
-    enum CodingKeys: String, CodingKey { case noFastFood, noCoffeeSweets }
+    enum CodingKeys: String, CodingKey { case noFastFood, noCoffeeSweets, localOnly }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         noFastFood = (try? c.decodeIfPresent(Bool.self, forKey: .noFastFood)) ?? false
         noCoffeeSweets = (try? c.decodeIfPresent(Bool.self, forKey: .noCoffeeSweets)) ?? false
+        localOnly = (try? c.decodeIfPresent(Bool.self, forKey: .localOnly)) ?? false
     }
 }
 

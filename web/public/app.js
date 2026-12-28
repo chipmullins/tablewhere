@@ -6,9 +6,9 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
 import {
   getFirestore, doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, runTransaction, increment
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine } from "./food-filters.js?v=46";
+import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine } from "./food-filters.js?v=47";
 import { findApplePlace, ensurePlaceDetail, showPlaceDetail } from "./place-card.js?v=1";
-import { foursquareNear, applyFoursquare } from "./fsq-labels.js?v=2";
+import { foursquareNear, applyFoursquare, loadChains, isChain } from "./fsq-labels.js?v=3";
 import { meetTimeLabel, inputDate, inputTime } from "./meet-label.js?v=1";
 
 const $ = (id) => document.getElementById(id);
@@ -85,6 +85,8 @@ function isTimeUp() {
 function acceptsChanges() { return session.status === "open" && !isTimeUp(); }
 async function refreshRuledOut() {
   if (!session) return;
+  // "Local spots only" needs the chain list (fetched once; a no-op after).
+  if (session.groupFilters?.localOnly === true) await loadChains();
   // Places that break the organizer's group filters (added on an older app or
   // a page opened before the filter was turned on): ruled out, like the app.
   const filtered = new Set((session.options || []).filter((o) => groupFilterRule(o)).map((o) => o.id));
@@ -990,7 +992,7 @@ function pickReasons(winner) {
     return [];
   }
   const f = session.groupFilters;
-  if (f && (f.noFastFood === true || f.noCoffeeSweets === true)) reasons.push(["filter", "Fits the group’s filters"]);
+  if (f && (f.noFastFood === true || f.noCoffeeSweets === true || f.localOnly === true)) reasons.push(["filter", "Fits the group’s filters"]);
   const n = (session.options || []).length;
   if (isSpin() && n > 1) reasons.push(["list", isSurprise() ? `Out of ${n} places nearby` : `Out of ${n} places`]);
   return reasons.slice(0, 3);
@@ -2249,17 +2251,18 @@ function groupFilterRule(option, plan = session) {
   if (!f || typeof f !== "object" || plan.mode === "plan" || (plan.mode === "spin" && plan.surprise === true)) return null;
   if (f.noFastFood === true && (isFastFood(option.name) || option.category === "Fast food")) return "no fast food";
   if (f.noCoffeeSweets === true && isCoffeeOrSweets(option.name, option.category || "")) return "no coffee & sweets";
+  if (f.localOnly === true && isChain(option.name)) return "local spots only";
   return null;
 }
 
-/** "No fast food in this group", or null. */
+/** "No fast food in this group", "Local spots only, no fast food in this group", or null (GroupFilters.summary). */
 function groupFiltersSummary() {
   const f = session?.groupFilters;
   if (!f || isSurprise() || isPlan() || !acceptsChanges()) return null;
-  if (f.noFastFood === true && f.noCoffeeSweets === true) return "No fast food or coffee & sweets in this group";
-  if (f.noFastFood === true) return "No fast food in this group";
-  if (f.noCoffeeSweets === true) return "No coffee & sweets in this group";
-  return null;
+  const noes = [f.noFastFood === true && "fast food", f.noCoffeeSweets === true && "coffee & sweets"].filter(Boolean);
+  const no = noes.length ? `no ${noes.join(" or ")}` : null;
+  if (f.localOnly === true) return no ? `Local spots only, ${no} in this group` : "Local spots only in this group";
+  return no ? `${no[0].toUpperCase()}${no.slice(1)} in this group` : null;
 }
 
 function showFiltersLine() {

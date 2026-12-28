@@ -33,7 +33,7 @@ struct CreateGroupView: View {
     @State private var isLoadingWheel = true
     /// Vote, spin, and Surprise us: "Set a date & time" (I'll pick always has one).
     @State private var hasTime = false
-    /// Vote and Spin our picks: No fast food / No coffee & sweets for everyone (off by default).
+    /// Vote and Spin our picks: No fast food / Local spots only / No coffee & sweets for everyone (off by default).
     @State private var groupFilters = GroupFilters()
     private var usesGroupFilters: Bool { setup == .vote || setup == .spin }
     /// Your own places that the filters you turned on don't allow.

@@ -7,6 +7,7 @@
 // Tiles are fetched once per visit and only where the index says they exist,
 // so outside the covered area this costs one small request and does nothing.
 import { tilesFor, bestMatch, gridIndex, relabel, FAST_FOOD } from "./fsq-match.js?v=2";
+import { normalize, isKnownChain } from "./food-filters.js?v=47";
 
 // Its own site first; then the copy on this site (until that one exists).
 const BASES = ["https://tablewhere-cuisine.web.app/fsq/v1/", "/fsq/v1/"];
@@ -67,4 +68,42 @@ export function applyFoursquare(places, lookup) {
     if (label) { place.category = label; changed++; }
   }
   return changed;
+}
+
+// "Local spots only": names at 10+ US places that share their own website
+// (chains.json, built with the tiles), plus the fast-food chains. Same rules
+// as Chains in the apps.
+let chainNames = new Set();
+let chainsLoad;
+
+/** Fetches the chain list once per visit (resolves either way). */
+export function loadChains() {
+  chainsLoad ??= (async () => {
+    for (const base of BASES) {
+      try {
+        const r = await fetch(`${base}chains.json`, { cache: "no-cache" });
+        const data = r.ok ? await r.json() : null;
+        if (data?.v === 1 && Array.isArray(data.names) && data.names.length) {
+          chainNames = new Set(data.names.map((n) => normalize(String(n))).filter((n) => n.length >= 3));
+          return;
+        }
+      } catch { /* try the next copy */ }
+    }
+    chainsLoad = undefined;  // offline: try again next time
+  })();
+  return chainsLoad;
+}
+
+/** A chain: a fast-food chain, or a listed name alone or followed by more words. */
+export function isChain(name, list = chainNames) {
+  if (isKnownChain(name)) return true;
+  if (!list.size) return false;
+  const words = normalize(name).split(" ").filter(Boolean);
+  for (let count = words.length; count >= 1; count--) {
+    const prefix = words.slice(0, count).join(" ");
+    // One short word ("pho", "taco") is too general to call a prefix a chain.
+    if (count < words.length && prefix.length < 4) break;
+    if (list.has(prefix)) return true;
+  }
+  return false;
 }

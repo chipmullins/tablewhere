@@ -211,6 +211,7 @@ struct DiscoverView: View {
         if !model.cuisines.isEmpty { parts.append(model.cuisineSummary) }
         if model.diet != .none { parts.append(model.diet.label) }
         if model.excludeFastFood { parts.append("No fast food") }
+        if model.localOnly { parts.append("Local spots only") }
         return parts.joined(separator: " · ")
     }
 
@@ -344,7 +345,7 @@ private struct FavoriteHeart: View {
 extension DiscoverView {
     /// Filters you've turned on, so the empty state can offer to clear them.
     private var hasFilters: Bool {
-        !model.cuisines.isEmpty || model.diet != .none || model.excludeFastFood
+        !model.cuisines.isEmpty || model.diet != .none || model.excludeFastFood || model.localOnly
     }
 
     /// Nothing to show: say why (blacklist, filters, radius) and offer the fix.
@@ -354,12 +355,14 @@ extension DiscoverView {
             var rules = model.rules(blockedPlaces: blockedPlaces, blockedCategories: blockedCategories)
             rules.excludeFastFood = false
             rules.excludeCoffeeAndSweets = false
+            rules.localOnly = false
             return rules
         }()
         let hiddenByBlacklist = model.places.count - Randomizer.eligible(model.places, rules: blacklistRules).count
         // "vegan Thai", "Mexican", or just places.
         var what: [String] = []
         if model.diet != .none { what.append(model.diet.label.lowercased()) }
+        if model.localOnly { what.append("local") }
         if !model.cuisines.isEmpty { what.append(model.cuisineSummary) }
         let bigger: Double? = [1.0, 2, 3, 5, 10].first { $0 >= model.radiusMiles * 1.5 } ?? (model.radiusMiles < 10 ? 10 : nil)
         var message = what.isEmpty
@@ -375,6 +378,7 @@ extension DiscoverView {
             model.cuisines = []
             model.diet = .none
             model.excludeFastFood = false
+            model.localOnly = false
         }
         var primary: (title: String, action: () -> Void)?
         var secondary: (title: String, action: () -> Void)?
@@ -408,6 +412,7 @@ struct PlaceFiltersChip: View {
 
     var body: some View {
         @Bindable var model = model
-        FoodFiltersChip(noFastFood: $model.excludeFastFood, noCoffeeSweets: $model.excludeCoffeeAndSweets)
+        FoodFiltersChip(noFastFood: $model.excludeFastFood, localOnly: $model.localOnly,
+                        noCoffeeSweets: $model.excludeCoffeeAndSweets)
     }
 }

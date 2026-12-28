@@ -67,6 +67,7 @@ struct NewVoteView: View {
     @State private var query = ""
     @AppStorage(Preferences.noFastFoodKey, store: SharedDefaults.store) private var excludeFastFood = true
     @AppStorage(Preferences.noCoffeeSweetsKey, store: SharedDefaults.store) private var excludeCoffeeAndSweets = true
+    @AppStorage(Preferences.localOnlyKey, store: SharedDefaults.store) private var localOnly = false
 
     @State private var setup: SetupMode = .vote
     @State private var title = ""
@@ -106,6 +107,7 @@ struct NewVoteView: View {
         var rules = SharedCache.pickRules()
         rules.excludeFastFood = excludeFastFood
         rules.excludeCoffeeAndSweets = excludeCoffeeAndSweets
+        rules.localOnly = localOnly
         return rules
     }
 
@@ -1036,6 +1038,7 @@ struct MessagePlacePicker: View {
     let excludeFastFood: Bool
     /// Read live, so flipping the chip in the picker updates the list.
     @AppStorage(Preferences.noCoffeeSweetsKey, store: SharedDefaults.store) private var excludeCoffeeAndSweets = true
+    @AppStorage(Preferences.localOnlyKey, store: SharedDefaults.store) private var localOnly = false
     var excludedIDs: Set<String> = []
     var groupBlockedHashes: Set<String> = []
     var sessionID: String?
@@ -1059,6 +1062,7 @@ struct MessagePlacePicker: View {
         var rules = SharedCache.pickRules()
         rules.excludeFastFood = excludeFastFood
         rules.excludeCoffeeAndSweets = excludeCoffeeAndSweets
+        rules.localOnly = localOnly
         return rules
     }
 
@@ -1121,9 +1125,10 @@ struct NoFastFoodChip: View {
 struct PlaceFiltersChip: View {
     @AppStorage(Preferences.noFastFoodKey, store: SharedDefaults.store) private var noFastFood = true
     @AppStorage(Preferences.noCoffeeSweetsKey, store: SharedDefaults.store) private var noCoffee = true
+    @AppStorage(Preferences.localOnlyKey, store: SharedDefaults.store) private var localOnly = false
 
     var body: some View {
-        FoodFiltersChip(noFastFood: $noFastFood, noCoffeeSweets: $noCoffee)
+        FoodFiltersChip(noFastFood: $noFastFood, localOnly: $localOnly, noCoffeeSweets: $noCoffee)
     }
 }
 

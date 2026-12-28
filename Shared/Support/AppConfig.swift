@@ -37,6 +37,14 @@ enum Preferences {
         set { SharedDefaults.store.set(newValue, forKey: noFastFoodKey) }
     }
 
+    static let localOnlyKey = "localOnly"
+
+    /// "Local spots only": no chains (off until you turn it on).
+    static var localOnly: Bool {
+        get { SharedDefaults.store.bool(forKey: localOnlyKey) }
+        set { SharedDefaults.store.set(newValue, forKey: localOnlyKey) }
+    }
+
     static let noCoffeeSweetsKey = "excludeCoffeeAndSweets"
 
     /// "No coffee & sweets": on until you turn it off.

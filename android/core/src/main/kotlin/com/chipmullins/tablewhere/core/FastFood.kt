@@ -17,6 +17,9 @@ object FastFood {
         if (Text.hasPhrase(" $n ", FoodFilterLists.fastFoodPhrases)) return true
         return Text.startsWithOne(n, normalizedChains)
     }
+
+    /** The name starts with one of the fast-food chains (not just "fast food" in its name). */
+    fun isKnownChain(name: String): Boolean = Text.startsWithOne(Text.normalize(name), normalizedChains)
 }
 
 /** Coffee shops and sweets: real places, but not dinner. Matched by name. */

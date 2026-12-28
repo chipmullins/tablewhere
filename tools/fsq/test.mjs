@@ -92,3 +92,28 @@ assert.equal(relabel({ name: "Goodfellas Pizzeria", category: "Pizza" }, { label
 assert.equal(relabel({ name: "Blue Door", category: "Café" }, { label: "Breakfast", fastFood: false }), null, "Apple's café stays");
 assert.equal(relabel({ name: "Plain", category: "Vegan" }, { label: "Thai", fastFood: false }), null, "diet stays");
 console.log("relabel: all checks pass");
+
+// Chains ("Local spots only"): 10+ places sharing their own website.
+import { ChainCounter, siteOf } from "./chains.mjs";
+assert.equal(siteOf("https://www.olivegarden.com/locations/ky/lexington"), "olivegarden.com");
+assert.equal(siteOf("locations.olivegarden.com"), "olivegarden.com");
+assert.equal(siteOf("http://www.pizzahut.co.uk/"), "pizzahut.co.uk");
+assert.equal(siteOf("https://www.facebook.com/ChinaGardenKY"), null);
+assert.equal(siteOf("https://china-garden.toasttab.com"), null);
+assert.equal(siteOf(""), null);
+assert.equal(siteOf(undefined), null);
+{
+  const c = new ChainCounter();
+  // A chain: 12 places, most on its own site, a few with none or a Facebook page.
+  for (let i = 0; i < 12; i++) c.add("Olive Garden", i < 9 ? `https://www.olivegarden.com/l/${i}` : i === 9 ? "https://facebook.com/og" : null);
+  // Same name, unrelated restaurants: each its own site or none.
+  for (let i = 0; i < 30; i++) c.add("China Garden", i % 3 ? `https://chinagarden${i}.com` : null);
+  // Too few places to be a chain.
+  for (let i = 0; i < 4; i++) c.add("Ramsey's Diner", "https://ramseysdiners.com");
+  // A chain with no websites in the data: not enough to say.
+  for (let i = 0; i < 15; i++) c.add("Mystery Burger", null);
+  // Names are compared like the apps compare them.
+  for (let i = 0; i < 10; i++) c.add(i % 2 ? "Chuy's" : "CHUYS", "https://www.chuys.com");
+  assert.deepEqual(c.chains(), ["chuys", "olive garden"]);
+}
+console.log("chains ok");

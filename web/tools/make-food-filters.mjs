@@ -134,6 +134,11 @@ export function isFastFood(name) {
   return hasPhrase(\` \${n} \`, FAST_FOOD_PHRASES) || startsWithOne(n, fastChains);
 }
 
+/** The name starts with one of the fast-food chains (FastFood.isKnownChain). */
+export function isKnownChain(name) {
+  return startsWithOne(normalize(name), fastChains);
+}
+
 export function isCoffeeOrSweets(name, category = "") {
   const n = normalize(fold(name));
   if (startsWithOne(n, sweetsChains)) return true;

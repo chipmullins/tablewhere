@@ -36,13 +36,14 @@ import com.chipmullins.tablewhere.ui.theme.T
 import com.chipmullins.tablewhere.ui.theme.body
 import kotlinx.coroutines.delay
 
-/** Nearby filters: where, how far, cuisines (up to 4), diet, No fast food / No coffee & sweets. */
+/** Nearby filters: where, how far, cuisines (up to 4), diet, No fast food / Local spots only / No coffee & sweets. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchFiltersSheet(model: AppViewModel, onChangeLocation: () -> Unit, onDismiss: () -> Unit) {
     val p = T
     val noFast by model.prefs.excludeFastFood.state.collectAsState()
     val noSweets by model.prefs.excludeCoffeeAndSweets.state.collectAsState()
+    val localOnly by model.prefs.localOnly.state.collectAsState()
     Sheet("Filters", onDismiss) {
         SleekRow(if (model.isUsingCurrentLocation) Icons.Rounded.MyLocation else Icons.Rounded.LocationCity,
             model.locationName, subtitle = "Change where to look", onClick = onChangeLocation)
@@ -60,6 +61,7 @@ fun SearchFiltersSheet(model: AppViewModel, onChangeLocation: () -> Unit, onDism
         }
         SectionLabel("Leave out")
         ToggleRow("No fast food", noFast) { model.prefs.excludeFastFood.value = it }
+        ToggleRow("Local spots only", localOnly, "Leaves out chains, like Olive Garden or Chili’s.") { model.prefs.localOnly.value = it }
         ToggleRow("No coffee & sweets", noSweets, "Coffee shops, donuts, ice cream. Your saved places still show.") {
             model.prefs.excludeCoffeeAndSweets.value = it
         }

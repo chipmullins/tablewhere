@@ -236,6 +236,7 @@ struct SpinView: View {
     /// Filters that narrow Nearby (cuisines, diet, no fast food).
     private var activeFilterCount: Int {
         (model.cuisines.isEmpty ? 0 : 1) + (model.diet == .none ? 0 : 1) + (model.excludeFastFood ? 1 : 0)
+            + (model.localOnly ? 1 : 0)
     }
 
     // MARK: The sheet
@@ -445,6 +446,7 @@ struct SpinView: View {
                      model.cuisines.isEmpty ? "All cuisines" : model.cuisineSummary]
         if model.diet != .none { parts.append(model.diet.label) }
         if model.excludeFastFood { parts.append("No fast food") }
+        if model.localOnly { parts.append("Local spots only") }
         return parts.joined(separator: " · ")
     }
 
@@ -463,6 +465,7 @@ struct SpinView: View {
             parts.append(areaChip)
         }
         if model.excludeFastFood { parts.append("No fast food") }
+        if model.localOnly { parts.append("Local spots only") }
         if skippedCount > 0 { parts.append("\(skippedCount) left out") }
         parts.append("skips places you’ve had lately")
         return parts.joined(separator: " · ")

@@ -88,6 +88,7 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
     var closes by remember { mutableStateOf<Int?>(null) }
     var noFast by remember { mutableStateOf(false) }
     var noSweets by remember { mutableStateOf(false) }
+    var localOnly by remember { mutableStateOf(false) }
     var expected by remember { mutableStateOf<Int?>(null) }
     var asksRsvp by remember { mutableStateOf(false) }
     var rsvpBy by remember { mutableStateOf<Instant?>(null) }
@@ -122,7 +123,7 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
     }
 
     val maxPlaces = when (mode) { SetupMode.VOTE -> GroupMode.MAX_STARTING_VOTE_OPTIONS; SetupMode.SURPRISE, SetupMode.POTLUCK -> 0; else -> 1 }
-    val filters = GroupFilters(noFast, noSweets).takeIf { mode == SetupMode.VOTE || mode == SetupMode.SPIN }
+    val filters = GroupFilters(noFast, noSweets, localOnly).takeIf { mode == SetupMode.VOTE || mode == SetupMode.SPIN }
     val ready = name.isNotBlank() && when (mode) {
         SetupMode.VOTE -> places.size >= 2
         SetupMode.SPIN -> places.size == 1
@@ -233,6 +234,7 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
             Card {
                 Column {
                     ToggleRow("No fast food", noFast) { noFast = it }
+                    ToggleRow("Local spots only", localOnly) { localOnly = it }
                     ToggleRow("No coffee & sweets", noSweets) { noSweets = it }
                     Text("Friends can’t add places that break these. You can change them while it’s open.", style = body(13), color = p.muted)
                 }

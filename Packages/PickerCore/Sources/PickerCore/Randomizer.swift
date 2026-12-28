@@ -15,6 +15,8 @@ public enum Randomizer {
         public var excludeFastFood: Bool
         /// Leaves out coffee shops and sweets (see `CoffeeAndSweets`).
         public var excludeCoffeeAndSweets: Bool
+        /// "Local spots only": leaves out chains (see `Chains`).
+        public var localOnly: Bool
 
         public init(
             blockedPlaceIDs: Set<String> = [],
@@ -22,7 +24,8 @@ public enum Randomizer {
             recentPlaceIDs: Set<String> = [],
             maxDistanceMeters: Double? = nil,
             excludeFastFood: Bool = false,
-            excludeCoffeeAndSweets: Bool = false
+            excludeCoffeeAndSweets: Bool = false,
+            localOnly: Bool = false
         ) {
             self.blockedPlaceIDs = blockedPlaceIDs
             self.blockedCategories = blockedCategories
@@ -30,6 +33,7 @@ public enum Randomizer {
             self.maxDistanceMeters = maxDistanceMeters
             self.excludeFastFood = excludeFastFood
             self.excludeCoffeeAndSweets = excludeCoffeeAndSweets
+            self.localOnly = localOnly
         }
     }
 
@@ -43,6 +47,7 @@ public enum Randomizer {
             if let max = rules.maxDistanceMeters, place.distanceMeters > max { return false }
             if rules.excludeFastFood && (FastFood.isFastFood(place.name) || place.category == "Fast food") { return false }
             if rules.excludeCoffeeAndSweets && CoffeeAndSweets.matches(name: place.name, category: place.category) { return false }
+            if rules.localOnly && Chains.isChain(place.name) { return false }
             return true
         }
     }

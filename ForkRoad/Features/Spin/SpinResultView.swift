@@ -166,6 +166,7 @@ struct SpinResultView: View {
                                 cuisines: model.cuisines,
                                 diet: model.diet,
                                 noFastFood: model.excludeFastFood,
+                                localOnly: model.localOnly,
                                 poolSize: result.spunFrom)
     }
 

@@ -124,6 +124,10 @@ final class AppModel {
     var excludeFastFood: Bool = Preferences.excludeFastFood {
         didSet { Preferences.excludeFastFood = excludeFastFood }
     }
+    /// "Local spots only": no chains (see `Chains`). Shared with the iMessage extension.
+    var localOnly: Bool = Preferences.localOnly {
+        didSet { Preferences.localOnly = localOnly }
+    }
     /// "No coffee & sweets" (on by default). Shared with the iMessage extension.
     var excludeCoffeeAndSweets: Bool = Preferences.excludeCoffeeAndSweets {
         didSet { Preferences.excludeCoffeeAndSweets = excludeCoffeeAndSweets }
@@ -254,7 +258,8 @@ final class AppModel {
             recentPlaceIDs: recent,
             maxDistanceMeters: maxDistance,
             excludeFastFood: excludeFastFood,
-            excludeCoffeeAndSweets: excludeCoffeeAndSweets
+            excludeCoffeeAndSweets: excludeCoffeeAndSweets,
+            localOnly: localOnly
         )
     }
     var radiusMeters: Double { radiusMiles * Place.metersPerMile }

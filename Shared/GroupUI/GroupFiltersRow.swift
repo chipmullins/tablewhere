@@ -2,7 +2,7 @@ import SwiftUI
 import PickerCore
 
 /// "Group filters" (Vote and Spin our picks): the organizer turns on No fast
-/// food and/or No coffee & sweets for everyone's picks. Off by default. One
+/// food, Local spots only and/or No coffee & sweets for everyone's picks. Off by default. One
 /// row with a menu, used on setup (app and iMessage) and in the lobby.
 struct GroupFiltersRow: View {
     @Binding var filters: GroupFilters
@@ -11,6 +11,7 @@ struct GroupFiltersRow: View {
     var body: some View {
         Menu {
             Toggle(isOn: $filters.noFastFood) { Label("No fast food", systemImage: "takeoutbag.and.cup.and.straw") }
+            Toggle(isOn: $filters.localOnly) { Label("Local spots only", systemImage: "storefront") }
             Toggle(isOn: $filters.noCoffeeSweets) { Label("No coffee & sweets", systemImage: "cup.and.saucer") }
         } label: {
             HStack(spacing: 10) {
@@ -39,17 +40,30 @@ struct GroupFiltersRow: View {
         .disabled(!isEnabled)
         .sensoryFeedback(Haptic.tick, trigger: filters)
         .accessibilityLabel("Group filters")
-        .accessibilityValue(filters.noFastFood && filters.noCoffeeSweets
-                            ? "No fast food, no coffee and sweets" : Self.valueLabel(filters))
+        .accessibilityValue(Self.spokenValue(filters))
     }
 
+    /// "Off", the one that's on ("Local spots only"), or "2 on".
     static func valueLabel(_ filters: GroupFilters) -> String {
-        switch (filters.noFastFood, filters.noCoffeeSweets) {
-        case (true, true): return "Both on"
-        case (true, false): return "No fast food"
-        case (false, true): return "No coffee & sweets"
-        default: return "Off"
+        let on = names(filters)
+        switch on.count {
+        case 0: return "Off"
+        case 1: return on[0]
+        default: return "\(on.count) on"
         }
+    }
+
+    private static func names(_ filters: GroupFilters) -> [String] {
+        var on: [String] = []
+        if filters.noFastFood { on.append("No fast food") }
+        if filters.localOnly { on.append("Local spots only") }
+        if filters.noCoffeeSweets { on.append("No coffee & sweets") }
+        return on
+    }
+
+    private static func spokenValue(_ filters: GroupFilters) -> String {
+        let on = names(filters)
+        return on.isEmpty ? "Off" : on.joined(separator: ", ").replacingOccurrences(of: "&", with: "and")
     }
 }
 

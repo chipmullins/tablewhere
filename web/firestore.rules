@@ -49,14 +49,15 @@ service cloud.firestore {
           || (data.expectedCount is int && data.expectedCount >= 2 && data.expectedCount <= 30);
       }
 
-      // Group filters (1.1): optional, only these two keys, both bools.
+      // Group filters (1.1; localOnly 1.5): optional, only these keys, all bools.
       // Only the creator writes them (creating, or the creator's updates).
       function validFilters(data) {
         return !('groupFilters' in data) || data.groupFilters == null
           || (data.groupFilters is map
-              && data.groupFilters.keys().hasOnly(['noFastFood', 'noCoffeeSweets'])
+              && data.groupFilters.keys().hasOnly(['noFastFood', 'noCoffeeSweets', 'localOnly'])
               && data.groupFilters.get('noFastFood', false) is bool
-              && data.groupFilters.get('noCoffeeSweets', false) is bool);
+              && data.groupFilters.get('noCoffeeSweets', false) is bool
+              && data.groupFilters.get('localOnly', false) is bool);
       }
 
       // A potluck: the host's dinner, where friends claim dishes (items/
