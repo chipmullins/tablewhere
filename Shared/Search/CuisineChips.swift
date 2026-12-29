@@ -11,13 +11,16 @@ struct CuisineChips: View {
     /// Optional dietary row (vegetarian / vegan / gluten-free), shown under the cuisines.
     var diet: Binding<DietFilter>? = nil
     var showsFastFoodToggle = true
+    /// The diet goes in the Filters sheet (from the Filters chip) instead of
+    /// its own row, so the screen has one row of chips.
+    var dietInFilters = false
     @State private var bumpedLimit = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    if showsFastFoodToggle { PlaceFiltersChip() }
+                    if showsFastFoodToggle { PlaceFiltersChip(diet: dietInFilters ? diet : nil) }
                     // Cuisine chips tick when the selection changes (below), not per tap,
                     // so a tap past the limit plays only the warning.
                     Chip(label: "All", isSelected: selection.isEmpty, haptic: nil) { selection = [] }
@@ -31,7 +34,7 @@ struct CuisineChips: View {
             }
             .padding(.horizontal, -16)
 
-            if let diet {
+            if let diet, !dietInFilters {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(DietFilter.specific) { option in

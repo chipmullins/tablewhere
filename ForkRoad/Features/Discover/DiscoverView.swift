@@ -410,10 +410,17 @@ struct NoFastFoodChip: View {
 /// default; your saved lists keep their coffee shops).
 struct PlaceFiltersChip: View {
     @Environment(AppModel.self) private var model
+    /// Set: the chip opens the Filters sheet, with the diet in it.
+    var diet: Binding<DietFilter>? = nil
 
     var body: some View {
         @Bindable var model = model
-        FoodFiltersChip(noFastFood: $model.excludeFastFood, localOnly: $model.localOnly,
-                        noCoffeeSweets: $model.excludeCoffeeAndSweets, includeBars: $model.includeBars)
+        if let diet {
+            FiltersSheetChip(diet: diet, noFastFood: $model.excludeFastFood, localOnly: $model.localOnly,
+                             noCoffeeSweets: $model.excludeCoffeeAndSweets, includeBars: $model.includeBars)
+        } else {
+            FoodFiltersChip(noFastFood: $model.excludeFastFood, localOnly: $model.localOnly,
+                            noCoffeeSweets: $model.excludeCoffeeAndSweets, includeBars: $model.includeBars)
+        }
     }
 }

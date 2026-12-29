@@ -728,7 +728,11 @@ private struct PickerSheetContent: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone).bold() }
+            // Picking several: one Done, at the bottom with the count. Picking
+            // one: tapping it closes the picker, and this is the way out.
+            if isSingle {
+                ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone).bold() }
+            }
         }
         // Done stays reachable when iOS 26's search field covers the nav bar.
         .safeAreaInset(edge: .bottom) {

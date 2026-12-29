@@ -116,6 +116,8 @@ object CuisineMatch {
         if (match == null || category in KEEP) return null
         val fromName = CuisineLabel.guess(name)
         if (fromName != null && fromName == category && fromName !in FORMAT) return null
+        // A local place whose own name says "fast food" stays fast food; chains keep their cuisine.
+        if (FastFood.isFastFood(name) && !FastFood.isKnownChain(name)) return if (category == "Fast food") null else "Fast food"
         val wanted = if (match.fastFood && !FastFood.isFastFood(name)) "Fast food"
             else match.label ?: if (match.fastFood) "Fast food" else null
         return wanted?.takeIf { it != category }

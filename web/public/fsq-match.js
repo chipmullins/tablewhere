@@ -3,7 +3,7 @@
 // match-rate test and the tile builder). Ported to Swift (PickerCore
 // CuisineMatch) and Kotlin (core CuisineMatch); keep the three in step.
 import { sameName, normalizeName } from "./place-card.js?v=1";
-import { isFastFood, guessCuisine } from "./food-filters.js?v=47";
+import { isFastFood, isKnownChain, guessCuisine } from "./food-filters.js?v=47";
 
 /** Exact or prefix name matches count up to this far apart. */
 export const NAME_METERS = 150;
@@ -131,6 +131,8 @@ export function relabel(place, match) {
   if (!match || KEEP.has(place.category)) return null;
   const fromName = guessCuisine(place.name || "");
   if (fromName && fromName === place.category && !FORMAT.has(fromName)) return null;
+  // A local place whose own name says "fast food" stays fast food; chains keep their cuisine.
+  if (isFastFood(place.name) && !isKnownChain(place.name)) return place.category === "Fast food" ? null : "Fast food";
   const wanted = match.fastFood && !isFastFood(place.name) ? "Fast food"
     : match.label || (match.fastFood ? "Fast food" : null);
   return wanted && wanted !== place.category ? wanted : null;

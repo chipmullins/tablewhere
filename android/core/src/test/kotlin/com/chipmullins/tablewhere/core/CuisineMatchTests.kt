@@ -46,6 +46,9 @@ class CuisineMatchTests {
         assertEquals("Chinese", CuisineMatch.relabel("Golden Buffet", "Buffet", fsq("Chinese")))
         assertEquals("Fast food", CuisineMatch.relabel("Speedy Joe's", "Restaurant", fsq("Burgers", fast = true)))
         assertEquals("Mexican", CuisineMatch.relabel("Taco Bell", "Fast food", fsq("Mexican", fast = true)))
+        // Its own name says fast food: stays fast food, whatever Foursquare says.
+        assertNull(CuisineMatch.relabel("Grimes's Fast Food Restaurant", "Fast food", fsq("Latin")))
+        assertEquals("Fast food", CuisineMatch.relabel("Grimes's Fast Food Restaurant", "Restaurant", fsq("Latin")))
         assertNull(CuisineMatch.relabel("Plain", "Restaurant", fsq(null)))
         assertNull(CuisineMatch.relabel("Plain", "Restaurant", null))
     }

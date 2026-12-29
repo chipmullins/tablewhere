@@ -95,6 +95,11 @@ public enum CuisineMatch {
     public static func relabel(name: String, category: String, match: FoursquarePlace?) -> String? {
         guard let match, !keep.contains(category) else { return nil }
         if let fromName = CuisineLabel.guess(name: name), fromName == category, !format.contains(fromName) { return nil }
+        // A local place whose own name says "fast food" stays fast food
+        // ("Grimes's Fast Food" isn't "Latin"); chains keep their cuisine.
+        if FastFood.isFastFood(name) && !FastFood.isKnownChain(name) {
+            return category == "Fast food" ? nil : "Fast food"
+        }
         let wanted: String?
         if match.fastFood && !FastFood.isFastFood(name) {
             wanted = "Fast food"

@@ -42,6 +42,8 @@ final class CuisineMatchTests: XCTestCase {
         XCTAssertEqual(CuisineMatch.relabel(name: "Golden Buffet", category: "Buffet", match: fsq("Chinese")), "Chinese")
         XCTAssertEqual(CuisineMatch.relabel(name: "Speedy Joe's", category: "Restaurant", match: fsq("Burgers", fast: true)), "Fast food")
         XCTAssertEqual(CuisineMatch.relabel(name: "Taco Bell", category: "Fast food", match: fsq("Mexican", fast: true)), "Mexican")
+        XCTAssertNil(CuisineMatch.relabel(name: "Grimes's Fast Food Restaurant", category: "Fast food", match: fsq("Latin")))
+        XCTAssertEqual(CuisineMatch.relabel(name: "Grimes's Fast Food Restaurant", category: "Restaurant", match: fsq("Latin")), "Fast food")
         XCTAssertNil(CuisineMatch.relabel(name: "Plain", category: "Restaurant", match: fsq(nil)))
         XCTAssertNil(CuisineMatch.relabel(name: "Plain", category: "Restaurant", match: nil))
     }

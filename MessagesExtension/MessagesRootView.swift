@@ -1135,9 +1135,15 @@ struct PlaceFiltersChip: View {
     @AppStorage(Preferences.noCoffeeSweetsKey, store: SharedDefaults.store) private var noCoffee = true
     @AppStorage(Preferences.localOnlyKey, store: SharedDefaults.store) private var localOnly = false
     @AppStorage(Preferences.includeBarsKey, store: SharedDefaults.store) private var includeBars = false
+    /// Set: the chip opens the Filters sheet, with the diet in it.
+    var diet: Binding<DietFilter>? = nil
 
     var body: some View {
-        FoodFiltersChip(noFastFood: $noFastFood, localOnly: $localOnly, noCoffeeSweets: $noCoffee, includeBars: $includeBars)
+        if let diet {
+            FiltersSheetChip(diet: diet, noFastFood: $noFastFood, localOnly: $localOnly, noCoffeeSweets: $noCoffee, includeBars: $includeBars)
+        } else {
+            FoodFiltersChip(noFastFood: $noFastFood, localOnly: $localOnly, noCoffeeSweets: $noCoffee, includeBars: $includeBars)
+        }
     }
 }
 

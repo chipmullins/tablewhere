@@ -117,6 +117,7 @@ struct GroupPlacePicker: View {
     @State private var pickedArea: PickerArea?
     @State private var showAreaSheet = false
     @State private var showAreaMap = false
+    @State private var showWhereSheet = false
 
     /// What a nearby search depends on.
     private struct NearbyKey: Equatable {
@@ -234,24 +235,10 @@ struct GroupPlacePicker: View {
                 // On one row, not the Section (a List can repeat Section modifiers per row).
                 .task(id: nearbyKey) { await loadNearby() }
                 .onChange(of: pickedArea) { onAreaChange(pickedArea) }
-                .sheet(isPresented: $showAreaSheet) {
-                    PickerAreaSheet(defaultCenter: center, defaultName: centerName,
-                                    current: pickedArea) { pickedArea = $0 }
-                }
-                .fullScreenCover(isPresented: $showAreaMap) {
-                    PickerMapView(start: searchCenter, radiusMiles: current.radiusMiles) { pickedArea = $0 }
-                }
-            // With a distance limit, the organizer set how far.
-            if distanceLimit == nil {
-                RadiusSlider(miles: filtersBinding.radiusMiles)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                    .listRowBackground(Color.clear)
-            }
-            CuisineChips(selection: filtersBinding.cuisines, diet: filtersBinding.diet)
+            // One row of chips: Filters (diet, leave out, bars), then cuisines.
+            CuisineChips(selection: filtersBinding.cuisines, diet: filtersBinding.diet, dietInFilters: true)
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
                 .listRowBackground(Color.clear)
-        } header: {
-            Text("Filters")
         } footer: {
             let notes = [groupFilters?.summary.map { "\($0), so those places are hidden." },
                          groupBlockedHashes.isEmpty ? nil : "Places anyone in the group has blacklisted are hidden."]
@@ -273,14 +260,17 @@ struct GroupPlacePicker: View {
         }
     }
 
+    /// "Nearby within 4 mi", "Vegan Thai within 4 mi of Lexington": the diet
+    /// lives in the Filters sheet, so the title says when one is on.
     private var nearbyTitle: String {
         let radius = RadiusSlider.label(radiusMiles)
+        let diet = current.diet == .none ? nil : current.diet.label
+        let cuisines = current.cuisines.isEmpty ? nil : CuisineFilter.summary(of: current.cuisines)
+        let what = [diet, cuisines].compactMap { $0 }.joined(separator: " ")
         if let pickedArea {
-            let what = current.cuisines.isEmpty ? "Places" : CuisineFilter.summary(of: current.cuisines)
-            return "\(what) within \(radius) of \(pickedArea.name)"
+            return "\(what.isEmpty ? "Places" : what) within \(radius) of \(pickedArea.name)"
         }
-        let what = current.cuisines.isEmpty ? "Nearby" : CuisineFilter.summary(of: current.cuisines)
-        return "\(what) within \(radius)"
+        return "\(what.isEmpty ? "Nearby" : what) within \(radius)"
     }
 
     /// "Searching near …" (opens the area sheet), with quick chips for the
@@ -309,51 +299,88 @@ struct GroupPlacePicker: View {
         }
     }
 
+    /// One row: where it's looking and how far ("Lexington, KY · within 4 mi").
+    /// It opens Where to look (another area, the map, back to the usual
+    /// area, how far), so all of those stay one tap away.
     private var areaPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button { showAreaSheet = true } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: pickedArea == nil ? "location.fill" : "mappin")
-                        .foregroundStyle(Theme.accentText)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Searching near").font(Theme.body(12)).foregroundStyle(Theme.muted)
-                        Text(pickedArea?.name ?? (searchCenter == nil ? "Choose a place" : centerName))
-                            .font(Theme.body(16, .semibold))
-                            .foregroundStyle(Theme.text)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(Theme.body(12, .bold)).foregroundStyle(Theme.muted)
-                }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 56)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .contentShape(Rectangle())
+        Button { showWhereSheet = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: pickedArea == nil ? "location.fill" : "mappin")
+                    .foregroundStyle(Theme.accentText)
+                (Text(pickedArea?.name ?? (searchCenter == nil ? "Choose where to look" : centerName))
+                    .font(Theme.body(16, .semibold))
+                    .foregroundStyle(Theme.text)
+                 + Text(searchCenter == nil ? "" : " · within \(RadiusSlider.label(current.radiusMiles))")
+                    .font(Theme.body(15))
+                    .foregroundStyle(Theme.muted))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(Theme.body(12, .bold)).foregroundStyle(Theme.muted)
             }
-            .buttonStyle(.pressable)
-            .accessibilityHint("Search for a city, neighborhood, or address")
-
-            HStack(spacing: 8) {
-                if pickedArea != nil && center != nil {
-                    areaChip("Reset area", icon: "arrow.uturn.backward") { pickedArea = nil }
-                }
-                areaChip("Choose on map", icon: "map.fill") { showAreaMap = true }
-                Spacer(minLength: 0)
-            }
-        }
-    }
-
-    private func areaChip(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(Theme.body(14, .semibold))
-                .foregroundStyle(Theme.accentText)
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 40)
-                .background(Theme.accentSoft, in: Capsule())
+            .padding(.horizontal, 14)
+            .frame(minHeight: 52)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
+        .accessibilityLabel("Where to look: \(pickedArea?.name ?? centerName), within \(RadiusSlider.label(current.radiusMiles))")
+        .accessibilityHint("Change the area or how far to look")
+        .sheet(isPresented: $showWhereSheet) { whereSheet }
+    }
+
+    /// Where to look: the area (search, map, back to the usual one) and how far.
+    private var whereSheet: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 10) {
+                        Image(systemName: pickedArea == nil ? "location.fill" : "mappin").foregroundStyle(Theme.accentText)
+                        Text(pickedArea?.name ?? (searchCenter == nil ? "No area yet" : centerName))
+                            .font(Theme.body(16, .semibold))
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                    }
+                    Button { showAreaSheet = true } label: {
+                        Label("Search another city or neighborhood", systemImage: "magnifyingglass")
+                    }
+                    Button { showAreaMap = true } label: {
+                        Label("Choose on map", systemImage: "map")
+                    }
+                    if pickedArea != nil && center != nil {
+                        Button { pickedArea = nil } label: {
+                            Label("Back to \(centerName)", systemImage: "arrow.uturn.backward")
+                        }
+                    }
+                } header: {
+                    Text("Area")
+                }
+                .listRowBackground(Theme.surface)
+                Section {
+                    RadiusSlider(miles: filtersBinding.radiusMiles)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .listRowBackground(Color.clear)
+                } header: {
+                    Text("How far")
+                }
+            }
+            .tint(Theme.accentText)
+            .scrollContentBackground(.hidden)
+            .background(Theme.night)
+            .navigationTitle("Where to look")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { showWhereSheet = false }.bold() }
+            }
+            .sheet(isPresented: $showAreaSheet) {
+                PickerAreaSheet(defaultCenter: center, defaultName: centerName,
+                                current: pickedArea) { pickedArea = $0 }
+            }
+            .fullScreenCover(isPresented: $showAreaMap) {
+                PickerMapView(start: searchCenter, radiusMiles: current.radiusMiles) { pickedArea = $0 }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackground(Theme.night)
     }
 
     @ViewBuilder
