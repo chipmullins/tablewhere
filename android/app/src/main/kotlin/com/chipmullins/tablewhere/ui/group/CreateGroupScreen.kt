@@ -89,6 +89,8 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
     var noFast by remember { mutableStateOf(false) }
     var noSweets by remember { mutableStateOf(false) }
     var localOnly by remember { mutableStateOf(false) }
+    var bars by remember { mutableStateOf(false) }
+    var maxMiles by remember { mutableStateOf<Int?>(null) }
     var expected by remember { mutableStateOf<Int?>(null) }
     var asksRsvp by remember { mutableStateOf(false) }
     var rsvpBy by remember { mutableStateOf<Instant?>(null) }
@@ -123,7 +125,7 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
     }
 
     val maxPlaces = when (mode) { SetupMode.VOTE -> GroupMode.MAX_STARTING_VOTE_OPTIONS; SetupMode.SURPRISE, SetupMode.POTLUCK -> 0; else -> 1 }
-    val filters = GroupFilters(noFast, noSweets, localOnly).takeIf { mode == SetupMode.VOTE || mode == SetupMode.SPIN }
+    val filters = GroupFilters(noFast, noSweets, localOnly, bars, maxMiles).takeIf { mode == SetupMode.VOTE || mode == SetupMode.SPIN }
     val ready = name.isNotBlank() && when (mode) {
         SetupMode.VOTE -> places.size >= 2
         SetupMode.SPIN -> places.size == 1
@@ -236,6 +238,14 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
                     ToggleRow("No fast food", noFast) { noFast = it }
                     ToggleRow("Local spots only", localOnly) { localOnly = it }
                     ToggleRow("No coffee & sweets", noSweets) { noSweets = it }
+                    ToggleRow("Show bars", bars, "Bars are hidden unless this is on.") { bars = it }
+                    SectionLabel("Keep picks within")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip("No limit", maxMiles == null) { maxMiles = null }
+                        GroupFilters.DISTANCE_CHOICES.forEach { m -> Chip("$m mi", maxMiles == m) { maxMiles = m } }
+                    }
+                    Text(if (mode == SetupMode.SPIN) "Of ${area.name}, for everyone’s pick." else "Of ${area.name}, for friends’ suggestions.",
+                        style = body(13), color = p.muted)
                     Text("Friends can’t add places that break these. You can change them while it’s open.", style = body(13), color = p.muted)
                 }
             }
@@ -298,7 +308,7 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
     }
 
     if (picking) GroupPlacePicker(model, when (mode) { SetupMode.VOTE -> "Add places"; SetupMode.SPIN -> "Choose your pick"; else -> "Choose the place" },
-        area, filters, taken = emptySet(), selected = places.map { it.id }.toSet(), multi = mode == SetupMode.VOTE, limit = maxPlaces,
+        area, filters, taken = emptySet(), maxMiles = filters?.maxMiles?.takeIf { mode == SetupMode.SPIN }, selected = places.map { it.id }.toSet(), multi = mode == SetupMode.VOTE, limit = maxPlaces,
         onPick = { place ->
             if (places.any { it.id == place.id }) places.removeAll { it.id == place.id }
             else if (places.size < maxPlaces) places.add(place) else if (maxPlaces == 1) { places.clear(); places.add(place) }

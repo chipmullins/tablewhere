@@ -68,6 +68,7 @@ struct NewVoteView: View {
     @AppStorage(Preferences.noFastFoodKey, store: SharedDefaults.store) private var excludeFastFood = true
     @AppStorage(Preferences.noCoffeeSweetsKey, store: SharedDefaults.store) private var excludeCoffeeAndSweets = true
     @AppStorage(Preferences.localOnlyKey, store: SharedDefaults.store) private var localOnly = false
+    @AppStorage(Preferences.includeBarsKey, store: SharedDefaults.store) private var includeBars = false
 
     @State private var setup: SetupMode = .vote
     @State private var title = ""
@@ -108,6 +109,7 @@ struct NewVoteView: View {
         rules.excludeFastFood = excludeFastFood
         rules.excludeCoffeeAndSweets = excludeCoffeeAndSweets
         rules.localOnly = localOnly
+        rules.includeBars = includeBars
         return rules
     }
 
@@ -266,7 +268,7 @@ struct NewVoteView: View {
         }
         .listRowBackground(Theme.surface)
         MessagePlacePicker(query: query, excludeFastFood: excludeFastFood,
-                           groupFilters: usesGroupFilters && groupFilters.isActive ? groupFilters : nil,
+                           groupFilters: usesGroupFilters && groupFilters.isSet ? groupFilters : nil,
                            accessory: { .check(isOn: selected.contains($0)) },
                            isDisabled: { setup == .vote && !selected.contains($0) && selected.count >= maxOptions },
                            onAreaChange: { pickedArea = $0 },
@@ -1000,6 +1002,7 @@ struct MessageAddPlaceView: View {
                                    sessionID: session.id,
                                    groupArea: session.area,
                                    groupFilters: session.groupFilters,
+                                   distanceLimit: PickerDistanceLimit(session: session, userID: GroupService.shared.currentUserID),
                                    accessory: { .add(isBusy: adding == $0.id) },
                                    isDisabled: { _ in adding != nil },
                                    onTap: add)
@@ -1039,6 +1042,7 @@ struct MessagePlacePicker: View {
     /// Read live, so flipping the chip in the picker updates the list.
     @AppStorage(Preferences.noCoffeeSweetsKey, store: SharedDefaults.store) private var excludeCoffeeAndSweets = true
     @AppStorage(Preferences.localOnlyKey, store: SharedDefaults.store) private var localOnly = false
+    @AppStorage(Preferences.includeBarsKey, store: SharedDefaults.store) private var includeBars = false
     var excludedIDs: Set<String> = []
     var groupBlockedHashes: Set<String> = []
     var sessionID: String?
@@ -1047,6 +1051,8 @@ struct MessagePlacePicker: View {
     var groupArea: GroupArea?
     /// The organizer's group filters (hidden from the lists; greyed in a name search).
     var groupFilters: GroupFilters? = nil
+    /// The organizer's distance limit, when it applies to you.
+    var distanceLimit: PickerDistanceLimit? = nil
     let accessory: (Place) -> PlacePickerAccessory
     var isDisabled: (Place) -> Bool = { _ in false }
     var onAreaChange: (PickerArea?) -> Void = { _ in }
@@ -1063,6 +1069,7 @@ struct MessagePlacePicker: View {
         rules.excludeFastFood = excludeFastFood
         rules.excludeCoffeeAndSweets = excludeCoffeeAndSweets
         rules.localOnly = localOnly
+        rules.includeBars = includeBars
         return rules
     }
 
@@ -1081,6 +1088,7 @@ struct MessagePlacePicker: View {
             groupBlockedHashes: groupBlockedHashes,
             sessionID: sessionID,
             groupFilters: groupFilters,
+            distanceLimit: distanceLimit,
             accessory: accessory,
             isDisabled: isDisabled,
             onAreaChange: onAreaChange,
@@ -1126,9 +1134,10 @@ struct PlaceFiltersChip: View {
     @AppStorage(Preferences.noFastFoodKey, store: SharedDefaults.store) private var noFastFood = true
     @AppStorage(Preferences.noCoffeeSweetsKey, store: SharedDefaults.store) private var noCoffee = true
     @AppStorage(Preferences.localOnlyKey, store: SharedDefaults.store) private var localOnly = false
+    @AppStorage(Preferences.includeBarsKey, store: SharedDefaults.store) private var includeBars = false
 
     var body: some View {
-        FoodFiltersChip(noFastFood: $noFastFood, localOnly: $localOnly, noCoffeeSweets: $noCoffee)
+        FoodFiltersChip(noFastFood: $noFastFood, localOnly: $localOnly, noCoffeeSweets: $noCoffee, includeBars: $includeBars)
     }
 }
 

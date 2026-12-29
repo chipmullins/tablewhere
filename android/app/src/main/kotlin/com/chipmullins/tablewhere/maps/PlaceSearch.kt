@@ -5,6 +5,7 @@ import com.chipmullins.tablewhere.core.CuisineFilter
 import com.chipmullins.tablewhere.core.CuisineLabel
 import com.chipmullins.tablewhere.core.DietFilter
 import com.chipmullins.tablewhere.core.NotARestaurant
+import com.chipmullins.tablewhere.core.Bars
 import com.chipmullins.tablewhere.core.Place
 import com.chipmullins.tablewhere.data.Geo
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +65,8 @@ class PlaceSearch(private val context: Context) {
             jobs += whole.copy(query = "restaurant")
             jobs += whole.copy(query = null)
             TYPE_QUERIES.forEach { (q, label) -> jobs += whole.copy(query = q, label = label) }
+            // Bars, for when Bars is on (no label: a restaurant it finds stays a restaurant).
+            jobs += whole.copy(query = "bar")
             boxes.drop(1).forEach { jobs += it.copy(query = "restaurant") }
         } else {
             val toSearch = list.ifEmpty { listOf(CuisineFilter.ALL) }
@@ -130,6 +133,8 @@ class PlaceSearch(private val context: Context) {
             val lat = p.getDouble("lat"); val lon = p.getDouble("lon")
             // Grocery bakeries, gas stations: Apple files some under food, but nobody means them.
             if (job.trim && NotARestaurant.matches(name)) continue
+            // Clubs and smoke shops Apple files under nightlife: never.
+            if (Bars.isLeftOut(name)) continue
             val distance = Geo.meters(cLat, cLon, lat, lon)
             if (job.trim && distance > radiusMeters) continue
             out += Place(name, categoryName(p.optString("poi"), name, job), lat, lon, distance,
@@ -168,6 +173,8 @@ class PlaceSearch(private val context: Context) {
 
         /** Apple only knows broad categories, so use the chip or type search that found it, else the name. */
         fun categoryName(poi: String, name: String, job: Job): String {
+            // A bar is a bar, whatever search found it, so Bars decides if it shows.
+            if (poi.removePrefix("MKPOICategory") == "Nightlife") return Bars.LABEL
             if (job.cuisine != CuisineFilter.ALL) return job.cuisine.label
             if (job.diet != DietFilter.NONE) return job.diet.label
             return when (poi.removePrefix("MKPOICategory")) {

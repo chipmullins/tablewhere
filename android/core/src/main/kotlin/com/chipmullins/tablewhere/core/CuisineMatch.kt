@@ -98,7 +98,7 @@ object CuisineMatch {
     }
 
     /** Labels Foursquare never replaces: Apple's own categories and diets. */
-    val KEEP = setOf("Café", "Bakery", "Brewery", "Winery", "Market", "Vegetarian", "Vegan", "Gluten-free")
+    val KEEP = setOf("Café", "Bakery", "Brewery", "Winery", "Bar", "Market", "Vegetarian", "Vegan", "Gluten-free")
     /** Name labels that describe the format, not the food. */
     private val FORMAT = setOf("Fast food", "Buffet")
 

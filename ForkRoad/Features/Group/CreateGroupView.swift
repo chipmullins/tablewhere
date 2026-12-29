@@ -38,7 +38,13 @@ struct CreateGroupView: View {
     private var usesGroupFilters: Bool { setup == .vote || setup == .spin }
     /// Your own places that the filters you turned on don't allow.
     private var picksBreakingFilters: [Place] {
-        usesGroupFilters ? selected.filter { !groupFilters.allows($0) } : []
+        guard usesGroupFilters else { return [] }
+        // The distance limit covers a spin's every pick; a vote's organizer sets the list.
+        let area = setup == .spin ? groupArea(creatorName: "") : nil
+        return selected.filter {
+            !groupFilters.allows($0)
+                || groupFilters.distanceRule(latitude: $0.latitude, longitude: $0.longitude, area: area) != nil
+        }
     }
     // "I'll pick" (and the optional time for the others)
     @State private var meetTime = PlanSetupRows.defaultMeetTime()
@@ -325,7 +331,7 @@ struct CreateGroupView: View {
                 maxOptions: maxOptions,
                 isSingle: isSingle,
                 title: addTitle,
-                groupFilters: usesGroupFilters && groupFilters.isActive ? groupFilters : nil,
+                groupFilters: usesGroupFilters && groupFilters.isSet ? groupFilters : nil,
                 onAreaChange: { pickedArea = $0 },
                 onTap: { place in
                     toggle(place)

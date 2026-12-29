@@ -104,8 +104,9 @@ struct MapKitPlaceSearch: PlaceSearching {
     ]
 
     /// No .foodMarket: that's grocery stores and markets, not places to eat.
+    /// .nightlife is bars (labeled "Bar"), hidden until Bars is turned on.
     static let foodCategories: [MKPointOfInterestCategory] = [
-        .restaurant, .cafe, .bakery, .brewery, .winery
+        .restaurant, .cafe, .bakery, .brewery, .winery, .nightlife
     ]
 
     func search(near center: CLLocationCoordinate2D,
@@ -140,6 +141,8 @@ struct MapKitPlaceSearch: PlaceSearching {
             for type in Self.typeQueries {
                 jobs.append(Job(query: type.query, region: whole, cuisine: .all, diet: .none, label: type.label))
             }
+            // Bars, for when Bars is on (no label: a restaurant it finds stays a restaurant).
+            jobs.append(Job(query: "bar", region: whole, cuisine: .all, diet: .none))
             for box in outer {
                 jobs.append(Job(query: "restaurant", region: box, cuisine: .all, diet: .none))
             }
@@ -251,7 +254,7 @@ struct MapKitPlaceSearch: PlaceSearching {
                 .replacingOccurrences(of: "mkpoicategory", with: "")
                 .replacingOccurrences(of: "_", with: "")
             return ["restaurant", "cafe", "coffee", "bakery", "brewery", "winery", "distillery",
-                    "dessert", "icecream", "pizza", "fastfood"].contains { raw.hasPrefix($0) }
+                    "dessert", "icecream", "pizza", "fastfood", "nightlife"].contains { raw.hasPrefix($0) }
         }
         guard let name = item.name?.lowercased() else { return false }
         let words = Set(name.split { !$0.isLetter }.map(String.init))
@@ -358,6 +361,8 @@ struct MapKitPlaceSearch: PlaceSearching {
             // Grocery bakeries, gas stations, pharmacies: Apple files some under
             // food, but nobody means them. (A search by name still finds them.)
             if job.trim && NotARestaurant.matches(name) { return nil }
+            // Clubs and smoke shops Apple files under nightlife: never.
+            if Bars.isLeftOut(name: name) { return nil }
             let distance = origin.distance(from: location)
             // Boxes are squares; keep only what's inside the circle you chose.
             if job.trim && distance > radiusMeters { return nil }
@@ -410,6 +415,8 @@ struct MapKitPlaceSearch: PlaceSearching {
     /// search that found it; otherwise MapKit's broad category. Foursquare
     /// fills in many "Restaurant"s afterwards (`CuisineTiles`).
     private static func categoryName(for item: MKMapItem, job: Job) -> String {
+        // A bar is a bar, whatever search found it, so Bars decides if it shows.
+        if item.pointOfInterestCategory == .nightlife { return Bars.label }
         if job.cuisine != .all { return job.cuisine.label }
         if job.diet != .none { return job.diet.label }
         switch item.pointOfInterestCategory {

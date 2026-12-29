@@ -118,9 +118,14 @@ final class GroupService {
             rsvpBy: mode == .plan && asksRSVP ? rsvpBy : nil,
             surprise: mode == .spin && surprise ? true : nil,
             expectedCount: Self.clampedExpected(expectedCount, mode: mode, surprise: surprise),
-            groupFilters: Self.cleanFilters(groupFilters, mode: mode, surprise: surprise)
+            groupFilters: Self.cleanFilters(groupFilters, mode: mode, surprise: surprise, area: area)
         )
         var data = try Firestore.Encoder().encode(session)
+        // The distance limit's box, which the Firestore rules check.
+        if let miles = session.groupFilters?.maxMiles, let area, var filters = data["groupFilters"] as? [String: Any] {
+            filters["box"] = GroupFilters.box(around: area, miles: miles)
+            data["groupFilters"] = filters
+        }
         if mode == .plan { data["announced"] = true }
         // The server's "Meet at…" pushes read this label (it doesn't know time zones).
         if let time = session.meetTime { data["meetTimeLabel"] = MeetTimes.label(for: time) }
@@ -200,16 +205,30 @@ final class GroupService {
 
     /// Group filters only apply where friends add picks (Vote, Spin our
     /// picks), and only when one is on.
-    nonisolated static func cleanFilters(_ filters: GroupFilters?, mode: GroupMode, surprise: Bool) -> GroupFilters? {
-        guard let filters, filters.isActive, mode == .vote || (mode == .spin && !surprise) else { return nil }
-        return filters
+    /// A distance limit needs the group area to measure from.
+    nonisolated static func cleanFilters(_ filters: GroupFilters?, mode: GroupMode, surprise: Bool,
+                                         area: GroupArea?) -> GroupFilters? {
+        guard var filters, mode == .vote || (mode == .spin && !surprise) else { return nil }
+        if area == nil { filters.maxMiles = nil }
+        return filters.isSet ? filters : nil
+    }
+
+    /// Group filters as Firestore stores them (with the distance limit's box).
+    nonisolated static func filtersData(_ filters: GroupFilters, area: GroupArea?) -> [String: Any] {
+        var data: [String: Any] = ["noFastFood": filters.noFastFood, "noCoffeeSweets": filters.noCoffeeSweets,
+                                   "localOnly": filters.localOnly, "bars": filters.allowBars]
+        if let miles = filters.maxMiles, let area {
+            data["maxMiles"] = miles
+            data["box"] = GroupFilters.box(around: area, miles: miles)
+        }
+        return data
     }
 
     /// The organizer changes the group filters while it's open (creator only).
-    func setGroupFilters(sessionID: String, filters: GroupFilters) async throws {
-        let value: Any = filters.isActive
-            ? ["noFastFood": filters.noFastFood, "noCoffeeSweets": filters.noCoffeeSweets, "localOnly": filters.localOnly]
-            : FieldValue.delete()
+    func setGroupFilters(sessionID: String, filters: GroupFilters, area: GroupArea?) async throws {
+        var filters = filters
+        if area == nil { filters.maxMiles = nil }
+        let value: Any = filters.isSet ? Self.filtersData(filters, area: area) : FieldValue.delete()
         try await sessionRef(sessionID).updateData(["groupFilters": value])
     }
 
@@ -451,8 +470,18 @@ final class GroupService {
                 if let filters = fields["groupFilters"] as? [String: Any] {
                     let rules = GroupFilters(noFastFood: filters["noFastFood"] as? Bool ?? false,
                                              noCoffeeSweets: filters["noCoffeeSweets"] as? Bool ?? false,
-                                             localOnly: filters["localOnly"] as? Bool ?? false)
+                                             localOnly: filters["localOnly"] as? Bool ?? false,
+                                             allowBars: filters["bars"] as? Bool ?? false,
+                                             maxMiles: filters["maxMiles"] as? Int)
                     if let rule = rules.rule(name: name, category: category) { throw GroupError.notAllowed(rule) }
+                    // The distance limit: a spin's every pick, a vote's suggestions.
+                    let isVoteOwner = fields["mode"] as? String == GroupMode.vote.rawValue && fields["createdBy"] as? String == uid
+                    if !isVoteOwner, let area = fields["area"] as? [String: Any],
+                       let areaLat = area["latitude"] as? Double, let areaLon = area["longitude"] as? Double,
+                       let rule = rules.distanceRule(latitude: lat, longitude: lon,
+                                                     area: GroupArea(name: "", latitude: areaLat, longitude: areaLon)) {
+                        throw GroupError.notAllowed(rule)
+                    }
                 }
                 let existing = fields["options"] as? [[String: Any]] ?? []
                 let picks = fields["picksBy"] as? [String: String] ?? [:]

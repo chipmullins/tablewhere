@@ -37,6 +37,8 @@ class Prefs(context: Context) {
     val excludeFastFood = bool("excludeFastFood", false)
     /** "Local spots only": no chains (Chains). Off by default. */
     val localOnly = bool("localOnly", false)
+    /** "Show bars": bars in nearby results and spins (Bars). Off by default. */
+    val includeBars = bool("includeBars", false)
     /** "No coffee & sweets" is on by default (like iOS). */
     val excludeCoffeeAndSweets = bool("excludeCoffeeAndSweets", true)
     val spinReveal = bool("spinReveal", true)

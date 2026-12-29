@@ -68,6 +68,7 @@ fun SettingsScreen(model: AppViewModel, nav: Navigator) {
     var name by remember { mutableStateOf(storedName ?: "") }
     val noFast by prefs.excludeFastFood.state.collectAsState()
     val localOnly by prefs.localOnly.state.collectAsState()
+    val bars by prefs.includeBars.state.collectAsState()
     val noSweets by prefs.excludeCoffeeAndSweets.state.collectAsState()
     val reveal by prefs.spinReveal.state.collectAsState()
     val countdown by prefs.countdownOn.state.collectAsState()
@@ -104,6 +105,7 @@ fun SettingsScreen(model: AppViewModel, nav: Navigator) {
             }
             ToggleRow("No fast food", noFast) { prefs.excludeFastFood.value = it }
             ToggleRow("Local spots only", localOnly) { prefs.localOnly.value = it }
+            ToggleRow("Show bars", bars) { prefs.includeBars.value = it }
             ToggleRow("No coffee & sweets", noSweets) { prefs.excludeCoffeeAndSweets.value = it }
             Text("Diet", style = body(15, FontWeight.SemiBold), color = p.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

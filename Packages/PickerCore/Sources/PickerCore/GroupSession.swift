@@ -99,14 +99,57 @@ public struct GroupFilters: Codable, Hashable, Sendable {
     public var noCoffeeSweets: Bool
     /// "Local spots only" (1.5): no chains (see `Chains`).
     public var localOnly: Bool
+    /// "Show bars" (1.5): bars show in everyone's picker. Not a limit, so it
+    /// doesn't make the filters `isActive`. Saved as "bars".
+    public var allowBars: Bool
+    /// "Keep picks within" (1.5): miles from the group area, or nil for no
+    /// limit. Spin our picks: everyone's pick. Vote: others' suggestions
+    /// (`GroupSession.limitsDistance(for:)`). Saved with a box around the
+    /// area that the Firestore rules check (`GroupService`).
+    public var maxMiles: Int?
 
-    public init(noFastFood: Bool = false, noCoffeeSweets: Bool = false, localOnly: Bool = false) {
+    /// The distances the organizer can choose.
+    public static let distanceChoices = [2, 5, 10, 25]
+
+    /// The box around `area` that holds every point within `miles` (a
+    /// little bigger than the circle), for the Firestore rules, which can't
+    /// do trigonometry. Keys: minLat, maxLat, minLon, maxLon.
+    public static func box(around area: GroupArea, miles: Int) -> [String: Double] {
+        let latDelta = Double(miles) / 69.0
+        let lonDelta = Double(miles) / max(1, 69.17 * cos(area.latitude * .pi / 180))
+        return ["minLat": area.latitude - latDelta, "maxLat": area.latitude + latDelta,
+                "minLon": area.longitude - lonDelta, "maxLon": area.longitude + lonDelta]
+    }
+
+    /// Straight-line miles between two points.
+    public static func miles(_ lat1: Double, _ lon1: Double, _ lat2: Double, _ lon2: Double) -> Double {
+        let r = 3958.8
+        let dLat = (lat2 - lat1) * .pi / 180, dLon = (lon2 - lon1) * .pi / 180
+        let a = sin(dLat / 2) * sin(dLat / 2)
+            + cos(lat1 * .pi / 180) * cos(lat2 * .pi / 180) * sin(dLon / 2) * sin(dLon / 2)
+        return 2 * r * asin(min(1, sqrt(a)))
+    }
+
+    /// Why a place this far out can't be added ("over 5 mi away"), or nil.
+    public func distanceRule(latitude: Double, longitude: Double, area: GroupArea?) -> String? {
+        guard let maxMiles, let area else { return nil }
+        return Self.miles(area.latitude, area.longitude, latitude, longitude) > Double(maxMiles) + 0.05
+            ? "over \(maxMiles) mi away" : nil
+    }
+
+    public init(noFastFood: Bool = false, noCoffeeSweets: Bool = false, localOnly: Bool = false,
+                allowBars: Bool = false, maxMiles: Int? = nil) {
         self.noFastFood = noFastFood
         self.noCoffeeSweets = noCoffeeSweets
         self.localOnly = localOnly
+        self.allowBars = allowBars
+        self.maxMiles = maxMiles
     }
 
-    public var isActive: Bool { noFastFood || noCoffeeSweets || localOnly }
+    /// Something is limited (No fast food, Local spots only, a distance…).
+    public var isActive: Bool { noFastFood || noCoffeeSweets || localOnly || maxMiles != nil }
+    /// Anything is on, Show bars included: worth saving with the group.
+    public var isSet: Bool { isActive || allowBars }
 
     /// Why this place isn't allowed ("no fast food"), or nil if it's fine.
     public func rule(name: String, category: String) -> String? {
@@ -120,6 +163,15 @@ public struct GroupFilters: Codable, Hashable, Sendable {
 
     /// "No fast food in this group", "Local spots only, no coffee & sweets in this group", or nil.
     public var summary: String? {
+        var text = limits
+        if let maxMiles {
+            text = text.map { "\($0) · within \(maxMiles) mi" } ?? "Picks within \(maxMiles) mi in this group"
+        }
+        guard allowBars else { return text }
+        return text.map { "\($0) · bars included" } ?? "Bars included in this group"
+    }
+
+    private var limits: String? {
         var noes: [String] = []
         if noFastFood { noes.append("fast food") }
         if noCoffeeSweets { noes.append("coffee & sweets") }
@@ -133,12 +185,14 @@ public struct GroupFilters: Codable, Hashable, Sendable {
     }
 
     // Missing keys decode as off (forward and backward compatible).
-    enum CodingKeys: String, CodingKey { case noFastFood, noCoffeeSweets, localOnly }
+    enum CodingKeys: String, CodingKey { case noFastFood, noCoffeeSweets, localOnly, allowBars = "bars", maxMiles }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         noFastFood = (try? c.decodeIfPresent(Bool.self, forKey: .noFastFood)) ?? false
         noCoffeeSweets = (try? c.decodeIfPresent(Bool.self, forKey: .noCoffeeSweets)) ?? false
         localOnly = (try? c.decodeIfPresent(Bool.self, forKey: .localOnly)) ?? false
+        allowBars = (try? c.decodeIfPresent(Bool.self, forKey: .allowBars)) ?? false
+        maxMiles = (try? c.decodeIfPresent(Int.self, forKey: .maxMiles)) ?? nil
     }
 }
 
@@ -322,6 +376,22 @@ public struct GroupSession: Codable, Hashable, Identifiable, Sendable {
 
     /// Votes and new places are accepted: open, and the timer (if any) hasn't run out.
     public var acceptsChanges: Bool { status == .open && !isTimeUp }
+
+    /// The organizer's distance limit applies to this person's picks: in
+    /// Spin our picks, everyone's; in a vote, everyone's but the organizer's
+    /// (they set the list; the limit is for suggestions).
+    public func limitsDistance(for userID: String) -> Bool {
+        guard groupFilters?.maxMiles != nil, area != nil else { return false }
+        if mode == .spin { return true }
+        return mode == .vote && !isOwned(by: userID)
+    }
+
+    /// Why this person can't add this place ("no fast food", "over 5 mi away"), or nil.
+    public func ruleOut(name: String, category: String, latitude: Double, longitude: Double, for userID: String) -> String? {
+        if let rule = groupFilters?.rule(name: name, category: category) { return rule }
+        guard limitsDistance(for: userID) else { return nil }
+        return groupFilters?.distanceRule(latitude: latitude, longitude: longitude, area: area)
+    }
 
     public func canAdd(userID: String) -> Bool {
         guard mode == .vote || mode == .spin, !isSurprise, acceptsChanges, options.count < GroupSession.maxOptions else { return false }

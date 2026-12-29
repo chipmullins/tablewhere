@@ -1009,6 +1009,7 @@ private struct AddOptionView: View {
                     groupBlockedHashes: groupBlockedHashes,
                     sessionID: session.id,
                     groupFilters: session.groupFilters,
+                    distanceLimit: PickerDistanceLimit(session: session, userID: GroupService.shared.currentUserID),
                     search: model.placeSearch,
                     accessory: { .add(isBusy: adding == $0.id) },
                     isDisabled: { _ in adding != nil },
@@ -1019,7 +1020,9 @@ private struct AddOptionView: View {
             .placeDetail($detail) { place in
                 PlaceDetailPick(
                     title: isChanging ? "Make this my pick" : (session.mode == .spin ? "Add as my pick" : "Suggest this place"),
-                    blockedReason: session.groupFilters?.rule(name: place.name, category: place.category)
+                    blockedReason: session.ruleOut(name: place.name, category: place.category,
+                                                   latitude: place.latitude, longitude: place.longitude,
+                                                   for: GroupService.shared.currentUserID ?? "")
                         .map { "Not allowed in this group (\($0))" },
                     isDisabled: adding != nil
                 ) { add(place) }

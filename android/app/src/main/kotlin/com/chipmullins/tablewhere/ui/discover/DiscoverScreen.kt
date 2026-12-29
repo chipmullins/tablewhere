@@ -96,6 +96,7 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
     val noFast by model.prefs.excludeFastFood.state.collectAsState()
     val noSweets by model.prefs.excludeCoffeeAndSweets.state.collectAsState()
     val localOnly by model.prefs.localOnly.state.collectAsState()
+    val bars by model.prefs.includeBars.state.collectAsState()
     val denied by model.location.isDenied.collectAsState()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>?>(null) }
@@ -126,7 +127,7 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
         searching = false
     }
 
-    val rules = remember(blocked, blockedCats, noFast, noSweets, localOnly) { model.rules() }
+    val rules = remember(blocked, blockedCats, noFast, noSweets, localOnly, bars) { model.rules() }
     val visible = remember(model.places, rules, model.cuisines) { Randomizer.eligible(model.places, rules) }
     val favIds = saved.filter { it.list == SavedList.FAVORITES }.map { it.placeId }.toSet()
 

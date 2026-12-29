@@ -52,14 +52,15 @@ struct RadiusSlider: View {
 }
 
 /// One "Filters" chip for the place-type filters (No fast food, Local spots
-/// only, No coffee & sweets), so the chip row starts with the cuisines. Lit,
-/// with a count, when any are on.
+/// only, No coffee & sweets, and Show bars), so the chip row starts with the
+/// cuisines. Lit, with a count, when any are on.
 struct FoodFiltersChip: View {
     @Binding var noFastFood: Bool
     @Binding var localOnly: Bool
     @Binding var noCoffeeSweets: Bool
+    @Binding var includeBars: Bool
 
-    private var count: Int { (noFastFood ? 1 : 0) + (localOnly ? 1 : 0) + (noCoffeeSweets ? 1 : 0) }
+    private var count: Int { (noFastFood ? 1 : 0) + (localOnly ? 1 : 0) + (noCoffeeSweets ? 1 : 0) + (includeBars ? 1 : 0) }
 
     var body: some View {
         Menu {
@@ -71,6 +72,12 @@ struct FoodFiltersChip: View {
             }
             Toggle(isOn: $noCoffeeSweets) {
                 Label("No coffee & sweets", systemImage: "cup.and.saucer")
+            }
+            // Off by default; its own section so it reads as "show more", not "hide".
+            Section("Also show") {
+                Toggle(isOn: $includeBars) {
+                    Label("Bars", systemImage: "wineglass")
+                }
             }
         } label: {
             HStack(spacing: 6) {
@@ -99,6 +106,7 @@ struct FoodFiltersChip: View {
         if noFastFood { on.append("no fast food") }
         if localOnly { on.append("local spots only") }
         if noCoffeeSweets { on.append("no coffee and sweets") }
+        if includeBars { on.append("showing bars") }
         return on.isEmpty ? "Filters, none on" : "Filters: " + on.joined(separator: ", ")
     }
 }

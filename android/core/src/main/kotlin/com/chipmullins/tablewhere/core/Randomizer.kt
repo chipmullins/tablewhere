@@ -16,6 +16,8 @@ object Randomizer {
         val excludeCoffeeAndSweets: Boolean = false,
         /** "Local spots only": leaves out chains (see Chains). */
         val localOnly: Boolean = false,
+        /** Shows bars (see Bars); off by default. */
+        val includeBars: Boolean = false,
     )
 
     /** Places that pass the hard rules. Recent picks are still included; `pick` handles them. */
@@ -29,6 +31,7 @@ object Randomizer {
                 rules.excludeFastFood && (FastFood.isFastFood(place.name) || place.category == "Fast food") -> false
                 rules.excludeCoffeeAndSweets && CoffeeAndSweets.matches(place.name, place.category) -> false
                 rules.localOnly && Chains.isChain(place.name) -> false
+                !rules.includeBars && Bars.isBar(place.category) -> false
                 else -> true
             }
         }

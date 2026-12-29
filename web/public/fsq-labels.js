@@ -6,7 +6,7 @@
 //
 // Tiles are fetched once per visit and only where the index says they exist,
 // so outside the covered area this costs one small request and does nothing.
-import { tilesFor, bestMatch, gridIndex, relabel, FAST_FOOD } from "./fsq-match.js?v=2";
+import { tilesFor, bestMatch, gridIndex, relabel, FAST_FOOD } from "./fsq-match.js?v=3";
 import { normalize, isKnownChain } from "./food-filters.js?v=47";
 
 // Its own site first; then the copy on this site (until that one exists).

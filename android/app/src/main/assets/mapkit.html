@@ -358,7 +358,7 @@ function findApplePlace(name, lat, lon) {
   });
 }
 
-const FOOD_CATEGORY = /^(MKPOICategory)?(restaurant|cafe|café|coffee\w*|bakery|brewery|winery|distillery|dessert\w*|icecream\w*|pizza\w*|fastfood\w*)$/i;
+const FOOD_CATEGORY = /^(MKPOICategory)?(restaurant|cafe|café|coffee\w*|bakery|brewery|winery|distillery|dessert\w*|icecream\w*|pizza\w*|fastfood\w*|nightlife\w*)$/i;
 const FOOD_NAME = /\b(restaurant|grill|kitchen|cafe|café|coffee|bakery|bistro|diner|eatery|pizza|pizzeria|taco|tacos|taqueria|burger|burgers|chicken|wings|bbq|barbecue|sushi|ramen|pho|noodle|noodles|thai|chinese|mexican|italian|indian|steak|steakhouse|seafood|deli|donut|donuts|doughnut|bagel|bagels|creamery|tavern|pub|brewery|cantina|kabob|kebab|gyro|gyros|hibachi|buffet|smokehouse)\b/i;
 
 /** PlaceSearch.looksLikeFood: an Apple food category (or close variant), or a food word in the name when there's no category. */
@@ -378,7 +378,8 @@ const throttled = () => /too many|429|quota|limit|throttl/i.test(lastError);
 function restaurantFilter() {
   try {
     const C = mk.PointOfInterestCategory;
-    return mk.PointOfInterestFilter.including([C.Restaurant, C.Cafe, C.Bakery, C.Brewery, C.Winery].filter(Boolean));
+    // Nightlife: bars, labeled "Bar" by the app and hidden until Bars is on.
+    return mk.PointOfInterestFilter.including([C.Restaurant, C.Cafe, C.Bakery, C.Brewery, C.Winery, C.Nightlife].filter(Boolean));
   } catch { return null; }
 }
 

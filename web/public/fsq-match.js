@@ -113,7 +113,7 @@ export function tilesFor(south, west, north, east) {
 
 // ---------------------------------------------------------------- Relabel
 /** Labels Foursquare never replaces: Apple's own categories and diets. */
-export const KEEP = new Set(["Café", "Bakery", "Brewery", "Winery", "Market", "Vegetarian", "Vegan", "Gluten-free"]);
+export const KEEP = new Set(["Café", "Bakery", "Brewery", "Winery", "Bar", "Market", "Vegetarian", "Vegan", "Gluten-free"]);
 /** Name labels that describe the format, not the food. */
 const FORMAT = new Set(["Fast food", "Buffet"]);
 

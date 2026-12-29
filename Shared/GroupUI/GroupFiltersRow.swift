@@ -2,17 +2,33 @@ import SwiftUI
 import PickerCore
 
 /// "Group filters" (Vote and Spin our picks): the organizer turns on No fast
-/// food, Local spots only and/or No coffee & sweets for everyone's picks. Off by default. One
-/// row with a menu, used on setup (app and iMessage) and in the lobby.
+/// food, Local spots only and/or No coffee & sweets for everyone's picks,
+/// shows bars, and can keep picks within a distance of the group area. Off
+/// by default. One row with a menu, used on setup (app and iMessage) and in
+/// the lobby.
 struct GroupFiltersRow: View {
     @Binding var filters: GroupFilters
     var isEnabled = true
+    /// The distance limit measures from the group area, so it needs one.
+    var hasArea = true
 
     var body: some View {
         Menu {
             Toggle(isOn: $filters.noFastFood) { Label("No fast food", systemImage: "takeoutbag.and.cup.and.straw") }
             Toggle(isOn: $filters.localOnly) { Label("Local spots only", systemImage: "storefront") }
             Toggle(isOn: $filters.noCoffeeSweets) { Label("No coffee & sweets", systemImage: "cup.and.saucer") }
+            if hasArea {
+                Picker(selection: $filters.maxMiles) {
+                    Text("No limit").tag(Int?.none)
+                    ForEach(GroupFilters.distanceChoices, id: \.self) { Text("Within \($0) mi").tag(Int?.some($0)) }
+                } label: {
+                    Label("Keep picks within", systemImage: "scope")
+                }
+                .pickerStyle(.menu)
+            }
+            Section("Also show") {
+                Toggle(isOn: $filters.allowBars) { Label("Bars", systemImage: "wineglass") }
+            }
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "line.3.horizontal.decrease.circle")
@@ -28,7 +44,7 @@ struct GroupFiltersRow: View {
                 Spacer()
                 Text(Self.valueLabel(filters))
                     .font(Theme.body(14, .semibold))
-                    .foregroundStyle(filters.isActive ? Theme.accentText : Theme.muted)
+                    .foregroundStyle(filters.isSet ? Theme.accentText : Theme.muted)
                     .lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(Theme.body(11, .bold))
@@ -58,6 +74,8 @@ struct GroupFiltersRow: View {
         if filters.noFastFood { on.append("No fast food") }
         if filters.localOnly { on.append("Local spots only") }
         if filters.noCoffeeSweets { on.append("No coffee & sweets") }
+        if let miles = filters.maxMiles { on.append("Within \(miles) mi") }
+        if filters.allowBars { on.append("Bars") }
         return on
     }
 
@@ -93,7 +111,7 @@ struct GroupFiltersCard: View {
             GroupFiltersRow(filters: Binding(
                 get: { draft ?? session.groupFilters ?? GroupFilters() },
                 set: { save($0) }
-            ))
+            ), hasArea: session.area != nil)
             if failed {
                 Text("Couldn’t save that. Check your connection and try again.")
                     .font(Theme.body(12))
@@ -111,7 +129,7 @@ struct GroupFiltersCard: View {
         failed = false
         Task {
             do {
-                try await GroupService.shared.setGroupFilters(sessionID: session.id, filters: filters)
+                try await GroupService.shared.setGroupFilters(sessionID: session.id, filters: filters, area: session.area)
             } catch {
                 draft = nil
                 failed = true

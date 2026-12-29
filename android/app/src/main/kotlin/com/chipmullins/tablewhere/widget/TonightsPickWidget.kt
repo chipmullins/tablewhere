@@ -105,6 +105,7 @@ object WidgetUpdater {
             blockedPlaceIds = dao.allBlockedPlaces().map { it.placeId }.toSet(),
             excludeFastFood = prefs.excludeFastFood.value,
             localOnly = prefs.localOnly.value,
+            includeBars = prefs.includeBars.value,
         )
         return Randomizer.pick(pool, rules).also { prefs.tonightsPick = it }
     }

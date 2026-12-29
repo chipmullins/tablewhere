@@ -200,7 +200,7 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
                         onVote = { id -> act { if (state.myVote == id) GroupService.removeVote(sessionId) else GroupService.vote(sessionId, id, myName ?: "Someone") } },
                         onRemove = { id -> confirm = Confirm.Remove(id) },
                         onDecide = { confirm = if (s.mode == GroupMode.VOTE) Confirm.LOCK else Confirm.SPIN },
-                        onFilters = { f -> act { GroupService.setGroupFilters(sessionId, f) } },
+                        onFilters = { f -> act { GroupService.setGroupFilters(sessionId, f, state.session?.area) } },
                         onExpected = { n -> act { GroupService.setExpectedCount(sessionId, n) } })
                     else DecidedPlan(model, s, state, autoOnMyWay, onCustomTime = { pickingTime = true },
                         onSetTime = { t -> act { GroupService.setMeetTime(sessionId, t) } },
@@ -247,6 +247,7 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
         val taken = s.options.filter { s.mode != GroupMode.PLAN && it.id != s.pickOf(GroupService.currentUserId ?: "")?.id }.map { it.id }.toSet()
         GroupPlacePicker(model, if (s.mode == GroupMode.PLAN) "Change the place" else if (s.pickOf(GroupService.currentUserId ?: "") != null) "Change your pick" else "Add your pick",
             s.area, s.groupFilters, taken,
+            maxMiles = s.groupFilters?.maxMiles?.takeIf { s.mode != GroupMode.PLAN && s.limitsDistance(GroupService.currentUserId ?: "") },
             pickTitle = when {
                 s.mode == GroupMode.PLAN -> "Move the plan here"
                 // Your one pick is in, so this swaps it (a vote's organizer just adds more).
@@ -391,6 +392,14 @@ private fun OpenPlan(model: AppViewModel, s: GroupSession, state: LiveSession.St
                 ToggleRow("No fast food", f.noFastFood) { onFilters(f.copy(noFastFood = it)) }
                 ToggleRow("Local spots only", f.localOnly) { onFilters(f.copy(localOnly = it)) }
                 ToggleRow("No coffee & sweets", f.noCoffeeSweets) { onFilters(f.copy(noCoffeeSweets = it)) }
+                ToggleRow("Show bars", f.allowBars, "Bars are hidden unless this is on.") { onFilters(f.copy(allowBars = it)) }
+                if (s.area != null) {
+                    SectionLabel("Keep picks within")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip("No limit", f.maxMiles == null) { onFilters(f.copy(maxMiles = null)) }
+                        GroupFilters.DISTANCE_CHOICES.forEach { m -> Chip("$m mi", f.maxMiles == m) { onFilters(f.copy(maxMiles = m)) } }
+                    }
+                }
                 SectionLabel("How many are eating?")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("Not sure", s.expectedCount == null) { onExpected(null) }

@@ -38,6 +38,13 @@ enum Preferences {
     }
 
     static let localOnlyKey = "localOnly"
+    static let includeBarsKey = "includeBars"
+
+    /// Bars in nearby results and spins (off until you turn it on).
+    static var includeBars: Bool {
+        get { SharedDefaults.store.bool(forKey: includeBarsKey) }
+        set { SharedDefaults.store.set(newValue, forKey: includeBarsKey) }
+    }
 
     /// "Local spots only": no chains (off until you turn it on).
     static var localOnly: Bool {

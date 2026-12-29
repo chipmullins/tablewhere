@@ -348,6 +348,71 @@ await test("Local spots only: chains from chains.json are ruled out, the line sa
   await context.close();
 });
 
+await test("Bars: hidden nearby unless the organizer shows them; a name search finds one", async () => {
+  const bar = P("West Sixth Taproom", near(0.002, 0.002), { pointOfInterestCategory: "Nightlife" });
+  const club = P("Deja Vu Gentlemen's Club", near(0.003, 0.001), { pointOfInterestCategory: "Nightlife" });
+  const places = { ...basePlaces, restaurant: [...basePlaces.restaurant, bar, club], taproom: [bar], bar: [bar, club] };
+  // Off: no bar nearby, but searching its name finds it (and it can be added).
+  {
+    const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });
+    await page.waitForFunction(() => window.__mk.calls.length >= 4);
+    await page.click("#suggest-open");
+    await page.waitForFunction(() => document.querySelectorAll("#suggest-results .result:not(.skeleton)").length > 0);
+    const names = await page.$$eval("#suggest-results .result .name", (els) => els.map((e) => e.textContent));
+    assert(!names.includes("West Sixth Taproom") && !names.some((n) => n.includes("Deja Vu")), `nearby: ${names}`);
+    assert(!(await page.evaluate(() => window.__mk.calls.some((c) => JSON.stringify(c).includes('"bar"')))), "no bar search when bars are off");
+    await page.fill("#suggest-input", "taproom");
+    await page.press("#suggest-input", "Enter");
+    await page.waitForFunction(() => document.querySelector("#suggest-list-label").textContent === "Results");
+    const row = page.locator("#suggest-results .result").first();
+    assert((await row.locator(".name").textContent()) === "West Sixth Taproom", "found by name");
+    assert((await row.locator(".sub").textContent()).startsWith("Bar ·"), await row.locator(".sub").textContent());
+    assert(!(await row.isDisabled()), "a bar you searched for can be added");
+    assert(!errors.length, errors.join("; "));
+    await context.close();
+  }
+  // On: the bar shows nearby (the club never does), and the line says so.
+  {
+    const session = { groupFilters: { bars: true } };
+    const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places, session }), storage: named });
+    await page.waitForSelector("#filters-line:not([hidden])");
+    assert((await page.textContent("#filters-line")).includes("Bars included in this group"), await page.textContent("#filters-line"));
+    await page.waitForFunction(() => window.__mk.calls.length >= 5);
+    await page.click("#suggest-open");
+    await page.waitForFunction(() => [...document.querySelectorAll("#suggest-results .result .name")].some((e) => e.textContent === "West Sixth Taproom"));
+    const names = await page.$$eval("#suggest-results .result .name", (els) => els.map((e) => e.textContent));
+    assert(!names.some((n) => n.includes("Deja Vu")), `club left out: ${names}`);
+    assert(!errors.length, errors.join("; "));
+    await context.close();
+  }
+});
+
+await test("Distance limit: far places hidden nearby, greyed by name, line says so", async () => {
+  const far = P("Far Grill", near(0.1, 0));   // about 7 mi north
+  const places = { ...basePlaces, restaurant: [...basePlaces.restaurant, far], "far grill": [far] };
+  const box = { minLat: LEX.lat - 2 / 69, maxLat: LEX.lat + 2 / 69, minLon: LEX.lon - 0.04, maxLon: LEX.lon + 0.04 };
+  const session = { mode: "vote", options: [opt("Sora Ramen", near(0.002, 0.001)), opt("Goodfellas Pizzeria", near(0.008, 0.002))],
+    groupFilters: { maxMiles: 2, box } };
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places, session }), storage: named });
+  await page.waitForSelector("#filters-line:not([hidden])");
+  assert((await page.textContent("#filters-line")).includes("Picks within 2 mi in this group"), await page.textContent("#filters-line"));
+  await page.waitForFunction(() => window.__mk.calls.length >= 4);
+  await page.click("#suggest-open");
+  await page.waitForFunction(() => document.querySelectorAll("#suggest-results .result:not(.skeleton)").length > 0);
+  const names = await page.$$eval("#suggest-results .result .name", (els) => els.map((e) => e.textContent));
+  assert(!names.includes("Far Grill"), `nearby: ${names}`);
+  await page.fill("#suggest-input", "far grill");
+  await page.press("#suggest-input", "Enter");
+  await page.waitForFunction(() => document.querySelector("#suggest-list-label").textContent === "Results");
+  const row = page.locator("#suggest-results .result").first();
+  assert(await row.isDisabled(), "too far: can't be added");
+  assert((await row.locator(".sub").textContent()) === "Not allowed in this group (over 2 mi away)", await row.locator(".sub").textContent());
+  // Places already in the vote aren't ruled out by the limit (the organizer added them).
+  assert(!(await page.locator("#options .ruled-out").count()), "nothing ruled out");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
 await test("Group filters off by default: nothing hidden", async () => {
   const { page, context } = await openPlan(browser, base, { setup: setupScript({ places: basePlaces }), storage: named });
   await page.waitForFunction(() => window.__mk.calls.length >= 5);

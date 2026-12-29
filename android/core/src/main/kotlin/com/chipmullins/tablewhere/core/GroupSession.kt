@@ -63,8 +63,25 @@ data class GroupFilters(
     val noCoffeeSweets: Boolean = false,
     /** "Local spots only" (1.5): no chains. */
     val localOnly: Boolean = false,
+    /** "Show bars" (1.5): bars show in everyone's picker. Not a limit. Saved as "bars". */
+    val allowBars: Boolean = false,
+    /**
+     * "Keep picks within" (1.5): miles from the group area, or null for no limit.
+     * Spin our picks: everyone's pick. Vote: others' suggestions (GroupSession.limitsDistance).
+     */
+    val maxMiles: Int? = null,
 ) {
-    val isActive: Boolean get() = noFastFood || noCoffeeSweets || localOnly
+    /** Something is limited (No fast food, Local spots only, a distance…). */
+    val isActive: Boolean get() = noFastFood || noCoffeeSweets || localOnly || maxMiles != null
+    /** Anything is on, Show bars included: worth saving with the group. */
+    val isSet: Boolean get() = isActive || allowBars
+
+    /** Why a place this far out can't be added ("over 5 mi away"), or null. */
+    fun distanceRule(latitude: Double, longitude: Double, area: GroupArea?): String? {
+        val max = maxMiles ?: return null
+        area ?: return null
+        return if (miles(area.latitude, area.longitude, latitude, longitude) > max + 0.05) "over $max mi away" else null
+    }
 
     fun rule(name: String, category: String): String? {
         if (noFastFood && (FastFood.isFastFood(name) || category == "Fast food")) return "no fast food"
@@ -77,6 +94,14 @@ data class GroupFilters(
 
     val summary: String?
         get() {
+            var text = limits
+            maxMiles?.let { m -> text = text?.let { "$it · within $m mi" } ?: "Picks within $m mi in this group" }
+            if (!allowBars) return text
+            return text?.let { "$it · bars included" } ?: "Bars included in this group"
+        }
+
+    private val limits: String?
+        get() {
             val noes = listOfNotNull("fast food".takeIf { noFastFood }, "coffee & sweets".takeIf { noCoffeeSweets })
             val no = if (noes.isEmpty()) null else "no " + noes.joinToString(" or ")
             return when {
@@ -87,13 +112,41 @@ data class GroupFilters(
             }
         }
 
+    /** As Firestore stores it, with the distance limit's box (which the rules check). */
+    fun toMap(area: GroupArea?): Map<String, Any> = buildMap {
+        put("noFastFood", noFastFood); put("noCoffeeSweets", noCoffeeSweets); put("localOnly", localOnly); put("bars", allowBars)
+        val m = maxMiles
+        if (m != null && area != null) { put("maxMiles", m); put("box", box(area, m)) }
+    }
+
     companion object {
+        /** The distances the organizer can choose. */
+        val DISTANCE_CHOICES = listOf(2, 5, 10, 25)
+
         fun fromMap(map: Map<String, Any?>?): GroupFilters? = map?.let {
             GroupFilters(
                 it["noFastFood"] as? Boolean ?: false,
                 it["noCoffeeSweets"] as? Boolean ?: false,
                 it["localOnly"] as? Boolean ?: false,
+                it["bars"] as? Boolean ?: false,
+                (it["maxMiles"] as? Number)?.toInt(),
             )
+        }
+
+        /** The box around [area] that holds every point within [miles] (for the rules, which can't do trigonometry). */
+        fun box(area: GroupArea, miles: Int): Map<String, Double> {
+            val latDelta = miles / 69.0
+            val lonDelta = miles / maxOf(1.0, 69.17 * Math.cos(Math.toRadians(area.latitude)))
+            return mapOf("minLat" to area.latitude - latDelta, "maxLat" to area.latitude + latDelta,
+                "minLon" to area.longitude - lonDelta, "maxLon" to area.longitude + lonDelta)
+        }
+
+        /** Straight-line miles between two points. */
+        fun miles(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+            val dLat = Math.toRadians(lat2 - lat1); val dLon = Math.toRadians(lon2 - lon1)
+            val a = Math.sin(dLat / 2).let { it * it } +
+                Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * Math.sin(dLon / 2).let { it * it }
+            return 2 * 3958.8 * Math.asin(minOf(1.0, Math.sqrt(a)))
         }
     }
 }
@@ -195,6 +248,19 @@ data class GroupSession(
     fun acceptsChanges(now: Instant = Instant.now()): Boolean = status == GroupStatus.OPEN && !isTimeUp(now)
 
     /** One pick each, except the creator of a vote, who can add up to the limit. */
+    /** The distance limit applies: a spin's every pick, a vote's suggestions (not its organizer's). */
+    fun limitsDistance(userId: String): Boolean {
+        if (groupFilters?.maxMiles == null || area == null) return false
+        return mode == GroupMode.SPIN || (mode == GroupMode.VOTE && !isOwnedBy(userId))
+    }
+
+    /** Why this person can't add this place ("no fast food", "over 5 mi away"), or null. */
+    fun ruleOut(name: String, category: String, latitude: Double, longitude: Double, userId: String): String? {
+        groupFilters?.rule(name, category)?.let { return it }
+        if (!limitsDistance(userId)) return null
+        return groupFilters?.distanceRule(latitude, longitude, area)
+    }
+
     fun canAdd(userId: String, now: Instant = Instant.now()): Boolean {
         if (mode == GroupMode.PLAN || isPotluck || isSurprise || !acceptsChanges(now) || options.size >= MAX_OPTIONS) return false
         if (mode == GroupMode.VOTE && isOwnedBy(userId)) return true

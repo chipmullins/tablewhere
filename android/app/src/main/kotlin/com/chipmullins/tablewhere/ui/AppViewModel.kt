@@ -124,6 +124,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     val excludeFastFood: Boolean get() = prefs.excludeFastFood.value
     val localOnly: Boolean get() = prefs.localOnly.value
+    val includeBars: Boolean get() = prefs.includeBars.value
     val excludeCoffeeAndSweets: Boolean get() = prefs.excludeCoffeeAndSweets.value
 
     // Results
@@ -170,6 +171,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         excludeFastFood = excludeFastFood,
         excludeCoffeeAndSweets = excludeCoffeeAndSweets,
         localOnly = localOnly,
+        includeBars = includeBars,
     )
 
     private var searchJob: Job? = null

@@ -49,15 +49,36 @@ service cloud.firestore {
           || (data.expectedCount is int && data.expectedCount >= 2 && data.expectedCount <= 30);
       }
 
-      // Group filters (1.1; localOnly 1.5): optional, only these keys, all bools.
+      // Group filters (1.1; localOnly, bars and the distance limit 1.5):
+      // optional, only these keys. maxMiles comes with the box around the
+      // group area that holds it (the rules can't do trigonometry).
       // Only the creator writes them (creating, or the creator's updates).
       function validFilters(data) {
         return !('groupFilters' in data) || data.groupFilters == null
           || (data.groupFilters is map
-              && data.groupFilters.keys().hasOnly(['noFastFood', 'noCoffeeSweets', 'localOnly'])
+              && data.groupFilters.keys().hasOnly(['noFastFood', 'noCoffeeSweets', 'localOnly', 'bars', 'maxMiles', 'box'])
               && data.groupFilters.get('noFastFood', false) is bool
               && data.groupFilters.get('noCoffeeSweets', false) is bool
-              && data.groupFilters.get('localOnly', false) is bool);
+              && data.groupFilters.get('localOnly', false) is bool
+              && data.groupFilters.get('bars', false) is bool
+              && (!('maxMiles' in data.groupFilters)
+                  || (data.groupFilters.maxMiles is int && data.groupFilters.maxMiles >= 1 && data.groupFilters.maxMiles <= 50
+                      && validBox(data.groupFilters.get('box', null)))));
+      }
+
+      function validBox(box) {
+        return box is map && box.keys().hasOnly(['minLat', 'maxLat', 'minLon', 'maxLon'])
+          && box.minLat is number && box.maxLat is number && box.minLon is number && box.maxLon is number
+          && box.minLat < box.maxLat && box.minLon < box.maxLon;
+      }
+
+      // A friend's new place is inside the organizer's distance limit, if there is one.
+      function insideLimit(data, option) {
+        let box = data.get('groupFilters', {}).get('box', null);
+        return box == null
+          || (option.get('latitude', 999) is number && option.get('longitude', 999) is number
+              && option.latitude >= box.minLat && option.latitude <= box.maxLat
+              && option.longitude >= box.minLon && option.longitude <= box.maxLon);
       }
 
       // A potluck: the host's dinner, where friends claim dishes (items/
@@ -97,6 +118,7 @@ service cloud.firestore {
           && after.options.hasAll(before.options)
           // the new place is yours, and it's your first
           && after.options[before.options.size()].get('addedByID', '') == request.auth.uid
+          && insideLimit(before, after.options[before.options.size()])
           && !(request.auth.uid in picksBefore)
           && picksAfter.diff(picksBefore).affectedKeys().hasOnly([request.auth.uid])
           && picksAfter[request.auth.uid] == after.options[before.options.size()].id;
@@ -121,6 +143,7 @@ service cloud.firestore {
           && added.size() == 1
           && removed[0].id == picksBefore[request.auth.uid]
           && added[0].get('addedByID', '') == request.auth.uid
+          && insideLimit(before, added[0])
           && picksAfter.diff(picksBefore).affectedKeys().hasOnly([request.auth.uid])
           && picksAfter[request.auth.uid] == added[0].id;
       }

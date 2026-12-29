@@ -128,6 +128,10 @@ final class AppModel {
     var localOnly: Bool = Preferences.localOnly {
         didSet { Preferences.localOnly = localOnly }
     }
+    /// "Bars": show bars (off by default; see `Bars`). Shared with the iMessage extension.
+    var includeBars: Bool = Preferences.includeBars {
+        didSet { Preferences.includeBars = includeBars }
+    }
     /// "No coffee & sweets" (on by default). Shared with the iMessage extension.
     var excludeCoffeeAndSweets: Bool = Preferences.excludeCoffeeAndSweets {
         didSet { Preferences.excludeCoffeeAndSweets = excludeCoffeeAndSweets }
@@ -259,7 +263,8 @@ final class AppModel {
             maxDistanceMeters: maxDistance,
             excludeFastFood: excludeFastFood,
             excludeCoffeeAndSweets: excludeCoffeeAndSweets,
-            localOnly: localOnly
+            localOnly: localOnly,
+            includeBars: includeBars
         )
     }
     var radiusMeters: Double { radiusMiles * Place.metersPerMile }

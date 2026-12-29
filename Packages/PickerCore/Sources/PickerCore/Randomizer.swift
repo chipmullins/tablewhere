@@ -17,6 +17,8 @@ public enum Randomizer {
         public var excludeCoffeeAndSweets: Bool
         /// "Local spots only": leaves out chains (see `Chains`).
         public var localOnly: Bool
+        /// Shows bars (see `Bars`); off by default.
+        public var includeBars: Bool
 
         public init(
             blockedPlaceIDs: Set<String> = [],
@@ -25,7 +27,8 @@ public enum Randomizer {
             maxDistanceMeters: Double? = nil,
             excludeFastFood: Bool = false,
             excludeCoffeeAndSweets: Bool = false,
-            localOnly: Bool = false
+            localOnly: Bool = false,
+            includeBars: Bool = false
         ) {
             self.blockedPlaceIDs = blockedPlaceIDs
             self.blockedCategories = blockedCategories
@@ -34,6 +37,7 @@ public enum Randomizer {
             self.excludeFastFood = excludeFastFood
             self.excludeCoffeeAndSweets = excludeCoffeeAndSweets
             self.localOnly = localOnly
+            self.includeBars = includeBars
         }
     }
 
@@ -48,6 +52,7 @@ public enum Randomizer {
             if rules.excludeFastFood && (FastFood.isFastFood(place.name) || place.category == "Fast food") { return false }
             if rules.excludeCoffeeAndSweets && CoffeeAndSweets.matches(name: place.name, category: place.category) { return false }
             if rules.localOnly && Chains.isChain(place.name) { return false }
+            if !rules.includeBars && Bars.isBar(category: place.category) { return false }
             return true
         }
     }

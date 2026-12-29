@@ -6,9 +6,9 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
 import {
   getFirestore, doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, runTransaction, increment
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine } from "./food-filters.js?v=47";
+import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine, normalize } from "./food-filters.js?v=47";
 import { findApplePlace, ensurePlaceDetail, showPlaceDetail } from "./place-card.js?v=1";
-import { foursquareNear, applyFoursquare, loadChains, isChain } from "./fsq-labels.js?v=3";
+import { foursquareNear, applyFoursquare, loadChains, isChain } from "./fsq-labels.js?v=4";
 import { meetTimeLabel, inputDate, inputTime } from "./meet-label.js?v=1";
 
 const $ = (id) => document.getElementById(id);
@@ -1708,7 +1708,7 @@ async function runSearch() {
   try {
     const C = mk.PointOfInterestCategory;
     filter = mk.PointOfInterestFilter.including(
-      [C.Restaurant, C.Cafe, C.Bakery, C.Brewery, C.Winery].filter(Boolean));
+      [C.Restaurant, C.Cafe, C.Bakery, C.Brewery, C.Winery, C.Nightlife].filter(Boolean));
   } catch { /* older MapKit JS: search everything */ }
 
   const searchOnce = (region, useFilter) => new Promise((resolve) => {
@@ -1846,6 +1846,8 @@ function runNearby(mk, mine) {
     { run: () => text("restaurant"), label: null },
     { run: poi, label: null },
     ...NEARBY_TYPES.map(([query, label]) => ({ run: () => text(query), label })),
+    // Bars only when the organizer shows them (MapKit JS has a daily quota).
+    ...(barsAllowed() ? [{ run: () => text("bar"), label: null }] : []),
   ];
   mine.batches = jobs.map(() => undefined);   // undefined: still searching
   // Foursquare cuisines for places Apple only calls "Restaurant" (fsq-labels.js).
@@ -1909,7 +1911,7 @@ function mergePlaces(batches, center) {
 // it tags places before; this keeps search working when it does.
 // Apple's food categories (and close variants if Apple renames them).
 // Not "FoodMarket" (groceries) or "Nightlife".
-const FOOD_CATEGORY = /^(MKPOICategory)?(restaurant|cafe|café|coffee\w*|bakery|brewery|winery|distillery|dessert\w*|icecream\w*|pizza\w*|fastfood\w*)$/i;
+const FOOD_CATEGORY = /^(MKPOICategory)?(restaurant|cafe|café|coffee\w*|bakery|brewery|winery|distillery|dessert\w*|icecream\w*|pizza\w*|fastfood\w*|nightlife\w*)$/i;
 // A place with no category only counts if its name says food.
 const FOOD_NAME = /\b(restaurant|grill|kitchen|cafe|café|coffee|bakery|bistro|diner|eatery|pizza|pizzeria|taco|taqueria|burger|chicken|wings|bbq|barbecue|sushi|ramen|pho|noodle|thai|chinese|mexican|italian|indian|steak|steakhouse|seafood|deli|donut|doughnut|bagel|creamery|tavern|pub|brewery|cantina|kabob|kebab|gyro|hibachi|buffet|smokehouse)\b/i;
 function looksLikeFood(place) {
@@ -1934,7 +1936,8 @@ async function withCategoryFallback(filtered, open, hasFilter) {
 function restaurantFilter(mk) {
   try {
     const C = mk.PointOfInterestCategory;
-    return mk.PointOfInterestFilter.including([C.Restaurant, C.Cafe, C.Bakery, C.Brewery, C.Winery].filter(Boolean));
+    // Nightlife: bars, labeled "Bar" and hidden unless the organizer shows bars.
+    return mk.PointOfInterestFilter.including([C.Restaurant, C.Cafe, C.Bakery, C.Brewery, C.Winery, C.Nightlife].filter(Boolean));
   } catch { return null; }
 }
 
@@ -2128,9 +2131,14 @@ async function renderResults(places, query, loading = false) {
   const rows = places.map((p) => {
     const option = toOption(p);
     const out = outIDs.has(option.id);
-    const rule = groupFilterRule(option);
+    const rule = pickRule(option);
     return { option, miles: p.miles, out, rule, taken: isTaken(option) };
-  }).filter((r) => !isNearby || (!r.out && !r.taken && !r.rule)).slice(0, isNearby ? 15 : 20);
+  })
+    // Clubs and smoke shops Apple files under nightlife: never. Bars only in a
+    // name search, or nearby when the organizer shows them (Bars in the app).
+    .filter((r) => !isLeftOutBar(r.option.name))
+    .filter((r) => !isNearby || barsAllowed() || r.option.category !== "Bar")
+    .filter((r) => !isNearby || (!r.out && !r.taken && !r.rule)).slice(0, isNearby ? 15 : 20);
   const list = $("suggest-results");
   $("suggest-list-label").textContent = isNearby ? "Nearby" : "Results";
   if (isNearby && loading && !rows.length) {
@@ -2196,6 +2204,7 @@ async function renderResults(places, query, loading = false) {
 /** Apple's category, or (when it only says "restaurant") the type search that found it or the name. */
 function categoryLabel(place, label = null) {
   switch (place.pointOfInterestCategory) {
+    case "Nightlife": return "Bar";
     case "Cafe": return "Café";
     case "Bakery": return "Bakery";
     case "Brewery": return "Brewery";
@@ -2255,14 +2264,48 @@ function groupFilterRule(option, plan = session) {
   return null;
 }
 
-/** "No fast food in this group", "Local spots only, no fast food in this group", or null (GroupFilters.summary). */
+/** Shown in the picker nearby: the organizer turned on Show bars. */
+function barsAllowed() {
+  return session?.groupFilters?.bars === true;
+}
+
+/** Nightlife that isn't somewhere to meet friends (Bars.isLeftOut in the app). */
+const LEFT_OUT_BARS = ["gentlemens club", "gentleman s club", "gentlemen s club", "strip club", "cabaret", "adult",
+  "smoke shop", "vape", "hookah lounge", "dispensary"];
+function isLeftOutBar(name) {
+  const n = ` ${normalize(name || "")} `;
+  return LEFT_OUT_BARS.some((w) => n.includes(` ${w} `));
+}
+
+/** The organizer's "Keep picks within" applies to me: a spin's every pick, a vote's suggestions. */
+function limitsDistance(plan = session) {
+  const miles = plan?.groupFilters?.maxMiles;
+  if (typeof miles !== "number" || !plan?.area) return false;
+  if (plan.mode === "spin" && plan.surprise !== true) return true;
+  return plan.mode === "vote" && plan.createdBy !== auth.currentUser?.uid;
+}
+
+/** Why I can't add this place: the group filters, or "over 5 mi away" (GroupSession.ruleOut). */
+function pickRule(option, plan = session) {
+  const rule = groupFilterRule(option, plan);
+  if (rule || !limitsDistance(plan)) return rule;
+  const miles = plan.groupFilters.maxMiles;
+  const away = milesBetween({ lat: plan.area.latitude, lon: plan.area.longitude }, { lat: option.latitude, lon: option.longitude });
+  return away > miles + 0.05 ? `over ${miles} mi away` : null;
+}
+
+/** "No fast food in this group", "Local spots only, no fast food in this group · within 5 mi", or null (GroupFilters.summary). */
 function groupFiltersSummary() {
   const f = session?.groupFilters;
   if (!f || isSurprise() || isPlan() || !acceptsChanges()) return null;
   const noes = [f.noFastFood === true && "fast food", f.noCoffeeSweets === true && "coffee & sweets"].filter(Boolean);
   const no = noes.length ? `no ${noes.join(" or ")}` : null;
-  if (f.localOnly === true) return no ? `Local spots only, ${no} in this group` : "Local spots only in this group";
-  return no ? `${no[0].toUpperCase()}${no.slice(1)} in this group` : null;
+  let text = f.localOnly === true
+    ? (no ? `Local spots only, ${no} in this group` : "Local spots only in this group")
+    : (no ? `${no[0].toUpperCase()}${no.slice(1)} in this group` : null);
+  if (typeof f.maxMiles === "number") text = text ? `${text} · within ${f.maxMiles} mi` : `Picks within ${f.maxMiles} mi in this group`;
+  if (f.bars === true) text = text ? `${text} · bars included` : "Bars included in this group";
+  return text;
 }
 
 function showFiltersLine() {
@@ -2290,7 +2333,7 @@ async function addOption(option) {
       const closes = data.closesAt?.toDate ? data.closesAt.toDate() : null;
       if (data.status !== "open" || (closes && closes <= Date.now())) throw new Error("closed");
       // The organizer may have turned a filter on after this page loaded.
-      const rule = groupFilterRule(option, data);
+      const rule = pickRule(option, data);
       if (rule) throw Object.assign(new Error("notAllowed"), { rule });
       const oldPick = (data.picksBy || {})[uid];
       const others = options.filter((o) => !oldPick || o.id !== oldPick);

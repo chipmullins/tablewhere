@@ -44,6 +44,7 @@ fun SearchFiltersSheet(model: AppViewModel, onChangeLocation: () -> Unit, onDism
     val noFast by model.prefs.excludeFastFood.state.collectAsState()
     val noSweets by model.prefs.excludeCoffeeAndSweets.state.collectAsState()
     val localOnly by model.prefs.localOnly.state.collectAsState()
+    val bars by model.prefs.includeBars.state.collectAsState()
     Sheet("Filters", onDismiss) {
         SleekRow(if (model.isUsingCurrentLocation) Icons.Rounded.MyLocation else Icons.Rounded.LocationCity,
             model.locationName, subtitle = "Change where to look", onClick = onChangeLocation)
@@ -64,6 +65,10 @@ fun SearchFiltersSheet(model: AppViewModel, onChangeLocation: () -> Unit, onDism
         ToggleRow("Local spots only", localOnly, "Leaves out chains, like Olive Garden or Chili’s.") { model.prefs.localOnly.value = it }
         ToggleRow("No coffee & sweets", noSweets, "Coffee shops, donuts, ice cream. Your saved places still show.") {
             model.prefs.excludeCoffeeAndSweets.value = it
+        }
+        SectionLabel("Also show")
+        ToggleRow("Bars", bars, "Hidden until you turn this on. Searching a bar by name always finds it.") {
+            model.prefs.includeBars.value = it
         }
         SleekButton("Done", onClick = onDismiss)
     }

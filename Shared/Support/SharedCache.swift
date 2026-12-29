@@ -80,7 +80,8 @@ enum SharedCache {
             blockedCategories: Set(SharedDefaults.store.stringArray(forKey: blockedCategoriesKey) ?? []),
             excludeFastFood: Preferences.excludeFastFood,
             excludeCoffeeAndSweets: !savedList && Preferences.excludeCoffeeAndSweets,
-            localOnly: Preferences.localOnly
+            localOnly: Preferences.localOnly,
+            includeBars: Preferences.includeBars
         )
     }
 

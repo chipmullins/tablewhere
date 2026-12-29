@@ -112,7 +112,7 @@ object GroupService {
             rsvpBy = if (mode == GroupMode.PLAN && asksRsvp) rsvpBy else null,
             surprise = if (mode == GroupMode.SPIN && surprise) true else null,
             expectedCount = clampedExpected(expectedCount, mode, surprise),
-            groupFilters = cleanFilters(groupFilters, mode, surprise),
+            groupFilters = cleanFilters(groupFilters, mode, surprise, area),
         )
         val data = session.toMap().toMutableMap()
         if (mode == GroupMode.PLAN) data["announced"] = true
@@ -172,8 +172,12 @@ object GroupService {
         return session
     }
 
-    fun cleanFilters(f: GroupFilters?, mode: GroupMode, surprise: Boolean): GroupFilters? =
-        if (f == null || !f.isActive || !(mode == GroupMode.VOTE || (mode == GroupMode.SPIN && !surprise))) null else f
+    /** Group filters only apply where friends add picks; a distance limit needs the group area. */
+    fun cleanFilters(f: GroupFilters?, mode: GroupMode, surprise: Boolean, area: GroupArea?): GroupFilters? {
+        if (f == null || !(mode == GroupMode.VOTE || (mode == GroupMode.SPIN && !surprise))) return null
+        val clean = if (area == null) f.copy(maxMiles = null) else f
+        return clean.takeIf { it.isSet }
+    }
 
     fun clampedExpected(count: Int?, mode: GroupMode, surprise: Boolean): Int? {
         if (count == null || !(mode == GroupMode.VOTE || (mode == GroupMode.SPIN && !surprise))) return null
@@ -182,8 +186,10 @@ object GroupService {
 
     private fun cleanNote(note: String?): String? = note?.trim()?.take(GroupSession.MAX_NOTE_LENGTH)?.ifEmpty { null }
 
-    suspend fun setGroupFilters(sessionId: String, filters: GroupFilters) {
-        val value: Any = if (filters.isActive) mapOf("noFastFood" to filters.noFastFood, "noCoffeeSweets" to filters.noCoffeeSweets, "localOnly" to filters.localOnly) else FieldValue.delete()
+    suspend fun setGroupFilters(sessionId: String, filters: GroupFilters, area: GroupArea?) {
+        // A distance limit measures from the group area, so it needs one.
+        val clean = if (area == null) filters.copy(maxMiles = null) else filters
+        val value: Any = if (clean.isSet) clean.toMap(area) else FieldValue.delete()
         sessionRef(sessionId).update("groupFilters", value).await()
     }
 
@@ -357,7 +363,17 @@ object GroupService {
                 val snap = tx.get(ref)
                 val fields = snap.data ?: throw GroupError.SessionNotFound()
                 if (fields["status"] != GroupStatus.OPEN.raw) throw GroupError.Closed()
-                GroupFilters.fromMap(fields["groupFilters"] as? Map<String, Any?>)?.rule(opt.name, opt.category)?.let { throw GroupError.NotAllowed(it) }
+                // The organizer may have changed the filters after the picker opened.
+                val filters = GroupFilters.fromMap(fields["groupFilters"] as? Map<String, Any?>)
+                filters?.rule(opt.name, opt.category)?.let { throw GroupError.NotAllowed(it) }
+                // The distance limit: a spin's every pick, a vote's suggestions.
+                val isVoteOwner = fields["mode"] == GroupMode.VOTE.raw && fields["createdBy"] == uid
+                val areaMap = fields["area"] as? Map<String, Any?>
+                val areaLat = (areaMap?.get("latitude") as? Number)?.toDouble()
+                val areaLon = (areaMap?.get("longitude") as? Number)?.toDouble()
+                if (!isVoteOwner && filters != null && areaLat != null && areaLon != null) {
+                    filters.distanceRule(opt.latitude, opt.longitude, GroupArea("", areaLat, areaLon))?.let { throw GroupError.NotAllowed(it) }
+                }
                 val existing = fields["options"] as? List<Map<String, Any?>> ?: emptyList()
                 val picks = fields["picksBy"] as? Map<String, Any?> ?: emptyMap()
                 val isOwner = fields["createdBy"] == uid

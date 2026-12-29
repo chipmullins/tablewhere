@@ -25,6 +25,25 @@ enum PickerSource: String, CaseIterable, Identifiable {
 
 /// The filters a group picker searches with. Starts from Discover's, but
 /// changing them here doesn't change Discover.
+/// The organizer's "Keep picks within": the picker searches only that far
+/// from the group area, and places past it can't be picked.
+struct PickerDistanceLimit: Equatable {
+    let area: GroupArea
+    let miles: Int
+
+    init?(session: GroupSession, userID: String?) {
+        guard let userID, session.limitsDistance(for: userID),
+              let area = session.area, let miles = session.groupFilters?.maxMiles else { return nil }
+        self.area = area
+        self.miles = miles
+    }
+
+    init(area: GroupArea, miles: Int) {
+        self.area = area
+        self.miles = miles
+    }
+}
+
 struct PlacePickerFilters: Equatable {
     var cuisines: Set<CuisineFilter> = []
     var diet: DietFilter = .none
@@ -71,6 +90,8 @@ struct GroupPlacePicker: View {
     /// The organizer's group filters (No fast food / No coffee & sweets):
     /// places that break them are hidden, and a name search shows them greyed.
     var groupFilters: GroupFilters? = nil
+    /// The organizer's distance limit, when it applies to you.
+    var distanceLimit: PickerDistanceLimit? = nil
     var search: PlaceSearching = MapKitPlaceSearch()
     let accessory: (Place) -> PlacePickerAccessory
     var isDisabled: (Place) -> Bool = { _ in false }
@@ -107,8 +128,17 @@ struct GroupPlacePicker: View {
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
     private var isTextSearch: Bool { trimmedQuery.count >= 2 }
     private var current: PlacePickerFilters { filters ?? startingFilters }
-    /// The picked spot, else the usual center.
-    private var searchCenter: CLLocationCoordinate2D? { pickedArea?.coordinate ?? center }
+    /// The group area when there's a distance limit, else the picked spot, else the usual center.
+    private var searchCenter: CLLocationCoordinate2D? {
+        if let distanceLimit {
+            return CLLocationCoordinate2D(latitude: distanceLimit.area.latitude, longitude: distanceLimit.area.longitude)
+        }
+        return pickedArea?.coordinate ?? center
+    }
+    /// How far to look: the slider, or the organizer's limit if it's set.
+    private var radiusMiles: Double {
+        distanceLimit.map { Double($0.miles) } ?? current.radiusMiles
+    }
 
     private var filtersBinding: Binding<PlacePickerFilters> {
         Binding(get: { current }, set: { filters = $0 })
@@ -120,7 +150,9 @@ struct GroupPlacePicker: View {
     /// allow stay in the list (greyed) so you know why yours isn't there.
     private func available(_ places: [Place], chosen: Bool = false, keepsFiltered: Bool = false) -> [Place] {
         var rules = self.rules
-        if chosen { rules.excludeCoffeeAndSweets = false }
+        if chosen { rules.excludeCoffeeAndSweets = false; rules.includeBars = true }
+        // The organizer's "Show bars" shows them in everyone's picker.
+        if groupFilters?.allowBars == true { rules.includeBars = true }
         return Randomizer.eligible(places, rules: rules).filter { place in
             if excludedIDs.contains(place.id) { return false }
             if !keepsFiltered && filterRule(place) != nil { return false }
@@ -130,9 +162,13 @@ struct GroupPlacePicker: View {
         }
     }
 
-    /// Why the group's filters don't allow this place ("no fast food"), or nil.
+    /// Why the group's filters don't allow this place ("no fast food",
+    /// "over 5 mi away"), or nil.
     private func filterRule(_ place: Place) -> String? {
-        groupFilters?.rule(name: place.name, category: place.category)
+        if let rule = groupFilters?.rule(name: place.name, category: place.category) { return rule }
+        guard let distanceLimit else { return nil }
+        return GroupFilters(maxMiles: distanceLimit.miles)
+            .distanceRule(latitude: place.latitude, longitude: place.longitude, area: distanceLimit.area)
     }
 
     var body: some View {
@@ -205,9 +241,12 @@ struct GroupPlacePicker: View {
                 .fullScreenCover(isPresented: $showAreaMap) {
                     PickerMapView(start: searchCenter, radiusMiles: current.radiusMiles) { pickedArea = $0 }
                 }
-            RadiusSlider(miles: filtersBinding.radiusMiles)
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                .listRowBackground(Color.clear)
+            // With a distance limit, the organizer set how far.
+            if distanceLimit == nil {
+                RadiusSlider(miles: filtersBinding.radiusMiles)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .listRowBackground(Color.clear)
+            }
             CuisineChips(selection: filtersBinding.cuisines, diet: filtersBinding.diet)
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
                 .listRowBackground(Color.clear)
@@ -235,7 +274,7 @@ struct GroupPlacePicker: View {
     }
 
     private var nearbyTitle: String {
-        let radius = RadiusSlider.label(current.radiusMiles)
+        let radius = RadiusSlider.label(radiusMiles)
         if let pickedArea {
             let what = current.cuisines.isEmpty ? "Places" : CuisineFilter.summary(of: current.cuisines)
             return "\(what) within \(radius) of \(pickedArea.name)"
@@ -246,7 +285,31 @@ struct GroupPlacePicker: View {
 
     /// "Searching near …" (opens the area sheet), with quick chips for the
     /// map and for going back to the usual area.
+    @ViewBuilder
     private var areaRow: some View {
+        if let distanceLimit {
+            // Set by the organizer: nothing to change here.
+            HStack(spacing: 10) {
+                Image(systemName: "scope").foregroundStyle(Theme.accentText)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("The organizer kept picks within").font(Theme.body(12)).foregroundStyle(Theme.muted)
+                    Text("\(distanceLimit.miles) mi of \(distanceLimit.area.name)")
+                        .font(Theme.body(16, .semibold))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 56)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityElement(children: .combine)
+        } else {
+            areaPicker
+        }
+    }
+
+    private var areaPicker: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button { showAreaSheet = true } label: {
                 HStack(spacing: 10) {
@@ -444,7 +507,7 @@ struct GroupPlacePicker: View {
             isLoadingNearby = true  // skeletons, not "Nothing matches", while it waits
         }
         // Discover already searched with these filters, in the same place: reuse its results.
-        if key.area == nil && wanted == startingFilters && !startingNearby.isEmpty {
+        if key.area == nil && distanceLimit == nil && wanted == startingFilters && !startingNearby.isEmpty {
             nearby = startingNearby
             nearbyError = nil
             loadedKey = key
@@ -454,7 +517,7 @@ struct GroupPlacePicker: View {
         guard let center = searchCenter else {
             nearby = startingNearby.filter {
                 CuisineFilter.matches(wanted.cuisines, name: $0.name, category: $0.category)
-                    && $0.distanceMeters <= wanted.radiusMiles * Place.metersPerMile
+                    && $0.distanceMeters <= radiusMiles * Place.metersPerMile
             }
             loadedKey = key
             isLoadingNearby = false
@@ -468,7 +531,7 @@ struct GroupPlacePicker: View {
         defer { isLoadingNearby = false }
         do {
             let found = try await search.search(near: center,
-                                                radiusMeters: wanted.radiusMiles * Place.metersPerMile,
+                                                radiusMeters: radiusMiles * Place.metersPerMile,
                                                 cuisines: wanted.cuisines,
                                                 diet: wanted.diet)
             guard !Task.isCancelled else { return }
@@ -492,8 +555,9 @@ struct GroupPlacePicker: View {
         guard !Task.isCancelled else { return }
         isSearching = true
         defer { isSearching = false }
-        // A name search looks at least 15 miles out, like Discover's.
-        let radius = max(current.radiusMiles, 15) * Place.metersPerMile
+        // A name search looks at least 15 miles out, like Discover's (or
+        // just past the organizer's limit, so a place over it shows greyed).
+        let radius = (distanceLimit.map { Double($0.miles) + 2 } ?? max(current.radiusMiles, 15)) * Place.metersPerMile
         if let found = try? await search.search(text: text, near: center, radiusMeters: radius),
            !Task.isCancelled {
             results = found

@@ -80,7 +80,7 @@ public enum CuisineMatch {
     }
 
     /// Labels Foursquare never replaces: Apple's own categories and diets.
-    public static let keep: Set<String> = ["Café", "Bakery", "Brewery", "Winery", "Market", "Vegetarian", "Vegan", "Gluten-free"]
+    public static let keep: Set<String> = ["Café", "Bakery", "Brewery", "Winery", "Bar", "Market", "Vegetarian", "Vegan", "Gluten-free"]
     /// Name labels that describe the format, not the food.
     static let format: Set<String> = ["Fast food", "Buffet"]
 

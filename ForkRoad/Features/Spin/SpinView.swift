@@ -39,7 +39,7 @@ struct SpinView: View {
             maxDistance: model.spinSource == .nearby ? model.radiusMeters : nil
         )
         // A coffee shop you saved yourself still spins.
-        if model.spinSource != .nearby { rules.excludeCoffeeAndSweets = false }
+        if model.spinSource != .nearby { rules.excludeCoffeeAndSweets = false; rules.includeBars = true }
         return rules
     }
 

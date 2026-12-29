@@ -122,7 +122,7 @@ fun GroupSession.toMap(): Map<String, Any> = buildMap {
     announced?.let { put("announced", it) }
     surprise?.let { put("surprise", it) }
     expectedCount?.let { put("expectedCount", it) }
-    groupFilters?.let { put("groupFilters", mapOf("noFastFood" to it.noFastFood, "noCoffeeSweets" to it.noCoffeeSweets, "localOnly" to it.localOnly)) }
+    groupFilters?.let { put("groupFilters", it.toMap(area)) }
     hosts?.let { put("hosts", it) }
     address?.let { put("address", it) }
     allowsExtras?.let { put("allowsExtras", it) }

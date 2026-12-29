@@ -112,6 +112,7 @@ fun SpinScreen(model: AppViewModel, nav: Navigator) {
     val noFast by model.prefs.excludeFastFood.state.collectAsState()
     val noSweets by model.prefs.excludeCoffeeAndSweets.state.collectAsState()
     val localOnly by model.prefs.localOnly.state.collectAsState()
+    val bars by model.prefs.includeBars.state.collectAsState()
     val useReveal by model.prefs.spinReveal.state.collectAsState()
 
     var showFilters by remember { mutableStateOf(false) }
@@ -125,10 +126,10 @@ fun SpinScreen(model: AppViewModel, nav: Navigator) {
     var message by remember { mutableStateOf<String?>(null) }
 
     val (cLat, cLon) = model.center
-    val rules = remember(blocked, blockedCats, recent, noFast, noSweets, localOnly, model.spinSource, model.radiusMiles) {
+    val rules = remember(blocked, blockedCats, recent, noFast, noSweets, localOnly, bars, model.spinSource, model.radiusMiles) {
         model.rules(recent.toSet(), if (model.spinSource == SpinSource.NEARBY) model.radiusMeters else null)
             // A coffee shop you saved yourself still spins.
-            .let { if (model.spinSource != SpinSource.NEARBY) it.copy(excludeCoffeeAndSweets = false) else it }
+            .let { if (model.spinSource != SpinSource.NEARBY) it.copy(excludeCoffeeAndSweets = false, includeBars = true) else it }
     }
     val pool: List<Place> = run {
         val skipped = model.skippedForNowIds

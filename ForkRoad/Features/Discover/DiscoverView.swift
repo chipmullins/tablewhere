@@ -356,6 +356,7 @@ extension DiscoverView {
             rules.excludeFastFood = false
             rules.excludeCoffeeAndSweets = false
             rules.localOnly = false
+            rules.includeBars = true
             return rules
         }()
         let hiddenByBlacklist = model.places.count - Randomizer.eligible(model.places, rules: blacklistRules).count
@@ -413,6 +414,6 @@ struct PlaceFiltersChip: View {
     var body: some View {
         @Bindable var model = model
         FoodFiltersChip(noFastFood: $model.excludeFastFood, localOnly: $model.localOnly,
-                        noCoffeeSweets: $model.excludeCoffeeAndSweets)
+                        noCoffeeSweets: $model.excludeCoffeeAndSweets, includeBars: $model.includeBars)
     }
 }
