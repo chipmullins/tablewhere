@@ -681,6 +681,7 @@ private struct PickerSheetContent: View {
     var onDone: () -> Void
 
     @State private var query = ""
+    @State private var detail: Place?
 
     var body: some View {
         Form {
@@ -698,8 +699,19 @@ private struct PickerSheetContent: View {
                 accessory: { .check(isOn: selected.contains($0)) },
                 isDisabled: { !isSingle && !selected.contains($0) && selected.count >= maxOptions },
                 onAreaChange: onAreaChange,
+                onShowDetail: { detail = $0 },
                 onTap: onTap
             )
+        }
+        .placeDetail($detail) { place in
+            let isOn = selected.contains(place)
+            return PlaceDetailPick(
+                title: isOn ? "Take it off" : (isSingle ? "Choose this place" : "Add to the plan"),
+                systemImage: isOn ? "minus" : "plus",
+                blockedReason: groupFilters?.rule(name: place.name, category: place.category)
+                    .map { "Not allowed in this group (\($0))" },
+                isDisabled: !isOn && !isSingle && selected.count >= maxOptions
+            ) { onTap(place) }
         }
         .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)

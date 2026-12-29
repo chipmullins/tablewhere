@@ -8,7 +8,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +56,8 @@ import com.chipmullins.tablewhere.ui.components.Chip
 import com.chipmullins.tablewhere.ui.components.SectionLabel
 import com.chipmullins.tablewhere.ui.components.SleekButton
 import com.chipmullins.tablewhere.ui.components.SleekKind
+import com.chipmullins.tablewhere.ui.detail.DetailPick
+import com.chipmullins.tablewhere.ui.detail.PlaceDetailDialog
 import com.chipmullins.tablewhere.ui.theme.T
 import com.chipmullins.tablewhere.ui.theme.body
 import kotlinx.coroutines.delay
@@ -59,7 +70,9 @@ import java.time.ZoneOffset
 /**
  * Picks places for a group (GroupPlacePicker.swift): search by name or
  * craving, or Nearby the group area (with a map; tap a pin, then Add). Places
- * that break the group's filters, or are already in, can't be added.
+ * that break the group's filters, or are already in, can't be added. Tap a
+ * place to open it; the plus or check on the right picks it in one tap.
+ * [pickTitle] is the restaurant screen's button for a one-pick picker.
  */
 @Composable
 fun GroupPlacePicker(
@@ -71,6 +84,7 @@ fun GroupPlacePicker(
     selected: Set<String> = emptySet(),
     multi: Boolean = false,
     limit: Int = 1,
+    pickTitle: String = "Choose this place",
     onPick: (Place) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -80,6 +94,7 @@ fun GroupPlacePicker(
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var nearby by remember { mutableStateOf<List<Place>?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var detail by remember { mutableStateOf<Place?>(null) }
     val lat = area?.latitude ?: model.center.first
     val lon = area?.longitude ?: model.center.second
     LaunchedEffect(lat, lon) {
@@ -114,13 +129,30 @@ fun GroupPlacePicker(
         list.forEach { place ->
             val rule = filters?.rule(place.name, place.category)
             val miles = Geo.miles(lat, lon, place.latitude, place.longitude)
+            val isOn = place.id in selected
             PlaceRow(place, subtitle = rule?.let { "Not allowed in this group ($it)" }
                 ?: "${place.category} · ${if (miles < 10) String.format(java.util.Locale.US, "%.1f", miles) else miles.toInt().toString()} mi",
-                onClick = { if (rule == null) onPick(place) }) {
-                if (place.id in selected) Icon(Icons.Rounded.CheckCircle, "Selected", tint = p.accentText, modifier = Modifier.padding(10.dp))
+                onClick = { detail = place }) {
+                // The quick pick, its own 44 dp target (the rest of the row opens the place).
+                if (rule == null) Box(Modifier.size(44.dp).clip(CircleShape)
+                    .clickable(role = if (multi) Role.Checkbox else Role.Button) { onPick(place) },
+                    contentAlignment = Alignment.Center) {
+                    Icon(when { isOn -> Icons.Rounded.CheckCircle; multi -> Icons.Rounded.RadioButtonUnchecked; else -> Icons.Rounded.AddCircle },
+                        when { isOn -> "Remove ${place.name}"; multi -> "Choose ${place.name}"; else -> "Add ${place.name}" },
+                        tint = if (isOn || !multi) p.accentText else p.muted)
+                }
             }
         }
         if (multi) SleekButton("Done · ${selected.size} of $limit", onClick = onDismiss)
+    }
+    detail?.let { place ->
+        val isOn = place.id in selected
+        PlaceDetailDialog(model, place, DetailPick(
+            title = when { isOn -> "Take it off"; multi -> "Add to the plan"; else -> pickTitle },
+            blockedReason = filters?.rule(place.name, place.category)?.let { "Not allowed in this group ($it)" },
+            enabled = isOn || !multi || selected.size < limit,
+            onPick = { onPick(place) },
+        ), onClose = { detail = null })
     }
 }
 

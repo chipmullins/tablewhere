@@ -81,7 +81,31 @@ import com.chipmullins.tablewhere.util.VisitFollowUp
  * of spins, and your note.
  */
 @Composable
-fun PlaceDetailScreen(model: AppViewModel, nav: Navigator, place: Place) {
+fun PlaceDetailScreen(model: AppViewModel, nav: Navigator, place: Place) =
+    PlaceDetail(model, place, onBack = { nav.pop() })
+
+/** Opened from a group's place picker: the button that picks this place, in place of directions. */
+data class DetailPick(
+    val title: String,
+    val blockedReason: String? = null,
+    val enabled: Boolean = true,
+    val onPick: () -> Unit,
+)
+
+/**
+ * A group picker's restaurant: the same screen, full window over the picker,
+ * with the pick button. Back closes it.
+ */
+@Composable
+fun PlaceDetailDialog(model: AppViewModel, place: Place, pick: DetailPick, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        PlaceDetail(model, place, onBack = onClose, pick = pick)
+    }
+}
+
+@Composable
+fun PlaceDetail(model: AppViewModel, place: Place, onBack: () -> Unit, pick: DetailPick? = null) {
     val p = T
     val context = LocalContext.current
     val saved by model.saved.collectAsState()
@@ -107,7 +131,7 @@ fun PlaceDetailScreen(model: AppViewModel, nav: Navigator, place: Place) {
             else Box(Modifier.fillMaxSize().background(p.accentSoft), contentAlignment = Alignment.Center) {
                 Text("No address yet. Tap Edit to add one for directions.", style = body(14), color = p.muted, modifier = Modifier.padding(32.dp))
             }
-            RoundIconButton("Back", Icons.AutoMirrored.Rounded.ArrowBack, Modifier.statusBarsPadding().padding(12.dp), background = p.floating, bordered = false) { nav.pop() }
+            RoundIconButton("Back", Icons.AutoMirrored.Rounded.ArrowBack, Modifier.statusBarsPadding().padding(12.dp), background = p.floating, bordered = false) { onBack() }
         }
         Column(
             Modifier.fillMaxWidth().offset(y = (-28).dp).clip(RoundedCornerShape(topStart = Radius.sheet, topEnd = Radius.sheet))
@@ -134,15 +158,19 @@ fun PlaceDetailScreen(model: AppViewModel, nav: Navigator, place: Place) {
                     com.chipmullins.tablewhere.util.ShareCard.start(context, place, com.chipmullins.tablewhere.util.ShareCard.Kind.Place)
                 }
             }
-            if (hasAddress) SleekButton("Let’s go · directions", icon = Icons.Rounded.Navigation) {
+            if (pick != null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SleekButton(pick.title, enabled = pick.enabled && pick.blockedReason == null) { pick.onPick(); onBack() }
+                pick.blockedReason?.let { Text(it, style = body(13), color = p.muted) }
+            }
+            else if (hasAddress) SleekButton("Let’s go · directions", icon = Icons.Rounded.Navigation) {
                 PlaceLinks.directions(context, place); VisitFollowUp.record(context, place)
             }
             if (hasAppleCard) SleekRow(Icons.Rounded.Schedule, "Hours, photos & reviews", subtitle = "From Apple Maps") { appleCard = true }
             // With Apple's card showing hours, the website is just the menu.
             place.websiteUrl?.let { url -> SleekRow(Icons.Rounded.RestaurantMenu, if (hasAppleCard) "View menu" else "View menu & hours",
                 subtitle = android.net.Uri.parse(url).host) { PlaceLinks.open(context, url) } }
-            if (GroupService.isConfigured && hasAddress) SleekRow(Icons.Rounded.Group, "Make it a group plan", subtitle = "Send the link, pick a time") {
-                nav.pop(); model.startPlan(place)
+            if (GroupService.isConfigured && hasAddress && pick == null) SleekRow(Icons.Rounded.Group, "Make it a group plan", subtitle = "Send the link, pick a time") {
+                onBack(); model.startPlan(place)
             }
             place.address?.let { addr ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -164,9 +192,9 @@ fun PlaceDetailScreen(model: AppViewModel, nav: Navigator, place: Place) {
 
     if (blacklistChoice) Sheet("Blacklist", { blacklistChoice = false }) {
         Text("It won’t come up in Discover or spins. You can undo.", style = body(14), color = p.muted)
-        SleekButton("Just ${place.name}") { model.actions.block(place); blacklistChoice = false; nav.pop() }
+        SleekButton("Just ${place.name}") { model.actions.block(place); blacklistChoice = false; onBack() }
         if (place.category !in setOf("Restaurant", "Your pick", "Home"))
-            SleekButton("All ${place.category} places", kind = SleekKind.PLAIN) { model.actions.blockCategory(place.category); blacklistChoice = false; nav.pop() }
+            SleekButton("All ${place.category} places", kind = SleekKind.PLAIN) { model.actions.blockCategory(place.category); blacklistChoice = false; onBack() }
         SleekButton("Cancel", kind = SleekKind.PLAIN, height = 48.dp) { blacklistChoice = false }
     }
     if (editing && record != null) CustomPlaceForm(model, record.list, record) { editing = false }

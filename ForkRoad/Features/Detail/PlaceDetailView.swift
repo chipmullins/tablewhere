@@ -3,10 +3,30 @@ import SwiftData
 import MapKit
 import PickerCore
 
+/// Opened from a group's place picker: the button that picks this place
+/// ("Suggest this place"), in place of directions.
+struct PlaceDetailPick {
+    let title: String
+    var systemImage = "plus"
+    /// Why it can't be picked ("Not allowed in this group (no fast food)"), or nil.
+    var blockedReason: String? = nil
+    var isDisabled = false
+    let action: () -> Void
+}
+
+extension View {
+    /// Pushes the restaurant screen for `place`, with `pick`'s button, from a place picker.
+    func placeDetail(_ place: Binding<Place?>, pick: @escaping (Place) -> PlaceDetailPick) -> some View {
+        navigationDestination(item: place) { PlaceDetailView(place: $0, pick: pick($0)) }
+    }
+}
+
 /// Restaurant screen: Look Around street view, actions, Apple's place card
 /// (iOS 18+), menu, and address.
 struct PlaceDetailView: View {
     let place: Place
+    /// Set when opened from a group's place picker.
+    var pick: PlaceDetailPick? = nil
 
     @Environment(\.modelContext) private var context
     @Environment(\.openURL) private var openURL
@@ -102,15 +122,34 @@ struct PlaceDetailView: View {
                 }
                 .sensoryFeedback(Haptic.tick, trigger: refresh)
 
-                Button {
-                    PlaceLinks.openDirections(place)
-                    VisitFollowUp.record(place, in: context)
-                } label: {
-                    Label("Let’s go · directions", systemImage: "location.north.fill")
+                if let pick {
+                    // From a group picker: pick it, then back to the list.
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button {
+                            pick.action()
+                            dismiss()
+                        } label: {
+                            Label(pick.title, systemImage: pick.systemImage)
+                        }
+                        .buttonStyle(.sleekPrimary)
+                        .disabled(pick.isDisabled || pick.blockedReason != nil)
+                        if let reason = pick.blockedReason {
+                            Text(reason)
+                                .font(Theme.body(13))
+                                .foregroundStyle(Theme.muted)
+                        }
+                    }
+                } else {
+                    Button {
+                        PlaceLinks.openDirections(place)
+                        VisitFollowUp.record(place, in: context)
+                    } label: {
+                        Label("Let’s go · directions", systemImage: "location.north.fill")
+                    }
+                    .buttonStyle(.sleekPrimary)
+                    .disabled(!hasDirections)
+                    .accessibilityLabel("Directions")
                 }
-                .buttonStyle(.sleekPrimary)
-                .disabled(!hasDirections)
-                .accessibilityLabel("Directions")
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 24)
@@ -119,8 +158,9 @@ struct PlaceDetailView: View {
                                                                      style: .continuous))
                 .padding(.top, -50)
 
-                // Decided where to go: send it to friends with a time.
-                if FirebaseSetup.isConfigured {
+                // Decided where to go: send it to friends with a time
+                // (not from a group picker: that's already a plan).
+                if FirebaseSetup.isConfigured && pick == nil {
                     Button {
                         Hint.discoverPlan.dismiss()
                         dismiss()

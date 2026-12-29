@@ -246,7 +246,16 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
     if (picking && s != null) {
         val taken = s.options.filter { s.mode != GroupMode.PLAN && it.id != s.pickOf(GroupService.currentUserId ?: "")?.id }.map { it.id }.toSet()
         GroupPlacePicker(model, if (s.mode == GroupMode.PLAN) "Change the place" else if (s.pickOf(GroupService.currentUserId ?: "") != null) "Change your pick" else "Add your pick",
-            s.area, s.groupFilters, taken, onPick = { place ->
+            s.area, s.groupFilters, taken,
+            pickTitle = when {
+                s.mode == GroupMode.PLAN -> "Move the plan here"
+                // Your one pick is in, so this swaps it (a vote's organizer just adds more).
+                s.pickOf(GroupService.currentUserId ?: "") != null &&
+                    !(s.mode == GroupMode.VOTE && s.isOwnedBy(GroupService.currentUserId ?: "")) -> "Make this my pick"
+                s.mode == GroupMode.SPIN -> "Add as my pick"
+                else -> "Suggest this place"
+            },
+            onPick = { place ->
                 picking = false
                 act {
                     if (s.mode == GroupMode.PLAN) GroupService.changePlanPlace(sessionId, place, myName ?: s.createdByName)

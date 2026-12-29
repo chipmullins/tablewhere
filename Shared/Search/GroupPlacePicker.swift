@@ -76,6 +76,9 @@ struct GroupPlacePicker: View {
     var isDisabled: (Place) -> Bool = { _ in false }
     /// Told when you pick a different area (nil: back to `center`).
     var onAreaChange: (PickerArea?) -> Void = { _ in }
+    /// Set: tapping a row's name opens the restaurant (the check or plus
+    /// still picks it). Nil: the whole row picks it, as in iMessage.
+    var onShowDetail: ((Place) -> Void)? = nil
     let onTap: (Place) -> Void
 
     @State private var filters: PlacePickerFilters?
@@ -143,8 +146,7 @@ struct GroupPlacePicker: View {
                     statusRow("No restaurants found for “\(trimmedQuery)”. Try a broader word like “pizza.”")
                 }
                 ForEach(available(results, chosen: true, keepsFiltered: true)) { place in
-                    Button { onTap(place) } label: { row(place) }
-                        .disabled(isDisabled(place) || filterRule(place) != nil)
+                    pickRow(place, disabled: isDisabled(place) || filterRule(place) != nil)
                 }
             } header: {
                 Text("Results")
@@ -296,11 +298,74 @@ struct GroupPlacePicker: View {
         if !places.isEmpty {
             Section(title) {
                 ForEach(places) { place in
-                    Button { onTap(place) } label: { row(place) }
-                        .disabled(isDisabled(place))
+                    pickRow(place, disabled: isDisabled(place))
                 }
             }
             .listRowBackground(Theme.surface)
+        }
+    }
+
+    /// One place: the whole row picks it, or (with `onShowDetail`) its name
+    /// opens the restaurant and the check or plus picks it.
+    @ViewBuilder
+    private func pickRow(_ place: Place, disabled: Bool) -> some View {
+        if let onShowDetail {
+            HStack(spacing: 8) {
+                Button { onShowDetail(place) } label: { placeLabel(place) }
+                    .buttonStyle(.borderless)
+                    .accessibilityHint("Opens the restaurant")
+                if filterRule(place) == nil {
+                    Button { onTap(place) } label: {
+                        accessoryIcon(place).frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(disabled)
+                    .accessibilityLabel(pickLabel(place))
+                }
+            }
+            .sensoryFeedback(Haptic.tick, trigger: isSelected(place))
+            .sensoryFeedback(trigger: isAdding(accessory(place))) { old, new in !old && new ? Haptic.commit : nil }
+        } else {
+            Button { onTap(place) } label: { row(place) }
+                .disabled(disabled)
+        }
+    }
+
+    /// The icon, name and category part of a row.
+    private func placeLabel(_ place: Place) -> some View {
+        let rule = filterRule(place)
+        return HStack(spacing: 12) {
+            MonogramTile(name: place.name, category: place.category, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(place.name).foregroundStyle(Theme.text)
+                Text(rule.map { "Not allowed in this group (\($0))" } ?? "\(place.category) · \(place.distanceLabel)")
+                    .font(Theme.body(12))
+                    .foregroundStyle(Theme.muted)
+            }
+            Spacer(minLength: 0)
+        }
+        .opacity(rule == nil ? 1 : 0.5)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func accessoryIcon(_ place: Place) -> some View {
+        switch accessory(place) {
+        case .check(let isOn):
+            Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                .font(Theme.body(22))
+                .foregroundStyle(isOn ? Theme.accentText : Theme.muted.opacity(0.5))
+        case .add(let isBusy):
+            if isBusy { ProgressView() }
+            else { Image(systemName: "plus.circle.fill").font(Theme.body(22)).foregroundStyle(Theme.accentText) }
+        }
+    }
+
+    private func pickLabel(_ place: Place) -> String {
+        switch accessory(place) {
+        case .check(let isOn): return isOn ? "Remove \(place.name)" : "Choose \(place.name)"
+        case .add: return "Add \(place.name)"
         }
     }
 

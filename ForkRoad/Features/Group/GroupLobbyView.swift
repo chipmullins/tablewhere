@@ -975,6 +975,7 @@ private struct AddOptionView: View {
     @State private var query = ""
     @State private var errorMessage: String?
     @State private var adding: String?
+    @State private var detail: Place?
 
     /// You already picked, so choosing a place swaps it.
     private var isChanging: Bool {
@@ -1011,8 +1012,17 @@ private struct AddOptionView: View {
                     search: model.placeSearch,
                     accessory: { .add(isBusy: adding == $0.id) },
                     isDisabled: { _ in adding != nil },
+                    onShowDetail: { detail = $0 },
                     onTap: add
                 )
+            }
+            .placeDetail($detail) { place in
+                PlaceDetailPick(
+                    title: isChanging ? "Make this my pick" : (session.mode == .spin ? "Add as my pick" : "Suggest this place"),
+                    blockedReason: session.groupFilters?.rule(name: place.name, category: place.category)
+                        .map { "Not allowed in this group (\($0))" },
+                    isDisabled: adding != nil
+                ) { add(place) }
             }
             .scrollContentBackground(.hidden)
             .background(Theme.night)
@@ -1057,6 +1067,7 @@ private struct ChangePlanPlaceView: View {
     @State private var query = ""
     @State private var errorMessage: String?
     @State private var changing: String?
+    @State private var detail: Place?
 
     private var center: CLLocationCoordinate2D { session.area.map(\.coordinate) ?? model.center }
 
@@ -1083,8 +1094,13 @@ private struct ChangePlanPlaceView: View {
                     search: model.placeSearch,
                     accessory: { .add(isBusy: changing == $0.id) },
                     isDisabled: { _ in changing != nil },
+                    onShowDetail: { detail = $0 },
                     onTap: change
                 )
+            }
+            .placeDetail($detail) { place in
+                PlaceDetailPick(title: "Move the plan here", systemImage: "arrow.right",
+                                isDisabled: changing != nil) { change(place) }
             }
             .scrollContentBackground(.hidden)
             .background(Theme.night)
