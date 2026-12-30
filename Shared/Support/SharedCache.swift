@@ -75,7 +75,8 @@ enum SharedCache {
     /// & sweets" settings. Pass `savedList: true` for your own lists, which
     /// keep the coffee shops you saved on purpose.
     static func pickRules(savedList: Bool = false) -> Randomizer.Rules {
-        Randomizer.Rules(
+        loadSavedChains()
+        return Randomizer.Rules(
             blockedPlaceIDs: Set(SharedDefaults.store.stringArray(forKey: blockedKey) ?? []),
             blockedCategories: Set(SharedDefaults.store.stringArray(forKey: blockedCategoriesKey) ?? []),
             excludeFastFood: Preferences.excludeFastFood,
@@ -83,6 +84,28 @@ enum SharedCache {
             localOnly: Preferences.localOnly,
             includeBars: Preferences.includeBars
         )
+    }
+
+    // MARK: Chain list ("Local spots only")
+
+    /// Posted when a fresh chain list arrives, so lists on screen update.
+    static let chainsLoaded = Notification.Name("tablewhere.chainsLoaded")
+
+    /// In the App Group, so the widget, Siri and the iMessage extension get
+    /// the list the app downloaded.
+    private static var chainsFile: URL {
+        let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppConfig.appGroup)
+            ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        return folder.appendingPathComponent("fsq-chains.json")
+    }
+
+    static func saveChains(_ data: Data) { try? data.write(to: chainsFile, options: .atomic) }
+
+    /// Reads the saved list unless one is already loaded.
+    static func loadSavedChains() {
+        guard Chains.names.isEmpty, let data = try? Data(contentsOf: chainsFile),
+              let names = Chains.parse(data) else { return }
+        Chains.names = names
     }
 
     // MARK: Recent group sessions (newest first)

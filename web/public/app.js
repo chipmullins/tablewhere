@@ -7,9 +7,9 @@ import {
   getFirestore, doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, runTransaction, increment,
   writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine, normalize } from "./food-filters.js?v=47";
+import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine, normalize } from "./food-filters.js?v=48";
 import { findApplePlace, ensurePlaceDetail, showPlaceDetail } from "./place-card.js?v=1";
-import { foursquareNear, applyFoursquare, loadChains, isChain } from "./fsq-labels.js?v=4";
+import { foursquareNear, applyFoursquare, loadChains, isChain } from "./fsq-labels.js?v=5";
 import { meetTimeLabel, inputDate, inputTime } from "./meet-label.js?v=1";
 import * as OC from "./order-core.js?v=1";
 

@@ -103,24 +103,20 @@ actor CuisineTiles {
     }
 
     private func loadChains() async {
-        if Chains.names.isEmpty, let saved = try? Data(contentsOf: Self.chainsFile), let names = Chains.parse(saved) {
-            Chains.names = names
-        }
+        SharedCache.loadSavedChains()
         for candidate in bases {
             let request = URLRequest(url: candidate.appendingPathComponent("chains.json"), cachePolicy: .reloadIgnoringLocalCacheData)
             guard let (data, response) = try? await URLSession.shared.data(for: request),
                   (response as? HTTPURLResponse)?.statusCode == 200,
                   let names = Chains.parse(data), !names.isEmpty else { continue }
             Chains.names = names
-            try? data.write(to: Self.chainsFile, options: .atomic)
+            SharedCache.saveChains(data)
+            NotificationCenter.default.post(name: SharedCache.chainsLoaded, object: nil)
             log.info("chains: \(names.count) from \(candidate.host ?? "")")
             return
         }
+        log.error("chains.json didn't load: using the built-in chains")
         chainsStarted = false  // offline or not deployed yet: try again next search
-    }
-
-    private static var chainsFile: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("fsq-chains.json")
     }
 
     private static func fetchIndex(_ base: URL) async -> Index? {

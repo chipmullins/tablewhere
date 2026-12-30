@@ -6,8 +6,8 @@
 //
 // Tiles are fetched once per visit and only where the index says they exist,
 // so outside the covered area this costs one small request and does nothing.
-import { tilesFor, bestMatch, gridIndex, relabel, FAST_FOOD } from "./fsq-match.js?v=3";
-import { normalize, isKnownChain } from "./food-filters.js?v=47";
+import { tilesFor, bestMatch, gridIndex, relabel, FAST_FOOD } from "./fsq-match.js?v=4";
+import { chainKey, isBuiltInChain } from "./food-filters.js?v=48";
 
 // Its own site first; then the copy on this site (until that one exists).
 const BASES = ["https://tablewhere-cuisine.web.app/fsq/v1/", "/fsq/v1/"];
@@ -71,7 +71,8 @@ export function applyFoursquare(places, lookup) {
 }
 
 // "Local spots only": names at 10+ US places that share their own website
-// (chains.json, built with the tiles), plus the fast-food chains. Same rules
+// (chains.json, built with the tiles), plus the big chains built into
+// food-filters.js, so it works even when that file can't load. Same rules
 // as Chains in the apps.
 let chainNames = new Set();
 let chainsLoad;
@@ -84,7 +85,7 @@ export function loadChains() {
         const r = await fetch(`${base}chains.json`, { cache: "no-cache" });
         const data = r.ok ? await r.json() : null;
         if (data?.v === 1 && Array.isArray(data.names) && data.names.length) {
-          chainNames = new Set(data.names.map((n) => normalize(String(n))).filter((n) => n.length >= 3));
+          chainNames = new Set(data.names.map((n) => chainKey(n)).filter((n) => n.length >= 3));
           return;
         }
       } catch { /* try the next copy */ }
@@ -94,11 +95,11 @@ export function loadChains() {
   return chainsLoad;
 }
 
-/** A chain: a fast-food chain, or a listed name alone or followed by more words. */
+/** A chain: a built-in one, or a listed name alone or followed by more words. */
 export function isChain(name, list = chainNames) {
-  if (isKnownChain(name)) return true;
+  if (isBuiltInChain(name)) return true;
   if (!list.size) return false;
-  const words = normalize(name).split(" ").filter(Boolean);
+  const words = chainKey(name).split(" ").filter(Boolean);
   for (let count = words.length; count >= 1; count--) {
     const prefix = words.slice(0, count).join(" ");
     // One short word ("pho", "taco") is too general to call a prefix a chain.

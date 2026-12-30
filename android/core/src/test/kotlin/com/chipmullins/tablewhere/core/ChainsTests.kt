@@ -58,4 +58,13 @@ class ChainsTests {
             diet = DietFilter.NONE, noFastFood = true, localOnly = true, poolSize = 12)
         assertEquals(listOf("Local spot, like you asked", "Out of 12 places"), reasons.map { it.text })
     }
+
+    /** The big chains are built in, so they're out even with no chains.json. */
+    @Test fun builtInChainsNeedNoList() {
+        for (name in listOf("Chili's", "Chili’s Grill & Bar", "Chili‘s Grill & Bar", "CHILI'S GRILL AND BAR", "Applebee's Grill + Bar", "Olive Garden Italian Restaurant", "The Cheesecake Factory", "P.F. Chang's", "TGI Fridays", "Cracker Barrel Old Country Store", "O'Charley's Restaurant & Bar", "Chuy’s", "Starbucks", "McDonald's"))
+            assertTrue(name, Chains.isChain(name, emptySet()))
+        for (name in listOf("Chili Pepper Cantina", "Malone's", "Ramsey's Diner", "Village Inn Pizza", "Olive Tree Grill", "The Red Mile", "Carson's Food & Drink"))
+            assertFalse(name, Chains.isChain(name, emptySet()))
+        assertTrue(Chains.isChain("Café Rio Mexican Grill", setOf("cafe rio")))
+    }
 }

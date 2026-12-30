@@ -47,6 +47,10 @@ for (const [fn, want] of [["testCoffeeAndSweetsAreCaught", true], ["testRealMeal
   for (const name of names) check(f.isCoffeeOrSweets(name) === want, `isCoffeeOrSweets("${name}") should be ${want}`);
 }
 
+for (const m of src("ChainsTests.swift").matchAll(/XCTAssert(True|False)\(Chains\.isChain\("((?:[^"\\]|\\.)*)", in: \[\]\)\)/g)) {
+  check(f.isBuiltInChain(lit(m[2])) === (m[1] === "True"), `isBuiltInChain("${m[2]}") should be ${m[1]}`);
+}
+
 if (checks < 30) { failures++; console.error(`✗ only ${checks} checks ran; did the Swift tests move?`); }
 console.log(failures ? `${failures} of ${checks} checks failed` : `All ${checks} food-filter checks pass`);
 process.exit(failures ? 1 : 0);

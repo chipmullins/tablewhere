@@ -105,9 +105,10 @@ Ordering and page-building sites (Facebook, Toast, Square, Wix...) don't count
 as a shared website. The rules and an exceptions list are in `chains.mjs`.
 
 The apps match names the way they match fast food: a listed name alone or
-followed by more words ("Olive Garden Italian Restaurant"). The fast-food
-chain list always counts too, so the filter still works before `chains.json`
-loads.
+followed by more words ("Olive Garden Italian Restaurant"). The big
+chains are also built into the apps and the web page (`Chains.sitDown` in
+PickerCore, plus the fast-food and coffee lists), so the filter still works
+before `chains.json` loads or if it was never published.
 
 ## Monthly refresh (automatic)
 

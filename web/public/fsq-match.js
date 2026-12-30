@@ -3,7 +3,7 @@
 // match-rate test and the tile builder). Ported to Swift (PickerCore
 // CuisineMatch) and Kotlin (core CuisineMatch); keep the three in step.
 import { sameName, normalizeName } from "./place-card.js?v=1";
-import { isFastFood, isKnownChain, guessCuisine } from "./food-filters.js?v=47";
+import { isFastFood, isKnownChain, guessCuisine } from "./food-filters.js?v=48";
 
 /** Exact or prefix name matches count up to this far apart. */
 export const NAME_METERS = 150;

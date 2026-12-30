@@ -348,6 +348,19 @@ await test("Local spots only: chains from chains.json are ruled out, the line sa
   await context.close();
 });
 
+await test("Local spots only: the big chains are ruled out even when chains.json is missing", async () => {
+  const context = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  await context.route(/\/fsq\/v1\/chains\.json/, (r) => r.fulfill({ status: 404, body: "" }));
+  const old = { addedBy: "Old app", addedByID: "old" };
+  const options = [opt("Sora Ramen", near(0.002, 0.001)), opt("Chili’s Grill & Bar", near(0.003, 0), old)];
+  const { page, errors } = await openPlan(browser, base, { context, storage: named,
+    setup: setupScript({ places: basePlaces, session: { mode: "vote", options, groupFilters: { localOnly: true } } }) });
+  await page.waitForFunction(() => document.querySelectorAll("#options .ruled-out").length === 1);
+  assert((await page.textContent("#options .ruled-out")).includes("Chili’s"), "Chili's is ruled out");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
 await test("Bars: hidden nearby unless the organizer shows them; a name search finds one", async () => {
   const bar = P("West Sixth Taproom", near(0.002, 0.002), { pointOfInterestCategory: "Nightlife" });
   const club = P("Deja Vu Gentlemen's Club", near(0.003, 0.001), { pointOfInterestCategory: "Nightlife" });

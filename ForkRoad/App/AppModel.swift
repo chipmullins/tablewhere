@@ -128,6 +128,9 @@ final class AppModel {
     var localOnly: Bool = Preferences.localOnly {
         didSet { Preferences.localOnly = localOnly }
     }
+    /// Goes up when a fresh chain list loads. `rules` reads it, so lists
+    /// already on screen filter again.
+    private var chainsVersion = 0
     /// "Bars": show bars (off by default; see `Bars`). Shared with the iMessage extension.
     var includeBars: Bool = Preferences.includeBars {
         didSet { Preferences.includeBars = includeBars }
@@ -184,6 +187,9 @@ final class AppModel {
 
     init(searchService: PlaceSearching = MapKitPlaceSearch()) {
         self.searchService = searchService
+        NotificationCenter.default.addObserver(forName: SharedCache.chainsLoaded, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.chainsVersion += 1 }
+        }
         location.onUpdate = { [weak self] in
             // GPS updates don't matter while a chosen place is in use.
             guard let self, self.chosenLocation == nil else { return }
@@ -256,7 +262,8 @@ final class AppModel {
     /// The block/fast-food rules every screen applies.
     func rules(blockedPlaces: [BlockedPlace], blockedCategories: [BlockedCategory],
                recent: Set<String> = [], maxDistance: Double? = nil) -> Randomizer.Rules {
-        Randomizer.Rules(
+        _ = chainsVersion
+        return Randomizer.Rules(
             blockedPlaceIDs: Set(blockedPlaces.map(\.placeID)),
             blockedCategories: Set(blockedCategories.map(\.name)),
             recentPlaceIDs: recent,
