@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +68,7 @@ import com.chipmullins.tablewhere.ui.components.SleekButton
 import com.chipmullins.tablewhere.ui.components.SleekKind
 import com.chipmullins.tablewhere.ui.components.SleekRow
 import com.chipmullins.tablewhere.ui.lists.CustomPlaceForm
+import com.chipmullins.tablewhere.ui.theme.DialogSystemBars
 import com.chipmullins.tablewhere.ui.theme.Radius
 import com.chipmullins.tablewhere.ui.theme.T
 import com.chipmullins.tablewhere.ui.theme.TabBarClearance
@@ -100,6 +103,7 @@ data class DetailPick(
 fun PlaceDetailDialog(model: AppViewModel, place: Place, pick: DetailPick, onClose: () -> Unit) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        DialogSystemBars()
         PlaceDetail(model, place, onBack = onClose, pick = pick)
     }
 }
@@ -114,17 +118,17 @@ fun PlaceDetail(model: AppViewModel, place: Place, onBack: () -> Unit, pick: Det
     val hasAddress = record == null || !record.isCustom || record.hasExactLocation
     var blacklistChoice by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
-    var appleCard by remember { mutableStateOf(false) }
+    var appleCard by rememberSaveable { mutableStateOf(false) }
     // Your own places aren't in Apple Maps.
     val hasAppleCard = hasAddress && record?.isCustom != true && !place.id.startsWith("custom|")
-    var note by remember(record?.note) { mutableStateOf(record?.note ?: "") }
+    var note by rememberSaveable(record?.note) { mutableStateOf(record?.note ?: "") }
     val distance = if (place.distanceMeters > 0) place.distanceLabel else String.format(java.util.Locale.US, "%.1f mi", model.distanceMiles(place))
 
     LaunchedEffect(note) {
         if (record != null && note != record.note) { kotlinx.coroutines.delay(600); model.actions.setNote(place.id, note) }
     }
 
-    Column(Modifier.fillMaxSize().background(p.night).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(p.night).imePadding().verticalScroll(rememberScrollState())) {
         Box(Modifier.fillMaxWidth().height(300.dp)) {
             if (hasAddress) MapKitMap(Modifier.fillMaxSize(), MapRegion(place.latitude, place.longitude, 0.8),
                 listOf(MapPin(place.id, place.name, place.latitude, place.longitude)), interactive = false)

@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -78,6 +80,7 @@ import com.chipmullins.tablewhere.ui.components.SleekRow
 import com.chipmullins.tablewhere.ui.components.plural
 import com.chipmullins.tablewhere.ui.theme.Outfit
 import com.chipmullins.tablewhere.ui.theme.Radius
+import com.chipmullins.tablewhere.ui.theme.SaffronStatusBar
 import com.chipmullins.tablewhere.ui.theme.T
 import com.chipmullins.tablewhere.ui.theme.TabBarClearance
 import com.chipmullins.tablewhere.ui.theme.body
@@ -131,7 +134,11 @@ fun SpinResultScreen(
     BoxWithConstraints(Modifier.fillMaxSize().background(p.night)) {
         val screenHeight = maxHeight
         val headerHeight = (screenHeight * 0.44f).coerceIn(300.dp, 380.dp) + 40.dp
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        val headerBottom = with(LocalDensity.current) { (headerHeight - 60.dp).toPx() }
+        val headerShows by remember(headerBottom) { derivedStateOf { scroll.value < headerBottom } }
+        SaffronStatusBar(headerShows)
+        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
             // Header
             Box(Modifier.fillMaxWidth().height(headerHeight).background(p.saffron)) {
                 if (!result.isHome && !isTyped) {
@@ -170,7 +177,7 @@ fun SpinResultScreen(
                         ReasonPills(reasons, Modifier.padding(top = 2.dp))
                     }
                 }
-                if (dragX < -24 * androidx.compose.ui.platform.LocalDensity.current.density) {
+                if (dragX < -24 * LocalDensity.current.density) {
                     Text("Not tonight", style = body(13, FontWeight.Bold), color = p.onSaffron,
                         modifier = Modifier.align(Alignment.CenterEnd).padding(end = 20.dp))
                 }

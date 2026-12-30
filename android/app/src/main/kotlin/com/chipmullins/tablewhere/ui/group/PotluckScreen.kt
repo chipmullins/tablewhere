@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,6 +55,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -137,13 +141,13 @@ fun PotluckScreen(model: AppViewModel, nav: Navigator, live: LiveSession, state:
     var menu by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf<Prompt?>(null) }
     var spotsFor by remember { mutableStateOf<PotluckItem?>(null) }
-    var showExtra by remember { mutableStateOf(false) }
-    var showPeople by remember { mutableStateOf(false) }
-    var showDetails by remember { mutableStateOf(false) }
+    var showExtra by rememberSaveable { mutableStateOf(false) }
+    var showPeople by rememberSaveable { mutableStateOf(false) }
+    var showDetails by rememberSaveable { mutableStateOf(false) }
     var showLink by remember { mutableStateOf(false) }
     var confirmEnd by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
-    var nameDraft by remember { mutableStateOf("") }
+    var nameDraft by rememberSaveable { mutableStateOf("") }
     var afterName by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     LaunchedEffect(sessionId) { potluck.start() }
@@ -186,7 +190,7 @@ fun PotluckScreen(model: AppViewModel, nav: Navigator, live: LiveSession, state:
     }
 
     Box(Modifier.fillMaxSize().background(p.night)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
+        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).statusBarsPadding()
             .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = TabBarClearance + 110.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             // Top bar
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -357,8 +361,8 @@ fun PotluckScreen(model: AppViewModel, nav: Navigator, live: LiveSession, state:
             }
         }
 
-        // "Send everyone the plan" stays above the tab bar.
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(p.night.copy(alpha = 0f), p.night, p.night)))
+        // "Send everyone the plan" stays above the tab bar, and steps aside for the keyboard.
+        if (!WindowInsets.isImeVisible) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(p.night.copy(alpha = 0f), p.night, p.night)))
             .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = TabBarClearance + 4.dp)) {
             SleekButton("Send everyone the plan", kind = SleekKind.SAFFRON, height = 56.dp, icon = Icons.Rounded.Send) {
                 val stillNeeded = board.stillNeeded.map { if (it.isCategory) "${it.name} (${board.openSpots(it)} more)" else it.name }

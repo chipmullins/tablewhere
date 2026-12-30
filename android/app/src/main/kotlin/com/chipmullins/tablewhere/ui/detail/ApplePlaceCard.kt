@@ -37,6 +37,7 @@ import com.chipmullins.tablewhere.core.Place
 import com.chipmullins.tablewhere.maps.js
 import com.chipmullins.tablewhere.maps.loadMapKitPage
 import com.chipmullins.tablewhere.maps.logMap
+import com.chipmullins.tablewhere.ui.theme.DialogSystemBars
 import com.chipmullins.tablewhere.ui.theme.T
 import com.chipmullins.tablewhere.ui.theme.body
 
@@ -59,6 +60,7 @@ fun ApplePlaceCard(place: Place, onClose: () -> Unit) {
     val holder = remember { arrayOfNulls<WebView>(1) }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DialogSystemBars()
         Column(Modifier.fillMaxSize().background(p.night).statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {

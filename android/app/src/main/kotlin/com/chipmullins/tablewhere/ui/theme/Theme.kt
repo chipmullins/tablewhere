@@ -1,7 +1,9 @@
 package com.chipmullins.tablewhere.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -132,20 +134,36 @@ fun TablewhereTheme(appearance: Appearance = Appearance.SYSTEM, content: @Compos
         Appearance.DARK -> true
     }
     val palette = if (dark) DarkPalette else LightPalette
-    val scheme = if (dark) darkColorScheme(
-        primary = Saffron, onPrimary = OnSaffron, background = palette.night, surface = palette.surface,
-        onBackground = palette.text, onSurface = palette.text, surfaceVariant = palette.surfaceHigh,
-        onSurfaceVariant = palette.muted, outline = palette.hairline, error = palette.danger,
-    ) else lightColorScheme(
-        primary = palette.ink, onPrimary = Color.White, background = palette.night, surface = palette.surface,
-        onBackground = palette.text, onSurface = palette.text, surfaceVariant = palette.surfaceHigh,
-        onSurfaceVariant = palette.muted, outline = palette.hairline, error = palette.danger,
+    // Every role is set: anything left out falls back to Material's own lavender
+    // (menus, the date and time pickers, switches).
+    val menu = if (dark) palette.surfaceHigh else palette.surface
+    val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+        primary = palette.primaryFill, onPrimary = palette.onPrimary,
+        primaryContainer = palette.accentSoft, onPrimaryContainer = palette.accentText,
+        inversePrimary = Saffron,
         secondary = Saffron, onSecondary = OnSaffron,
+        secondaryContainer = palette.accentSoft, onSecondaryContainer = palette.accentText,
+        tertiary = palette.accentText, onTertiary = palette.surface,
+        tertiaryContainer = palette.accentSoft, onTertiaryContainer = palette.accentText,
+        background = palette.night, onBackground = palette.text,
+        surface = palette.surface, onSurface = palette.text,
+        surfaceVariant = palette.surfaceHigh, onSurfaceVariant = palette.muted,
+        surfaceTint = palette.surface,
+        inverseSurface = palette.ink, inverseOnSurface = Color.White,
+        error = palette.danger, onError = palette.surface,
+        errorContainer = palette.surfaceHigh, onErrorContainer = palette.danger,
+        outline = palette.hairline, outlineVariant = palette.hairline,
+        surfaceBright = palette.surface, surfaceDim = palette.surfaceHigh,
+        surfaceContainerLowest = palette.surface, surfaceContainerLow = palette.surface,
+        surfaceContainer = menu, surfaceContainerHigh = palette.surface, surfaceContainerHighest = palette.surfaceHigh,
     )
     CompositionLocalProvider(LocalPalette provides palette) {
-        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography.copy(
+        MaterialTheme(colorScheme = scheme, shapes = Shapes(extraSmall = RoundedCornerShape(Radius.small)), typography = MaterialTheme.typography.copy(
             bodyLarge = body(16), bodyMedium = body(14), bodySmall = body(12),
             titleLarge = display(22), titleMedium = body(16, FontWeight.Bold), labelLarge = body(14, FontWeight.SemiBold),
+            // Dialog titles, and the date and time pickers' big numbers.
+            headlineSmall = display(22), headlineLarge = display(30), displayLarge = display(48), displayMedium = display(44),
+            labelMedium = body(12, FontWeight.SemiBold), labelSmall = body(11, FontWeight.SemiBold), titleSmall = body(14, FontWeight.SemiBold),
         ), content = content)
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -90,7 +91,7 @@ fun SettingsScreen(model: AppViewModel, nav: Navigator) {
     }
     fun deviceChanged() = scope.launch { GroupService.saveDeviceEverywhere() }
 
-    Column(Modifier.fillMaxSize().background(p.night).verticalScroll(rememberScrollState()).statusBarsPadding()
+    Column(Modifier.fillMaxSize().background(p.night).imePadding().verticalScroll(rememberScrollState()).statusBarsPadding()
         .padding(horizontal = 24.dp).padding(top = 8.dp, bottom = TabBarClearance + 32.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         RoundIconButton("Back", Icons.AutoMirrored.Rounded.ArrowBack) { name.trim().ifEmpty { null }?.let { prefs.displayName.value = it }; nav.pop() }
         ScreenTitle("Settings")

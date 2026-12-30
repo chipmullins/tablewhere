@@ -3,7 +3,10 @@ package com.chipmullins.tablewhere.ui.group
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -15,6 +18,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
@@ -120,10 +124,10 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
     val live = remember(sessionId) { LiveSession(sessionId) }
     val state by live.state.collectAsState()
     val myName by model.prefs.displayName.state.collectAsState()
-    var nameDraft by remember { mutableStateOf("") }
+    var nameDraft by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var picking by remember { mutableStateOf(false) }
-    var pickingTime by remember { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var pickingTime by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     var reveal by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
@@ -169,7 +173,7 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
     }
 
     Box(Modifier.fillMaxSize().background(p.night)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
+        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).statusBarsPadding()
             .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = TabBarClearance + 110.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             val s = state.session
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -223,7 +227,8 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
             }
         }
         // "Send everyone the plan" stays above the tab bar, like iOS.
-        state.session?.takeIf { it.status == GroupStatus.DECIDED && it.winner != null }?.let { ds ->
+        // It steps aside for the keyboard, so the note has room.
+        state.session?.takeIf { it.status == GroupStatus.DECIDED && it.winner != null && !WindowInsets.isImeVisible }?.let { ds ->
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(listOf(p.night.copy(alpha = 0f), p.night, p.night)))
                 .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = TabBarClearance + 4.dp)) {
@@ -548,7 +553,7 @@ private fun PlanButton(title: String, icon: androidx.compose.ui.graphics.vector.
 private fun NoteSection(s: GroupSession, onSave: (String) -> Unit) {
     val p = T
     val focus = LocalFocusManager.current
-    var draft by remember(s.id) { mutableStateOf(s.trimmedNote ?: "") }
+    var draft by rememberSaveable(s.id) { mutableStateOf(s.trimmedNote ?: "") }
     val dirty = draft.trim() != (s.trimmedNote ?: "")
     fun save() { focus.clearFocus(); onSave(draft) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

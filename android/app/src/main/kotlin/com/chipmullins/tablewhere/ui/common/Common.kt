@@ -163,11 +163,12 @@ fun Sheet(title: String?, onDismiss: () -> Unit, full: Boolean = false, content:
 fun ToggleRow(title: String, checked: Boolean, subtitle: String? = null, onChange: (Boolean) -> Unit) {
     val p = T
     Row(Modifier.fillMaxWidth().clickable(role = Role.Switch) { onChange(!checked) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = body(16, FontWeight.SemiBold), color = p.text)
             if (subtitle != null) Text(subtitle, style = body(13), color = p.muted)
         }
-        Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = p.saffron, checkedThumbColor = p.onSaffron))
+        Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = p.saffron, checkedThumbColor = p.onSaffron,
+            uncheckedTrackColor = p.track, uncheckedThumbColor = if (p.isDark) p.muted else Color.White, uncheckedBorderColor = Color.Transparent))
     }
 }
 

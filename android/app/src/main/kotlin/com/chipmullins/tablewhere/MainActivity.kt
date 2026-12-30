@@ -20,6 +20,7 @@ import com.chipmullins.tablewhere.ui.AppViewModel
 import com.chipmullins.tablewhere.ui.RootScreen
 import com.chipmullins.tablewhere.ui.SpinSource
 import com.chipmullins.tablewhere.ui.theme.Appearance
+import com.chipmullins.tablewhere.ui.theme.SystemBars
 import com.chipmullins.tablewhere.ui.theme.TablewhereTheme
 
 class MainActivity : ComponentActivity() {
@@ -28,17 +29,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        // SystemBars() takes over once the app's own appearance is known.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.auto(0x00000000, 0x00000000))
         // The app draws its own light and dark palettes. Never let Android's
         // force dark (or Android 16's "Expanded" dark theme) recolor it on top:
         // that turned the saffron tab and switches gray. The window picks this
         // up from the splash theme, so turn it off here too.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.decorView.isForceDarkAllowed = false
-        handle(intent)
+        // Not again after a rotation: the screen it opened is still there.
+        if (savedInstanceState == null) handle(intent)
         setContent {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) LocalView.current.isForceDarkAllowed = false
             val appearance by Prefs.get(this).appearance.state.collectAsState()
-            TablewhereTheme(Appearance.fromId(appearance)) { RootScreen(model) }
+            TablewhereTheme(Appearance.fromId(appearance)) {
+                SystemBars()
+                RootScreen(model)
+            }
         }
     }
 

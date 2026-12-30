@@ -3,11 +3,23 @@ package com.chipmullins.tablewhere.ui.group
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -36,7 +48,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chipmullins.tablewhere.core.GroupArea
 import com.chipmullins.tablewhere.core.GroupFilters
@@ -50,28 +66,31 @@ import com.chipmullins.tablewhere.group.GroupService
 import com.chipmullins.tablewhere.ui.AppViewModel
 import com.chipmullins.tablewhere.ui.Navigator
 import com.chipmullins.tablewhere.ui.Route
+import com.chipmullins.tablewhere.ui.common.DraftItemsSaver
 import com.chipmullins.tablewhere.ui.common.PlaceRow
+import com.chipmullins.tablewhere.ui.common.PlaceStateListSaver
+import com.chipmullins.tablewhere.ui.common.PlacesSaver
 import com.chipmullins.tablewhere.ui.common.SleekField
 import com.chipmullins.tablewhere.ui.common.ToggleRow
+import com.chipmullins.tablewhere.ui.common.enumSaver
 import com.chipmullins.tablewhere.ui.components.Card
 import com.chipmullins.tablewhere.ui.components.Chip
 import com.chipmullins.tablewhere.ui.components.RoundIconButton
 import com.chipmullins.tablewhere.ui.components.ScreenTitle
 import com.chipmullins.tablewhere.ui.components.SectionLabel
-import com.chipmullins.tablewhere.ui.components.SleekButton
-import com.chipmullins.tablewhere.ui.components.SleekKind
 import com.chipmullins.tablewhere.ui.components.SleekRow
-import com.chipmullins.tablewhere.ui.components.SleekSegmented
+import com.chipmullins.tablewhere.ui.components.plural
+import com.chipmullins.tablewhere.ui.components.pressable
 import com.chipmullins.tablewhere.ui.theme.T
-import com.chipmullins.tablewhere.ui.theme.TabBarClearance
 import com.chipmullins.tablewhere.ui.theme.body
+import com.chipmullins.tablewhere.ui.theme.display
 import com.chipmullins.tablewhere.util.PlaceLinks
 import kotlinx.coroutines.launch
 import java.time.Instant
 
 /**
  * New group plan (CreateGroupView.swift): Vote, Spin our picks, Surprise us,
- * I'll pick. Group filters, how many are eating, a date & time, a note, and
+ * I'll pick, Order together, Potluck. Group filters, how many are eating, a date & time, a note, and
  * for I'll pick: who's coming and a reply-by time.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -80,43 +99,46 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
     val p = T
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var mode by remember { mutableStateOf(if (startPlace != null) SetupMode.PLAN else CreateDefaults.mode) }
-    var title by remember { mutableStateOf("") }
-    val places = remember { mutableStateListOf<Place>().apply { startPlace?.let { add(it) } } }
-    var meetTime by remember { mutableStateOf<Instant?>(null) }
-    var note by remember { mutableStateOf("") }
-    var closes by remember { mutableStateOf<Int?>(null) }
-    var noFast by remember { mutableStateOf(false) }
-    var noSweets by remember { mutableStateOf(false) }
-    var localOnly by remember { mutableStateOf(false) }
-    var bars by remember { mutableStateOf(false) }
-    var maxMiles by remember { mutableStateOf<Int?>(null) }
-    var expected by remember { mutableStateOf<Int?>(null) }
-    var asksRsvp by remember { mutableStateOf(false) }
-    var rsvpBy by remember { mutableStateOf<Instant?>(null) }
-    var picking by remember { mutableStateOf(false) }
-    var pickingTime by remember { mutableStateOf(false) }
-    var pickingRsvp by remember { mutableStateOf(false) }
-    var surprise by remember { mutableStateOf<List<Place>?>(null) }
+    // Everything here survives a rotation, so a half-filled plan is never lost.
+    var mode by rememberSaveable(stateSaver = enumSaver()) { mutableStateOf(if (startPlace != null) SetupMode.PLAN else SetupMode.VOTE) }
+    // Until you pick how to decide, the choices are a full list; after, they shrink to chips.
+    var modeChosen by rememberSaveable { mutableStateOf(startPlace != null) }
+    var title by rememberSaveable { mutableStateOf("") }
+    val places = rememberSaveable(saver = PlaceStateListSaver) { mutableStateListOf<Place>().apply { startPlace?.let { add(it) } } }
+    var meetTime by rememberSaveable { mutableStateOf<Instant?>(null) }
+    var note by rememberSaveable { mutableStateOf("") }
+    var closes by rememberSaveable { mutableStateOf<Int?>(null) }
+    var noFast by rememberSaveable { mutableStateOf(false) }
+    var noSweets by rememberSaveable { mutableStateOf(false) }
+    var localOnly by rememberSaveable { mutableStateOf(false) }
+    var bars by rememberSaveable { mutableStateOf(false) }
+    var maxMiles by rememberSaveable { mutableStateOf<Int?>(null) }
+    var expected by rememberSaveable { mutableStateOf<Int?>(null) }
+    var asksRsvp by rememberSaveable { mutableStateOf(false) }
+    var rsvpBy by rememberSaveable { mutableStateOf<Instant?>(null) }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var pickingTime by rememberSaveable { mutableStateOf(false) }
+    var pickingRsvp by rememberSaveable { mutableStateOf(false) }
+    var surprise by rememberSaveable(stateSaver = PlacesSaver) { mutableStateOf<List<Place>?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var name by remember { mutableStateOf(model.prefs.displayName.value ?: "") }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    var name by rememberSaveable { mutableStateOf(model.prefs.displayName.value ?: "") }
     // Potluck: the list (name to spots), where, and extras.
-    val potluckItems = remember { mutableStateListOf<Pair<String, Int>>() }
-    var newItem by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
-    var allowsExtras by remember { mutableStateOf(true) }
+    val potluckItems = rememberSaveable(saver = DraftItemsSaver) { mutableStateListOf<Pair<String, Int>>() }
+    var newItem by rememberSaveable { mutableStateOf("") }
+    var address by rememberSaveable { mutableStateOf("") }
+    var allowsExtras by rememberSaveable { mutableStateOf(true) }
     val isPotluck = mode == SetupMode.POTLUCK
     // Order together: when orders close, pickup or delivery, and how friends pay you back.
     val isOrder = mode == SetupMode.ORDER
-    var orderBy by remember { mutableStateOf<Instant?>(Instant.now().plusSeconds(45 * 60)) }
-    var pickingOrderBy by remember { mutableStateOf(false) }
-    var kind by remember { mutableStateOf(com.chipmullins.tablewhere.core.PickupKind.PICKUP) }
-    var covered by remember { mutableStateOf(false) }
-    var venmo by remember { mutableStateOf(model.prefs.orderVenmo.value ?: "") }
-    var cashApp by remember { mutableStateOf(model.prefs.orderCashApp.value ?: "") }
-    val badHandle = !covered && (venmo.isNotBlank() && com.chipmullins.tablewhere.core.PayLinks.cleanHandle(venmo, '@') == null) ||
-        (cashApp.isNotBlank() && com.chipmullins.tablewhere.core.PayLinks.cleanHandle(cashApp, '$') == null)
+    var orderBy by rememberSaveable { mutableStateOf<Instant?>(Instant.now().plusSeconds(45 * 60)) }
+    var pickingOrderBy by rememberSaveable { mutableStateOf(false) }
+    var kind by rememberSaveable(stateSaver = enumSaver()) { mutableStateOf(com.chipmullins.tablewhere.core.PickupKind.PICKUP) }
+    var covered by rememberSaveable { mutableStateOf(false) }
+    var venmo by rememberSaveable { mutableStateOf(model.prefs.orderVenmo.value ?: "") }
+    var cashApp by rememberSaveable { mutableStateOf(model.prefs.orderCashApp.value ?: "") }
+    val badHandle = !covered && ((venmo.isNotBlank() && com.chipmullins.tablewhere.core.PayLinks.cleanHandle(venmo, '@') == null) ||
+        (cashApp.isNotBlank() && com.chipmullins.tablewhere.core.PayLinks.cleanHandle(cashApp, '$') == null))
     fun addPotluckItem(text: String) {
         val clean = com.chipmullins.tablewhere.core.PotluckItem.cleanName(text)
         newItem = ""
@@ -127,7 +149,7 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
     val area = GroupArea(model.locationName, model.center.first, model.center.second)
 
     // Surprise us: up to 12 random places nearby.
-    LaunchedEffect(mode) {
+    LaunchedEffect(mode, surprise == null) {
         if (mode != SetupMode.SURPRISE || surprise != null) return@LaunchedEffect
         val near = runCatching { model.search.nearby(area.latitude, area.longitude, maxOf(model.radiusMeters, 2 * Place.METERS_PER_MILE), emptySet(), com.chipmullins.tablewhere.core.DietFilter.NONE) }
             .getOrDefault(emptyList())
@@ -136,30 +158,118 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
 
     val maxPlaces = when (mode) { SetupMode.VOTE -> GroupMode.MAX_STARTING_VOTE_OPTIONS; SetupMode.SURPRISE, SetupMode.POTLUCK -> 0; else -> 1 }
     val filters = GroupFilters(noFast, noSweets, localOnly, bars, maxMiles).takeIf { mode == SetupMode.VOTE || mode == SetupMode.SPIN }
-    val ready = name.isNotBlank() && when (mode) {
-        SetupMode.VOTE -> places.size >= 2
-        SetupMode.SPIN -> places.size == 1
-        SetupMode.SURPRISE -> (surprise?.size ?: 0) >= 2
-        SetupMode.PLAN -> places.size == 1 && meetTime != null
-        SetupMode.POTLUCK -> meetTime != null
-        SetupMode.ORDER -> places.size == 1 && !badHandle && (orderBy?.isAfter(Instant.now().plusSeconds(60)) ?: true)
+    // Your own places that the filters you turned on don't allow. The distance
+    // limit covers a spin's every pick; a vote's organizer sets the list.
+    val breaking = if (filters == null) emptyList() else places.filter {
+        filters.rule(it.name, it.category) != null ||
+            (mode == SetupMode.SPIN && filters.distanceRule(it.latitude, it.longitude, area) != null)
     }
 
-    Column(Modifier.fillMaxSize().background(p.night).verticalScroll(rememberScrollState()).statusBarsPadding().imePadding()
-        .padding(horizontal = 24.dp).padding(top = 8.dp, bottom = TabBarClearance + 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        RoundIconButton("Back to Group", Icons.AutoMirrored.Rounded.ArrowBack) { nav.pop() }
-        ScreenTitle("New group plan", eyebrow = "How do you want to decide?")
-        // Five ways to plan: chips that wrap (a segmented control can't fit them).
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SetupMode.entries.forEach { m ->
-                Chip(m.title, mode == m) {
-                    mode = m
-                    val keep = when (m) { SetupMode.VOTE -> GroupMode.MAX_STARTING_VOTE_OPTIONS; SetupMode.SURPRISE, SetupMode.POTLUCK -> 0; else -> 1 }
-                    while (places.size > keep) places.removeAt(places.lastIndex)
-                }
+    // What's missing, if anything. The bottom bar says it, so a grey button always has a reason.
+    val now = Instant.now()
+    val timePassed = !isOrder && meetTime?.isAfter(now) == false
+    val missing: String? = when {
+        timePassed -> "Pick a time that hasn’t passed"
+        breaking.isNotEmpty() -> "A place doesn’t fit your group filters"
+        else -> when (mode) {
+            SetupMode.VOTE -> if (places.size < 2) "Add at least 2 places" else null
+            SetupMode.SPIN -> if (places.isEmpty()) "Choose your pick to start" else null
+            SetupMode.SURPRISE -> if (surprise == null) "Finding places nearby…"
+                else if (surprise.orEmpty().size < 2) "Need 2+ places nearby. Try a bigger radius." else null
+            SetupMode.PLAN -> if (places.isEmpty()) "Choose the place to send the plan" else if (meetTime == null) "Set a date & time" else null
+            SetupMode.POTLUCK -> if (meetTime == null) "Set a date & time" else null
+            SetupMode.ORDER -> when {
+                places.isEmpty() -> "Choose where you’re ordering from"
+                orderBy?.isAfter(now.plusSeconds(60)) == false -> "Pick an order-by time that hasn’t passed"
+                badHandle -> "Check your Venmo or Cash App"
+                else -> null
             }
         }
-        Text(mode.subtitle, style = body(14), color = p.muted)
+    } ?: if (name.isBlank()) "Add your name so friends know who’s asking" else null
+    val status = missing ?: when (mode) {
+        SetupMode.VOTE -> "${places.size} places to vote on"
+        SetupMode.SPIN -> "Your pick: ${places.first().name}"
+        SetupMode.SURPRISE -> "${surprise.orEmpty().size} places on the wheel"
+        SetupMode.PLAN -> "${places.first().name} · ${meetTime?.let { MeetTimes.label(it) }}"
+        SetupMode.POTLUCK -> (if (potluckItems.isEmpty()) "" else "${plural(potluckItems.size, "thing")} on the list · ") + meetTime?.let { MeetTimes.label(it) }
+        SetupMode.ORDER -> places.first().name + (orderBy?.let { " · orders close ${MeetTimes.label(it)}" } ?: "")
+    }
+    fun choose(m: SetupMode) {
+        mode = m
+        modeChosen = true
+        val keep = when (m) { SetupMode.VOTE -> GroupMode.MAX_STARTING_VOTE_OPTIONS; SetupMode.SURPRISE, SetupMode.POTLUCK -> 0; else -> 1 }
+        while (places.size > keep) places.removeAt(places.lastIndex)
+    }
+
+    fun create() {
+        busy = true; error = null
+        val display = name.trim()
+        model.prefs.displayName.value = display
+        scope.launch {
+            if (isOrder) {
+                try {
+                    model.prefs.orderVenmo.value = venmo.trim().ifEmpty { null }
+                    model.prefs.orderCashApp.value = cashApp.trim().ifEmpty { null }
+                    val s = com.chipmullins.tablewhere.group.OrderService.create(
+                        title = title.trim().ifEmpty { GroupMode.ORDER.defaultTitle },
+                        option = GroupOption(places.first(), display), orderBy = orderBy, kind = kind, covered = covered,
+                        venmo = venmo, cashApp = cashApp, note = note, displayName = display,
+                    )
+                    nav.replace(Route.Lobby(s.id))
+                    PlaceLinks.share(context, "Ordering from ${places.first().name}! Add what you want here, or in Tablewhere with code ${com.chipmullins.tablewhere.core.JoinCode.display(s.joinCode)}.\n${GroupService.link(s.id)}")
+                } catch (e: Exception) { error = GroupService.message(e); busy = false }
+                return@launch
+            }
+            if (isPotluck) {
+                // Something typed but not added yet still counts.
+                if (newItem.isNotBlank()) addPotluckItem(newItem)
+                try {
+                    val s = GroupService.createPotluck(
+                        title = title.trim().ifEmpty { GroupMode.POTLUCK.defaultTitle }, meetTime = meetTime ?: return@launch,
+                        address = address, note = note, allowsExtras = allowsExtras || potluckItems.isEmpty(),
+                        items = potluckItems.toList(), displayName = display,
+                    )
+                    nav.replace(Route.Lobby(s.id))
+                    PlaceLinks.sharePotluckInvite(context, s)
+                } catch (e: Exception) { error = GroupService.message(e); busy = false }
+                return@launch
+            }
+            try {
+                val opts = (if (mode == SetupMode.SURPRISE) surprise.orEmpty() else places).map { GroupOption(it, display) }
+                val s = GroupService.createSession(
+                    title = title.trim().ifEmpty { mode.mode.defaultTitle }, mode = mode.mode, options = opts,
+                    closesInMinutes = if (mode == SetupMode.VOTE) closes else null, displayName = display, area = area,
+                    meetTime = meetTime, note = note, asksRsvp = asksRsvp, rsvpBy = rsvpBy, surprise = mode.surprise,
+                    expectedCount = expected, groupFilters = filters,
+                )
+                nav.replace(Route.Lobby(s.id))
+                PlaceLinks.shareInvite(context, s.id, s.title, s.joinCode)
+            } catch (e: Exception) { error = GroupService.message(e); busy = false }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(p.night).imePadding()) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).statusBarsPadding()
+        .padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        RoundIconButton("Back to Group", Icons.AutoMirrored.Rounded.ArrowBack) { nav.pop() }
+        ScreenTitle("New group plan")
+        if (!modeChosen) {
+            SectionLabel("What are you planning?")
+            Card(padding = PaddingValues(vertical = 4.dp)) {
+                Column {
+                    SetupMode.entries.forEachIndexed { i, m ->
+                        if (i > 0) Box(Modifier.padding(start = 64.dp).fillMaxWidth().height(1.dp).background(p.hairline))
+                        SetupModeRow(m) { choose(m) }
+                    }
+                }
+            }
+            return@Column
+        }
+        // Wrapped, not scrolled, so every choice (and which one is on) is in view.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SetupMode.chips.forEach { m -> ModeChip(m, mode == m) { choose(m) } }
+        }
+        Text(mode.subtitle, style = body(13), color = p.muted)
 
         if (model.prefs.displayName.value.isNullOrBlank()) {
             SectionLabel("What should friends call you?")
@@ -209,7 +319,7 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
                 else if (list.size < 2) Text("Need 2+ places nearby. Try a bigger radius.", style = body(14), color = p.danger)
                 else {
                     Text("${list.size} places nearby: ${list.take(4).joinToString(", ") { it.name }}${if (list.size > 4) "…" else ""}", style = body(14), color = p.text)
-                    Row(Modifier.clickable { surprise = null; mode = SetupMode.SURPRISE }.padding(vertical = 6.dp)) {
+                    Row(Modifier.clickable { surprise = null }.padding(vertical = 6.dp)) {
                         Icon(Icons.Rounded.Shuffle, null, tint = p.accentText); Text("  Shuffle", style = body(14, FontWeight.Bold), color = p.accentText)
                     }
                 }
@@ -228,7 +338,6 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
                     SetupMode.ORDER -> "Choose the restaurant"
                     else -> "Choose the place"
                 }) { picking = true }
-                if (mode == SetupMode.VOTE && places.size < 2) Text("Add at least 2 places", style = body(13), color = p.muted)
             }
         }
 
@@ -295,7 +404,8 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
                     }
                     Text(if (mode == SetupMode.SPIN) "Of ${area.name}, for everyone’s pick." else "Of ${area.name}, for friends’ suggestions.",
                         style = body(13), color = p.muted)
-                    Text("Friends can’t add places that break these. You can change them while it’s open.", style = body(13), color = p.muted)
+                    if (breaking.isNotEmpty()) Text("${breaking.first().name} doesn’t fit these filters. Remove it or turn the filter off.", style = body(13), color = p.danger)
+                    else Text("Friends can’t add places that break these. You can change them while it’s open.", style = body(13), color = p.muted)
                 }
             }
             SectionLabel("How many are eating?")
@@ -319,55 +429,8 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
             subtitle = "Once friends join, you can make up to ${GroupSession.MAX_CO_HOSTS} of them co-organizers from Who’s coming.", showsChevron = false)
 
         error?.let { Text(it, style = body(14), color = p.danger) }
-        SleekButton(if (busy) "Starting…" else when (mode) {
-            SetupMode.VOTE -> "Start the vote"; SetupMode.SPIN -> "Start the spin"; SetupMode.SURPRISE -> "Start the wheel"; SetupMode.PLAN -> "Send the plan"
-            SetupMode.POTLUCK -> "Start the potluck"; SetupMode.ORDER -> "Create & invite"
-        }, kind = SleekKind.SAFFRON, enabled = ready && !busy) {
-            busy = true; error = null
-            val display = name.trim()
-            model.prefs.displayName.value = display
-            scope.launch {
-                if (isOrder) {
-                    try {
-                        model.prefs.orderVenmo.value = venmo.trim().ifEmpty { null }
-                        model.prefs.orderCashApp.value = cashApp.trim().ifEmpty { null }
-                        val s = com.chipmullins.tablewhere.group.OrderService.create(
-                            title = title.trim().ifEmpty { GroupMode.ORDER.defaultTitle },
-                            option = GroupOption(places.first(), display), orderBy = orderBy, kind = kind, covered = covered,
-                            venmo = venmo, cashApp = cashApp, note = note, displayName = display,
-                        )
-                        nav.replace(Route.Lobby(s.id))
-                        PlaceLinks.share(context, "Ordering from ${places.first().name}! Add what you want here, or in Tablewhere with code ${com.chipmullins.tablewhere.core.JoinCode.display(s.joinCode)}.\n${GroupService.link(s.id)}")
-                    } catch (e: Exception) { error = GroupService.message(e); busy = false }
-                    return@launch
-                }
-                if (isPotluck) {
-                    // Something typed but not added yet still counts.
-                    if (newItem.isNotBlank()) addPotluckItem(newItem)
-                    try {
-                        val s = GroupService.createPotluck(
-                            title = title.trim().ifEmpty { GroupMode.POTLUCK.defaultTitle }, meetTime = meetTime ?: return@launch,
-                            address = address, note = note, allowsExtras = allowsExtras || potluckItems.isEmpty(),
-                            items = potluckItems.toList(), displayName = display,
-                        )
-                        nav.replace(Route.Lobby(s.id))
-                        PlaceLinks.sharePotluckInvite(context, s)
-                    } catch (e: Exception) { error = GroupService.message(e); busy = false }
-                    return@launch
-                }
-                try {
-                    val opts = (if (mode == SetupMode.SURPRISE) surprise.orEmpty() else places).map { GroupOption(it, display) }
-                    val s = GroupService.createSession(
-                        title = title.trim().ifEmpty { mode.mode.defaultTitle }, mode = mode.mode, options = opts,
-                        closesInMinutes = if (mode == SetupMode.VOTE) closes else null, displayName = display, area = area,
-                        meetTime = meetTime, note = note, asksRsvp = asksRsvp, rsvpBy = rsvpBy, surprise = mode.surprise,
-                        expectedCount = expected, groupFilters = filters,
-                    )
-                    nav.replace(Route.Lobby(s.id))
-                    PlaceLinks.shareInvite(context, s.id, s.title, s.joinCode)
-                } catch (e: Exception) { error = GroupService.message(e); busy = false }
-            }
-        }
+    }
+    if (modeChosen) StartBar(status, if (busy) "Starting…" else mode.startTitle, enabled = missing == null && !busy) { create() }
     }
 
     if (picking) GroupPlacePicker(model, when (mode) { SetupMode.VOTE -> "Add places"; SetupMode.SPIN -> "Choose your pick"; else -> "Choose the place" },
@@ -380,6 +443,50 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
     if (pickingTime) MeetTimePicker(meetTime, { meetTime = it }, { pickingTime = false })
     if (pickingOrderBy) MeetTimePicker(orderBy, { orderBy = it }, { pickingOrderBy = false })
     if (pickingRsvp) MeetTimePicker(rsvpBy, { rsvpBy = it }, { pickingRsvp = false })
+}
+
+/** One way to plan, as a row: icon, name, and what it means. */
+@Composable
+private fun SetupModeRow(mode: SetupMode, onClick: () -> Unit) {
+    val p = T
+    Row(Modifier.fillMaxWidth().pressable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(p.accentSoft), contentAlignment = Alignment.Center) {
+            Icon(mode.icon, null, tint = p.accentText, modifier = Modifier.size(19.dp))
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(mode.title, style = body(16, FontWeight.SemiBold), color = p.text)
+            Text(mode.subtitle, style = body(13), color = p.muted)
+        }
+        Icon(Icons.Rounded.RadioButtonUnchecked, null, tint = p.muted.copy(alpha = 0.4f), modifier = Modifier.size(22.dp))
+    }
+}
+
+/** A way to plan as a chip, once you've chosen one (tap another to switch). */
+@Composable
+private fun ModeChip(mode: SetupMode, on: Boolean, onClick: () -> Unit) {
+    val p = T
+    val ink = if (on) p.onSaffron else p.text
+    Row(Modifier.heightIn(min = 40.dp).clip(CircleShape).background(if (on) p.saffron else p.surfaceHigh)
+        .pressable(role = Role.RadioButton, onClick = onClick).semantics { selected = on }.padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(mode.icon, null, tint = ink, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(mode.title, style = body(14, FontWeight.SemiBold), color = ink)
+    }
+}
+
+/** Pinned at the bottom: where things stand, and Start (greyed out, with the reason, until ready). */
+@Composable
+private fun StartBar(status: String, title: String, enabled: Boolean, onStart: () -> Unit) {
+    val p = T
+    Column(Modifier.fillMaxWidth().background(p.night).navigationBarsPadding().padding(horizontal = 24.dp).padding(top = 10.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(status, style = body(13, FontWeight.SemiBold), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(18.dp)).background(if (enabled) p.saffron else p.surfaceHigh)
+            .pressable(enabled, onClick = onStart), contentAlignment = Alignment.Center) {
+            Text(title, style = display(17), color = if (enabled) p.onSaffron else p.muted)
+        }
+    }
 }
 
 /** A line on a new potluck's list, with the tucked-away ×1 (tap it to let several people each bring one). */

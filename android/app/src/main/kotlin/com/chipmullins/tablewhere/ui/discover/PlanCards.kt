@@ -42,8 +42,6 @@ import com.chipmullins.tablewhere.ui.Route
 import com.chipmullins.tablewhere.ui.common.Hint
 import com.chipmullins.tablewhere.ui.components.plural
 import com.chipmullins.tablewhere.ui.components.pressable
-import com.chipmullins.tablewhere.ui.group.CreateDefaults
-import com.chipmullins.tablewhere.ui.group.SetupMode
 import com.chipmullins.tablewhere.ui.theme.Radius
 import com.chipmullins.tablewhere.ui.theme.T
 import com.chipmullins.tablewhere.ui.theme.body
@@ -150,7 +148,6 @@ fun PlanWithFriendsCard(model: AppViewModel, nav: Navigator) {
                 .pressable {
                     model.prefs.dismissHint(Hint.DISCOVER_PLAN.id)
                     dismissed = true
-                    CreateDefaults.mode = SetupMode.VOTE
                     nav.push(Route.CreateGroup())
                 }
                 .padding(vertical = 10.dp),

@@ -43,6 +43,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.chipmullins.tablewhere.core.Place
+import com.chipmullins.tablewhere.data.Prefs
 import com.chipmullins.tablewhere.data.UndoCenter
 import com.chipmullins.tablewhere.data.Visit
 import com.chipmullins.tablewhere.ui.components.pressable
@@ -79,8 +83,10 @@ import com.chipmullins.tablewhere.ui.theme.T
 import com.chipmullins.tablewhere.ui.theme.TabBarClearance
 import com.chipmullins.tablewhere.ui.theme.body
 import com.chipmullins.tablewhere.util.VisitFollowUp
+import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /** Screens pushed over a tab (iOS NavigationStack destinations and full-screen covers). */
 sealed interface Route {
@@ -93,17 +99,54 @@ sealed interface Route {
 
 /** Lets any screen push a route or go back. */
 class Navigator {
-    val stack = mutableStateListOf<Route>()
-    fun push(r: Route) { stack.add(r) }
+    /** A pushed screen. [key] names its saved state: the same place opened twice is two screens. */
+    data class Entry(val route: Route, val key: String = UUID.randomUUID().toString())
+
+    val stack = mutableStateListOf<Entry>()
+    fun push(r: Route) { stack.add(Entry(r)) }
     fun pop() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     fun replace(r: Route) { pop(); push(r) }
+
+    companion object {
+        /** Keeps the open screens through a rotation, or Android closing the app in the background. */
+        val Saver = listSaver<Navigator, String>(
+            save = { nav -> nav.stack.map { encode(it).toString() } },
+            restore = { saved -> Navigator().apply { saved.forEach { s -> runCatching { decode(JSONObject(s)) }.getOrNull()?.let(stack::add) } } },
+        )
+
+        private fun encode(e: Entry): JSONObject {
+            val o = JSONObject().put("key", e.key)
+            when (val r = e.route) {
+                is Route.Detail -> o.put("type", "detail").put("place", Prefs.placeJson(r.place))
+                Route.Settings -> o.put("type", "settings")
+                Route.FullMap -> o.put("type", "map")
+                is Route.Lobby -> o.put("type", "lobby").put("id", r.sessionId)
+                is Route.CreateGroup -> o.put("type", "create").putOpt("place", r.place?.let(Prefs::placeJson))
+            }
+            return o
+        }
+
+        private fun decode(o: JSONObject): Entry? {
+            val route = when (o.getString("type")) {
+                "detail" -> Route.Detail(Prefs.placeFrom(o.getJSONObject("place")))
+                "settings" -> Route.Settings
+                "map" -> Route.FullMap
+                "lobby" -> Route.Lobby(o.getString("id"))
+                "create" -> Route.CreateGroup(o.optJSONObject("place")?.let(Prefs::placeFrom))
+                else -> return null
+            }
+            return Entry(route, o.getString("key"))
+        }
+    }
 }
 
 @Composable
 fun RootScreen(model: AppViewModel) {
     val context = LocalContext.current
     val onboarded by model.prefs.didOnboard.state.collectAsState()
-    val nav = remember { Navigator() }
+    val nav = rememberSaveable(saver = Navigator.Saver) { Navigator() }
+    // Holds each tab's and screen's state (search, scroll, a half-filled plan) while another one is showing.
+    val screens = rememberSaveableStateHolder()
     var visit by remember { mutableStateOf<Visit?>(null) }
 
     LaunchedEffect(Unit) { model.start() }
@@ -129,19 +172,32 @@ fun RootScreen(model: AppViewModel) {
         val top = nav.stack.lastOrNull()
         AnimatedContent(top, label = "route", transitionSpec = {
             (slideInHorizontally { it / 6 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 8 } + fadeOut())
-        }) { route ->
-            when (route) {
-                null -> TabContent(model, nav)
-                is Route.Detail -> PlaceDetailScreen(model, nav, route.place)
-                Route.Settings -> SettingsScreen(model, nav)
-                Route.FullMap -> FullMapScreen(model, nav)
-                is Route.Lobby -> LobbyScreen(model, nav, route.sessionId)
-                is Route.CreateGroup -> CreateGroupScreen(model, nav, route.place)
+        }) { entry ->
+            if (entry == null) {
+                val tab = model.selectedTab
+                key(tab) { screens.SaveableStateProvider("tab-${tab.raw}") { TabContent(tab, model, nav) } }
+            } else screens.SaveableStateProvider(entry.key) {
+                when (val route = entry.route) {
+                    is Route.Detail -> PlaceDetailScreen(model, nav, route.place)
+                    Route.Settings -> SettingsScreen(model, nav)
+                    Route.FullMap -> FullMapScreen(model, nav)
+                    is Route.Lobby -> LobbyScreen(model, nav, route.sessionId)
+                    is Route.CreateGroup -> CreateGroupScreen(model, nav, route.place)
+                }
             }
+        }
+        // A closed screen's state goes with it.
+        val open = nav.stack.map { it.key }
+        val known = remember { mutableSetOf<String>() }
+        LaunchedEffect(open) {
+            (known - open.toSet()).forEach { screens.removeState(it) }
+            known.clear()
+            known.addAll(open)
         }
         BackHandler(enabled = nav.stack.isNotEmpty()) { nav.pop() }
 
-        val showsBar = top == null || top is Route.Detail || top is Route.Lobby
+        val route = top?.route
+        val showsBar = route == null || route is Route.Detail || route is Route.Lobby
         UndoToastHost(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (showsBar) TabBarClearance + 8.dp else 16.dp))
         AnimatedVisibility(showsBar, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
             FloatingTabBar(model.selectedTab, Modifier.navigationBarsPadding().padding(bottom = 10.dp)) { tab ->
@@ -159,8 +215,8 @@ fun RootScreen(model: AppViewModel) {
 }
 
 @Composable
-private fun TabContent(model: AppViewModel, nav: Navigator) {
-    when (model.selectedTab) {
+private fun TabContent(tab: AppTab, model: AppViewModel, nav: Navigator) {
+    when (tab) {
         AppTab.DISCOVER -> DiscoverScreen(model, nav)
         AppTab.SPIN -> SpinScreen(model, nav)
         AppTab.LISTS -> ListsScreen(model, nav)

@@ -37,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +55,7 @@ import com.chipmullins.tablewhere.ui.Route
 import com.chipmullins.tablewhere.ui.SpinSource
 import com.chipmullins.tablewhere.ui.common.EmptyState
 import com.chipmullins.tablewhere.ui.common.PlaceRow
+import com.chipmullins.tablewhere.ui.common.enumSaver
 import com.chipmullins.tablewhere.ui.components.ScreenTitle
 import com.chipmullins.tablewhere.ui.components.SectionLabel
 import com.chipmullins.tablewhere.ui.components.SleekButton
@@ -75,7 +77,7 @@ fun ListsScreen(model: AppViewModel, nav: Navigator) {
     val recipes by model.recipes.collectAsState()
     val blocked by model.blockedPlaces.collectAsState()
     val blockedCats by model.blockedCategories.collectAsState()
-    var tab by remember { mutableStateOf(ListTab.FAVORITES) }
+    var tab by rememberSaveable(stateSaver = enumSaver()) { mutableStateOf(ListTab.FAVORITES) }
     var addPlace by remember { mutableStateOf(false) }
     var editRecipe by remember { mutableStateOf<HomeRecipe?>(null) }
     var addRecipe by remember { mutableStateOf(false) }

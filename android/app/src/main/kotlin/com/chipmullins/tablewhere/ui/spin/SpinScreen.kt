@@ -1,5 +1,6 @@
 package com.chipmullins.tablewhere.ui.spin
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,6 +42,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +61,7 @@ import com.chipmullins.tablewhere.core.Randomizer
 import com.chipmullins.tablewhere.data.CityFilter
 import com.chipmullins.tablewhere.data.HomeRecipe
 import com.chipmullins.tablewhere.data.Metro
+import com.chipmullins.tablewhere.data.Prefs
 import com.chipmullins.tablewhere.data.UndoCenter
 import com.chipmullins.tablewhere.data.filtered
 import com.chipmullins.tablewhere.group.UsageStats
@@ -91,9 +95,29 @@ import com.chipmullins.tablewhere.ui.theme.body
 import com.chipmullins.tablewhere.ui.theme.display
 import com.chipmullins.tablewhere.widget.WidgetUpdater
 import java.time.LocalTime
+import org.json.JSONObject
 
 /** A pick that landed. `spunFrom`: how many were on the wheel. */
-data class SpinResult(val place: Place, val spunFrom: Int, val isHome: Boolean, val isPickedWheel: Boolean = false, val id: Long = System.nanoTime())
+data class SpinResult(val place: Place, val spunFrom: Int, val isHome: Boolean, val isPickedWheel: Boolean = false,
+    /** What the wheel was set to when it landed. Changing any of it closes the pick. */
+    val wheelKey: String = "") {
+    companion object {
+        val Saver: Saver<SpinResult?, String> = Saver(
+            save = { r ->
+                r?.let {
+                    JSONObject().put("place", Prefs.placeJson(it.place)).put("from", it.spunFrom).put("home", it.isHome)
+                        .put("picked", it.isPickedWheel).put("key", it.wheelKey).toString()
+                }
+            },
+            restore = { s ->
+                runCatching {
+                    val o = JSONObject(s)
+                    SpinResult(Prefs.placeFrom(o.getJSONObject("place")), o.getInt("from"), o.getBoolean("home"), o.getBoolean("picked"), o.getString("key"))
+                }.getOrNull()
+            },
+        )
+    }
+}
 
 /**
  * Spin's home (SpinView.swift): the map on the top half with floating pills,
@@ -119,8 +143,11 @@ fun SpinScreen(model: AppViewModel, nav: Navigator) {
     var showLocation by remember { mutableStateOf(false) }
     var showAddRecipe by remember { mutableStateOf(false) }
     var showWheelEditor by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<SpinResult?>(null) }
-    var reveal by remember { mutableStateOf<Pair<List<String>, Place>?>(null) }
+    // Kept while details or another tab is open, so Back returns to the pick.
+    var result by rememberSaveable(stateSaver = SpinResult.Saver) { mutableStateOf<SpinResult?>(null) }
+    // Picked, but the reel or reveal is still playing.
+    var landing by rememberSaveable(stateSaver = SpinResult.Saver) { mutableStateOf<SpinResult?>(null) }
+    var reveal by remember { mutableStateOf<List<String>?>(null) }
     var spinning by remember { mutableStateOf(false) }
     var reelName by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -145,27 +172,42 @@ fun SpinScreen(model: AppViewModel, nav: Navigator) {
     val isPickedWheel = !model.eatIn && model.spinSource == SpinSource.PICKED
     val minimum = if (isPickedWheel) 2 else 1
 
-    fun land(pick: Place, from: Int) {
+    // Where you are counts only if you chose the place: walking around doesn't close your pick.
+    val wheelKey = listOf(model.eatIn, model.spinSource, model.listCity, model.chosenLocation?.id ?: "here", model.radiusMiles,
+        model.pickedWheel.joinToString(",") { it.id }).joinToString("|")
+
+    /** The reel or reveal is done: show the pick. */
+    fun land() {
+        val landed = landing ?: return
+        landing = null
+        val pick = landed.place
         if (!pick.id.startsWith("typed|") && !HomeRecipe.isRecipe(pick)) model.actions.recordSpin(pick)
-        UsageStats.record(context, if (model.eatIn) UsageStats.Stat.EAT_IN_SPINS else UsageStats.Stat.SPINS)
-        if (!model.eatIn && !pick.id.startsWith("typed|")) { model.prefs.tonightsPick = pick; WidgetUpdater.refresh(context) }
-        result = SpinResult(pick, from, model.eatIn, isPickedWheel)
+        UsageStats.record(context, if (landed.isHome) UsageStats.Stat.EAT_IN_SPINS else UsageStats.Stat.SPINS)
+        if (!landed.isHome && !pick.id.startsWith("typed|")) { model.prefs.tonightsPick = pick; WidgetUpdater.refresh(context) }
+        result = landed
     }
 
     fun spin(from: List<Place> = pool) {
         message = null
         if (from.size < minimum) { message = "Nothing to spin. Try a bigger radius or fewer filters."; return }
         val pick = if (isPickedWheel || model.eatIn) from.random() else Randomizer.pick(from, rules) ?: from.random()
-        if (useReveal) reveal = from.map { it.name }.shuffled().take(14) to pick
-        else spinning = true
-        pendingLand = { land(pick, from.size) }
+        landing = SpinResult(pick, from.size, model.eatIn, isPickedWheel, wheelKey)
+        if (useReveal) reveal = from.map { it.name }.shuffled().take(14) else spinning = true
     }
+
+    // Rotated or left while it was spinning: the pick is already made, so show it.
+    LaunchedEffect(Unit) { if (landing != null && reveal == null && !spinning) land() }
+    // Changing where or what you spin closes an old pick.
+    LaunchedEffect(wheelKey) { if (result != null && result?.wheelKey != wheelKey) result = null }
+    // Back closes the pick (or stops the reveal) before it leaves Spin.
+    BackHandler(result != null) { result = null }
+    BackHandler(reveal != null) { reveal = null; landing = null }
 
     // "Spin for it" / widget / shortcut.
     LaunchedEffect(model.pendingSpin, pool.size, model.hasSearched) {
+        if (model.pendingSpin) result = null
         if (model.pendingSpin && (pool.size >= minimum || (model.spinSource != SpinSource.NEARBY || model.hasSearched))) {
             model.pendingSpin = false
-            result = null
             if (pool.size >= minimum) spin()
         }
     }
@@ -179,7 +221,7 @@ fun SpinScreen(model: AppViewModel, nav: Navigator) {
         while (wait < 260) { reelName = names[i % names.size]; i++; kotlinx.coroutines.delay(wait); wait = (wait * 1.18).toLong() }
         spinning = false
         reelName = null
-        pendingLand?.invoke(); pendingLand = null
+        land()
     }
 
     Box(Modifier.fillMaxSize().background(T.night)) {
@@ -210,18 +252,13 @@ fun SpinScreen(model: AppViewModel, nav: Navigator) {
                     onAddRecipe = { showAddRecipe = true }, onEditWheel = { showWheelEditor = true }, saved = saved.map { it })
             }
         }
-        reveal?.let { (names, winner) ->
-            SpinReveal(names, winner.name) { reveal = null; pendingLand?.invoke(); pendingLand = null }
-        }
+        reveal?.let { names -> SpinReveal(names, landing?.place?.name ?: "") { reveal = null; land() } }
     }
     if (showFilters) SearchFiltersSheet(model, onChangeLocation = { showFilters = false; showLocation = true }) { showFilters = false }
     if (showLocation) LocationPickerSheet(model) { showLocation = false }
     if (showAddRecipe) RecipeForm(model, null) { showAddRecipe = false }
     if (showWheelEditor) WheelEditorSheet(model) { showWheelEditor = false }
 }
-
-/** What to do when the reel or reveal lands (set by spin()). */
-private var pendingLand: (() -> Unit)? = null
 
 @Composable
 private fun Home(

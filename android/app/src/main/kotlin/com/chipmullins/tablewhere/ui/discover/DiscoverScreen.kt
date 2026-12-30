@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,7 @@ import com.chipmullins.tablewhere.ui.common.Hint
 import com.chipmullins.tablewhere.ui.common.HintCard
 import com.chipmullins.tablewhere.ui.common.LocationPickerSheet
 import com.chipmullins.tablewhere.ui.common.PlaceRow
+import com.chipmullins.tablewhere.ui.common.PlacesSaver
 import com.chipmullins.tablewhere.ui.common.Radii
 import com.chipmullins.tablewhere.ui.common.SearchFiltersSheet
 import com.chipmullins.tablewhere.ui.common.SleekField
@@ -98,11 +100,13 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
     val localOnly by model.prefs.localOnly.state.collectAsState()
     val bars by model.prefs.includeBars.state.collectAsState()
     val denied by model.location.isDenied.collectAsState()
-    var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Place>?>(null) }
+    // The search, its results and how far you scrolled are there when you come back from a place.
+    var query by rememberSaveable { mutableStateOf("") }
+    var results by rememberSaveable(stateSaver = PlacesSaver) { mutableStateOf<List<Place>?>(null) }
+    var resultsFor by rememberSaveable { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf<String?>(null) }
-    var shown by remember { mutableIntStateOf(25) }
+    var shown by rememberSaveable { mutableIntStateOf(25) }
     var showFilters by remember { mutableStateOf(false) }
     var showLocation by remember { mutableStateOf(false) }
     // The plan that's coming up or waiting on you (PlanCards.kt); checked each time Discover opens.
@@ -117,7 +121,9 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
     // Search by name or craving (2+ characters), debounced.
     LaunchedEffect(query) {
         val q = query.trim()
-        if (q.length < 2) { results = null; searchError = null; return@LaunchedEffect }
+        if (q.length < 2) { results = null; resultsFor = null; searchError = null; return@LaunchedEffect }
+        if (q == resultsFor && results != null) return@LaunchedEffect
+        resultsFor = null
         delay(350)
         searching = true
         searchError = null
@@ -125,6 +131,7 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
             searchError = "Apple Maps is busy right now. Try again in a minute."; emptyList()
         } catch (e: Exception) { searchError = "Couldn’t search right now. Check your connection."; emptyList() }
         searching = false
+        if (searchError == null) resultsFor = q
     }
 
     val rules = remember(blocked, blockedCats, noFast, noSweets, localOnly, bars) { model.rules() }

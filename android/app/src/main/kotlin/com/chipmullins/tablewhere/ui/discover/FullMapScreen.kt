@@ -23,6 +23,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,7 +60,7 @@ fun FullMapScreen(model: AppViewModel, nav: Navigator) {
     val context = LocalContext.current
     val blocked by model.blockedPlaces.collectAsState()
     val user by model.location.coordinate.collectAsState()
-    var selected by remember { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var moved by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     val (cLat, cLon) = model.center
     val places = remember(model.places, blocked) { Randomizer.eligible(model.places, model.rules()) }

@@ -17,6 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.SelectableDates
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.chipmullins.tablewhere.core.CuisineFilter
 import com.chipmullins.tablewhere.core.DietFilter
 import com.chipmullins.tablewhere.ui.common.ToggleRow
@@ -100,7 +102,7 @@ fun GroupPlacePicker(
 ) {
     val p = T
     val saved by model.saved.collectAsState()
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var nearby by remember { mutableStateOf<List<Place>?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -240,13 +242,16 @@ fun GroupPlacePicker(
     }
 }
 
+/** "Tue, Jan 5". */
+private val DAY = java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", java.util.Locale.US)
+
 /** Meet time: quick quarter-hour slots, or a custom date & time (MeetTimePickerSheet.swift). */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MeetTimePicker(current: Instant?, onPick: (Instant?) -> Unit, onDismiss: () -> Unit, allowClear: Boolean = true) {
     val p = T
-    var showDate by remember { mutableStateOf(false) }
-    var day by remember { mutableStateOf(current?.atZone(ZoneId.systemDefault())?.toLocalDate() ?: LocalDate.now()) }
+    var showDate by rememberSaveable { mutableStateOf(false) }
+    var day by rememberSaveable { mutableStateOf(current?.atZone(ZoneId.systemDefault())?.toLocalDate() ?: LocalDate.now()) }
     val zoneNow = current?.atZone(ZoneId.systemDefault()) ?: MeetTimes.slots().first().atZone(ZoneId.systemDefault())
     val time = rememberTimePickerState(zoneNow.hour, zoneNow.minute - zoneNow.minute % 5, false)
     var error by remember { mutableStateOf<String?>(null) }
@@ -259,9 +264,9 @@ fun MeetTimePicker(current: Instant?, onPick: (Instant?) -> Unit, onDismiss: () 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Today", day == LocalDate.now()) { day = LocalDate.now() }
             Chip("Tomorrow", day == LocalDate.now().plusDays(1)) { day = LocalDate.now().plusDays(1) }
-            Chip(if (day.isAfter(LocalDate.now().plusDays(1))) day.toString() else "Another day…", day.isAfter(LocalDate.now().plusDays(1))) { showDate = true }
+            Chip(if (day.isAfter(LocalDate.now().plusDays(1))) day.format(DAY) else "Another day…", day.isAfter(LocalDate.now().plusDays(1))) { showDate = true }
         }
-        TimePicker(time)
+        TimePicker(time, Modifier.align(Alignment.CenterHorizontally))
         error?.let { Text(it, style = body(13), color = p.danger) }
         SleekButton("Set the time") {
             val at = day.atTime(LocalTime.of(time.hour, time.minute)).atZone(ZoneId.systemDefault()).toInstant()
@@ -270,7 +275,14 @@ fun MeetTimePicker(current: Instant?, onPick: (Instant?) -> Unit, onDismiss: () 
         if (allowClear && current != null) SleekButton("No time yet", kind = SleekKind.PLAIN, height = 48.dp) { onPick(null); onDismiss() }
     }
     if (showDate) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        val state = rememberDatePickerState(initialSelectedDateMillis = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+            selectableDates = remember {
+                val today = LocalDate.now()
+                object : SelectableDates {
+                    override fun isSelectableDate(utcTimeMillis: Long) = !Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().isBefore(today)
+                    override fun isSelectableYear(year: Int) = year >= today.year
+                }
+            })
         DatePickerDialog(onDismissRequest = { showDate = false }, confirmButton = {
             TextButton({ state.selectedDateMillis?.let { day = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }; showDate = false }) { Text("OK") }
         }) { DatePicker(state) }

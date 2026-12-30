@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chipmullins.tablewhere.ui.theme.Outfit
+import com.chipmullins.tablewhere.ui.theme.SaffronStatusBar
 import com.chipmullins.tablewhere.ui.theme.T
 import com.chipmullins.tablewhere.ui.theme.body
 import kotlinx.coroutines.delay
@@ -60,6 +61,7 @@ fun SpinReveal(names: List<String>, winner: String, onDone: () -> Unit) {
         delay(900)
         onDone()
     }
+    SaffronStatusBar()
     Box(Modifier.fillMaxSize().background(p.saffron).clickable(remember { MutableInteractionSource() }, null) { onDone() }, contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
             Text(if (landed) "YOUR PICK" else "SPINNING…", style = body(13, FontWeight.Bold).copy(letterSpacing = 2.sp), color = p.onSaffron, modifier = Modifier.alpha(0.8f))

@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -126,7 +127,7 @@ fun GroupHomeScreen(model: AppViewModel, nav: Navigator) {
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().background(p.night),
+        Modifier.fillMaxSize().background(p.night).imePadding(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = TabBarClearance + 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
@@ -136,7 +137,7 @@ fun GroupHomeScreen(model: AppViewModel, nav: Navigator) {
             return@LazyColumn
         }
         if (recent?.isEmpty() == true) item { HintCard(Hint.GROUP_START) }
-        item { StartCard { CreateDefaults.mode = SetupMode.VOTE; nav.push(Route.CreateGroup()) } }
+        item { StartCard { nav.push(Route.CreateGroup()) } }
         item {
             JoinCard(code, isJoining, onCode = { code = JoinCode.normalize(it).take(6); joinError = null }, onJoin = ::join)
         }

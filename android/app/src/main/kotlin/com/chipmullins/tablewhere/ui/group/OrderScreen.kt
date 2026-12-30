@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,7 +65,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,6 +111,7 @@ import com.chipmullins.tablewhere.ui.components.SectionLabel
 import com.chipmullins.tablewhere.ui.components.SleekButton
 import com.chipmullins.tablewhere.ui.components.SleekKind
 import com.chipmullins.tablewhere.ui.components.pressable
+import com.chipmullins.tablewhere.ui.theme.DialogSystemBars
 import com.chipmullins.tablewhere.ui.theme.Radius
 import com.chipmullins.tablewhere.ui.theme.T
 import com.chipmullins.tablewhere.ui.theme.TabBarClearance
@@ -114,6 +122,8 @@ import com.chipmullins.tablewhere.util.PlaceLinks
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Order together (OrderView.swift): the organizer picks where from; friends add
@@ -139,16 +149,16 @@ fun OrderScreen(model: AppViewModel, nav: Navigator, state: LiveSession.State, s
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
-    var price by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var nameDraft by remember { mutableStateOf("") }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var text by rememberSaveable { mutableStateOf("") }
+    var price by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    var nameDraft by rememberSaveable { mutableStateOf("") }
     var afterName by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var confirm by remember { mutableStateOf<String?>(null) }
-    var showArrived by remember { mutableStateOf(false) }
-    var arrivedNote by remember { mutableStateOf("") }
-    var showReceipt by remember { mutableStateOf(false) }
+    var confirm by rememberSaveable { mutableStateOf<String?>(null) }
+    var showArrived by rememberSaveable { mutableStateOf(false) }
+    var arrivedNote by rememberSaveable { mutableStateOf("") }
+    var showReceipt by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(sessionId, isOwner) { live.start(isOwner) }
     DisposableEffect(sessionId) { onDispose { live.stop() } }
@@ -182,7 +192,7 @@ fun OrderScreen(model: AppViewModel, nav: Navigator, state: LiveSession.State, s
     }
 
     Box(Modifier.fillMaxSize().background(p.night)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
+        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).statusBarsPadding()
             .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = TabBarClearance + 110.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RoundIconButton("Back to Group", Icons.AutoMirrored.Rounded.ArrowBack) { nav.pop() }
@@ -349,7 +359,7 @@ fun OrderScreen(model: AppViewModel, nav: Navigator, state: LiveSession.State, s
         }
 
         // Organizer's next step
-        if (isOwner) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(p.night)
+        if (isOwner && !WindowInsets.isImeVisible) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(p.night)
             .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp).padding(bottom = TabBarClearance - 20.dp)) {
             when (stage) {
                 OrderStage.COLLECTING -> SleekButton(if (orders.isEmpty()) "Place the order anyway" else "I placed the order",
@@ -578,6 +588,35 @@ private fun OweCard(s: GroupSession, order: OrderEntry, organizer: String, onPai
     }
 }
 
+private val ReceiptSaver: Saver<Receipt?, String> = Saver(
+    save = { r ->
+        r?.let {
+            JSONObject().put("tax", it.tax).put("fees", it.fees).put("tip", it.tip).put("discount", it.discount)
+                .putOpt("subtotal", it.subtotal).putOpt("total", it.total)
+                .put("lines", JSONArray(it.lines.map { l ->
+                    JSONObject().put("text", l.text).put("cents", l.cents).put("quantity", l.quantity).put("isModifier", l.isModifier)
+                })).toString()
+        }
+    },
+    restore = { s ->
+        runCatching {
+            val o = JSONObject(s)
+            fun cents(key: String): Long? = if (o.has(key)) o.getLong(key) else null
+            val lines = o.getJSONArray("lines")
+            Receipt((0 until lines.length()).map { i ->
+                val l = lines.getJSONObject(i)
+                ReceiptLine(l.getString("text"), l.getLong("cents"), l.getInt("quantity"), l.getBoolean("isModifier"))
+            }, cents("subtotal"), o.getLong("tax"), o.getLong("fees"), o.getLong("tip"), o.getLong("discount"), cents("total"))
+        }.getOrNull()
+    },
+)
+
+/** Who each receipt line belongs to ("" is nobody yet). */
+private val OwnersSaver: Saver<SnapshotStateList<String?>, Any> = listSaver(
+    save = { list -> list.map { it ?: "" } },
+    restore = { saved -> mutableStateListOf<String?>().apply { addAll(saved.map { it.ifEmpty { null } }) } },
+)
+
 /** What the receipt editor is changing. */
 private sealed interface Edit {
     data class Line(val index: Int) : Edit
@@ -602,17 +641,18 @@ private fun ReceiptDialog(s: GroupSession, orders: List<OrderEntry>, organizer: 
     val p = T
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var receipt by remember { mutableStateOf<Receipt?>(null) }
-    val owners = remember { mutableStateListOf<String?>() }
+    // Kept through a rotation, and while the camera is open.
+    var receipt by rememberSaveable(stateSaver = ReceiptSaver) { mutableStateOf<Receipt?>(null) }
+    val owners = rememberSaveable(saver = OwnersSaver) { mutableStateListOf<String?>() }
     var reading by remember { mutableStateOf(false) }
-    var even by remember { mutableStateOf(false) }
-    var pasting by remember { mutableStateOf(false) }
-    var pasted by remember { mutableStateOf("") }
+    var even by rememberSaveable { mutableStateOf(false) }
+    var pasting by rememberSaveable { mutableStateOf(false) }
+    var pasted by rememberSaveable { mutableStateOf("") }
     var edit by remember { mutableStateOf<Edit?>(null) }
     var editName by remember { mutableStateOf("") }
     var editAmount by remember { mutableStateOf("") }
     var ownerMenu by remember { mutableStateOf<Int?>(null) }
-    var photoUri by remember { mutableStateOf<Uri?>(null) }
+    var photoUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     // Already sent: open it as it was, to fix a price or who had what ("Start over" rescans).
     LaunchedEffect(Unit) {
         val saved = s.order?.receipt
@@ -662,6 +702,7 @@ private fun ReceiptDialog(s: GroupSession, orders: List<OrderEntry>, organizer: 
     }
 
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+        DialogSystemBars()
         Box(Modifier.fillMaxSize().background(p.night)) {
             Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 140.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
