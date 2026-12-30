@@ -33,10 +33,15 @@ struct OrderReceiptSheet: View {
 
     private enum Target: Hashable { case line(Int), newLine, tax, fees, tip, discount, total }
 
+    private struct Person: Identifiable {
+        let id: String
+        let name: String
+    }
+
     /// Everyone with an order, then you (your food is just yours if you didn't add an order).
-    private var people: [(id: String, name: String)] {
-        var list = orders.map { (id: $0.userID, name: $0.userID == organizerID ? "\($0.name) (you)" : $0.name) }
-        if !list.contains(where: { $0.id == organizerID }) { list.append((id: organizerID, name: "\(organizerName) (you)")) }
+    private var people: [Person] {
+        var list = orders.map { Person(id: $0.userID, name: $0.userID == organizerID ? "\($0.name) (you)" : $0.name) }
+        if !list.contains(where: { $0.id == organizerID }) { list.append(Person(id: organizerID, name: "\(organizerName) (you)")) }
         return list
     }
 
@@ -260,7 +265,7 @@ struct OrderReceiptSheet: View {
                 Text("Extras")
             }
             Section {
-                ForEach(people, id: \.id) { person in
+                ForEach(people) { person in
                     HStack {
                         Text(person.name)
                         Spacer()
@@ -297,7 +302,7 @@ struct OrderReceiptSheet: View {
             }
             Spacer(minLength: 8)
             Menu {
-                ForEach(people, id: \.id) { person in
+                ForEach(people) { person in
                     Button(person.name) { assign(index, to: person.id) }
                 }
                 Button("Split with everyone") { assign(index, to: BillSplit.everyone) }

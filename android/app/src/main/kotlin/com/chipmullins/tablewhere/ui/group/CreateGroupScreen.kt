@@ -107,6 +107,15 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
     var address by remember { mutableStateOf("") }
     var allowsExtras by remember { mutableStateOf(true) }
     val isPotluck = mode == SetupMode.POTLUCK
+    // Order together: when orders close, pickup or delivery, and how friends pay you back.
+    val isOrder = mode == SetupMode.ORDER
+    var orderBy by remember { mutableStateOf<Instant?>(Instant.now().plusSeconds(45 * 60)) }
+    var pickingOrderBy by remember { mutableStateOf(false) }
+    var kind by remember { mutableStateOf(com.chipmullins.tablewhere.core.PickupKind.PICKUP) }
+    var venmo by remember { mutableStateOf(model.prefs.orderVenmo.value ?: "") }
+    var cashApp by remember { mutableStateOf(model.prefs.orderCashApp.value ?: "") }
+    val badHandle = (venmo.isNotBlank() && com.chipmullins.tablewhere.core.PayLinks.cleanHandle(venmo, '@') == null) ||
+        (cashApp.isNotBlank() && com.chipmullins.tablewhere.core.PayLinks.cleanHandle(cashApp, '$') == null)
     fun addPotluckItem(text: String) {
         val clean = com.chipmullins.tablewhere.core.PotluckItem.cleanName(text)
         newItem = ""
@@ -132,6 +141,7 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
         SetupMode.SURPRISE -> (surprise?.size ?: 0) >= 2
         SetupMode.PLAN -> places.size == 1 && meetTime != null
         SetupMode.POTLUCK -> meetTime != null
+        SetupMode.ORDER -> places.size == 1 && !badHandle && (orderBy?.isAfter(Instant.now().plusSeconds(60)) ?: true)
     }
 
     Column(Modifier.fillMaxSize().background(p.night).verticalScroll(rememberScrollState()).statusBarsPadding().imePadding()
@@ -155,7 +165,7 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
             SleekField(name, { name = it.take(30) }, "Your name", icon = null)
         }
         SleekField(title, { title = it.take(60) }, mode.mode.defaultTitle, icon = null)
-        if (!isPotluck) SleekRow(Icons.Rounded.Place, "Group area: ${area.name}", subtitle = "Everyone’s picker starts here", showsChevron = false)
+        if (!isPotluck && !isOrder) SleekRow(Icons.Rounded.Place, "Group area: ${area.name}", subtitle = "Everyone’s picker starts here", showsChevron = false)
 
         // Places
         when (mode) {
@@ -204,7 +214,8 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
                 }
             }
             else -> {
-                SectionLabel(when (mode) { SetupMode.VOTE -> "Places (${places.size} of $maxPlaces)"; SetupMode.SPIN -> "Your pick"; else -> "The place" })
+                SectionLabel(when (mode) { SetupMode.VOTE -> "Places (${places.size} of $maxPlaces)"; SetupMode.SPIN -> "Your pick"
+                    SetupMode.ORDER -> "Ordering from"; else -> "The place" })
                 places.forEach { place ->
                     PlaceRow(place, onClick = {}) {
                         Icon(Icons.Rounded.RemoveCircleOutline, "Remove ${place.name}", tint = p.danger, modifier = Modifier.clickable { places.remove(place) }.padding(10.dp))
@@ -213,15 +224,42 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
                 if (places.size < maxPlaces) SleekRow(Icons.Rounded.Add, when (mode) {
                     SetupMode.VOTE -> if (places.isEmpty()) "Add places" else "Add more"
                     SetupMode.SPIN -> "Choose your pick"
+                    SetupMode.ORDER -> "Choose the restaurant"
                     else -> "Choose the place"
                 }) { picking = true }
                 if (mode == SetupMode.VOTE && places.size < 2) Text("Add at least 2 places", style = body(13), color = p.muted)
             }
         }
 
+        if (isOrder) {
+            SectionLabel("The order")
+            Card {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ToggleRow("Order by a time", orderBy != null,
+                        "Friends who haven’t ordered get a reminder 15 minutes before. You place it when you’re ready.") {
+                        orderBy = if (it) Instant.now().plusSeconds(45 * 60) else null
+                    }
+                    orderBy?.let { t ->
+                        Text("Orders close ${MeetTimes.label(t)}", style = body(15, FontWeight.SemiBold), color = p.accentText,
+                            modifier = Modifier.clickable { pickingOrderBy = true }.padding(vertical = 6.dp))
+                        if (!t.isAfter(Instant.now().plusSeconds(60))) Text("Pick a time that hasn’t passed", style = body(13), color = p.danger)
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.chipmullins.tablewhere.core.PickupKind.entries.forEach { k -> Chip(k.label, kind == k) { kind = k } }
+                    }
+                }
+            }
+            SectionLabel("Getting paid back (optional)")
+            SleekField(venmo, { venmo = it.take(31) }, "Venmo @username", icon = null)
+            SleekField(cashApp, { cashApp = it.take(31) }, "Cash App \$cashtag", icon = null)
+            Text(if (badHandle) "Check that username: it has characters Venmo and Cash App don’t allow."
+                else "Once you scan the receipt, friends see what they owe with a button to pay you.",
+                style = body(13), color = if (badHandle) p.danger else p.muted)
+        }
+
         // When
-        if (!isPotluck) SectionLabel("Date & time")
-        if (!isPotluck) SleekRow(Icons.Rounded.Event, meetTime?.let { "Meet ${MeetTimes.phrase(it)}" } ?: if (mode == SetupMode.PLAN) "Set a date & time" else "Set a date & time (optional)",
+        if (!isPotluck && !isOrder) SectionLabel("Date & time")
+        if (!isPotluck && !isOrder) SleekRow(Icons.Rounded.Event, meetTime?.let { "Meet ${MeetTimes.phrase(it)}" } ?: if (mode == SetupMode.PLAN) "Set a date & time" else "Set a date & time (optional)",
             subtitle = if (mode == SetupMode.PLAN) null else "Skip it to set the time after you decide.") { pickingTime = true }
 
         if (mode == SetupMode.VOTE) {
@@ -272,12 +310,26 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
         error?.let { Text(it, style = body(14), color = p.danger) }
         SleekButton(if (busy) "Starting…" else when (mode) {
             SetupMode.VOTE -> "Start the vote"; SetupMode.SPIN -> "Start the spin"; SetupMode.SURPRISE -> "Start the wheel"; SetupMode.PLAN -> "Send the plan"
-            SetupMode.POTLUCK -> "Start the potluck"
+            SetupMode.POTLUCK -> "Start the potluck"; SetupMode.ORDER -> "Create & invite"
         }, kind = SleekKind.SAFFRON, enabled = ready && !busy) {
             busy = true; error = null
             val display = name.trim()
             model.prefs.displayName.value = display
             scope.launch {
+                if (isOrder) {
+                    try {
+                        model.prefs.orderVenmo.value = venmo.trim().ifEmpty { null }
+                        model.prefs.orderCashApp.value = cashApp.trim().ifEmpty { null }
+                        val s = com.chipmullins.tablewhere.group.OrderService.create(
+                            title = title.trim().ifEmpty { GroupMode.ORDER.defaultTitle },
+                            option = GroupOption(places.first(), display), orderBy = orderBy, kind = kind,
+                            venmo = venmo, cashApp = cashApp, note = note, displayName = display,
+                        )
+                        nav.replace(Route.Lobby(s.id))
+                        PlaceLinks.share(context, "Ordering from ${places.first().name}! Add what you want here, or in Tablewhere with code ${com.chipmullins.tablewhere.core.JoinCode.display(s.joinCode)}.\n${GroupService.link(s.id)}")
+                    } catch (e: Exception) { error = GroupService.message(e); busy = false }
+                    return@launch
+                }
                 if (isPotluck) {
                     // Something typed but not added yet still counts.
                     if (newItem.isNotBlank()) addPotluckItem(newItem)
@@ -315,6 +367,7 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
             if (mode != SetupMode.VOTE) picking = false
         }, onDismiss = { picking = false })
     if (pickingTime) MeetTimePicker(meetTime, { meetTime = it }, { pickingTime = false })
+    if (pickingOrderBy) MeetTimePicker(orderBy, { orderBy = it }, { pickingOrderBy = false })
     if (pickingRsvp) MeetTimePicker(rsvpBy, { rsvpBy = it }, { pickingRsvp = false })
 }
 

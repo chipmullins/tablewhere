@@ -2,4 +2,6 @@
 <!-- Files ShareCard writes for the share sheet (cache/share/). -->
 <paths>
     <cache-path name="share" path="share/" />
+    <!-- Receipt photos for Order together (read on the phone, then deleted). -->
+    <cache-path name="receipts" path="receipts/" />
 </paths>

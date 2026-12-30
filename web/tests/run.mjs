@@ -591,6 +591,115 @@ await test("On my way: everyone's here", async () => {
 });
 
 // ---------------------------------------------------------------------------
+// Order together: add, change, take back, closed, what you owe
+
+function orderSeed({ order = {}, closesIn = 30 * 60000, mine = null, status = "open" } = {}) {
+  const now = Date.now();
+  const extra = {};
+  if (mine) extra["sessions/s1/orders/web-user"] = mine;
+  return {
+    session: { title: "Lunch order", mode: "order", status,
+      options: [{ id: "p1", name: "Pepper's Mexican Grill", category: "Mexican", latitude: LEX.lat, longitude: LEX.lon,
+        websiteURL: "https://peppers.example", phoneNumber: "(859) 555-0100", addedBy: "Chip", addedByID: "host" }],
+      closesAt: closesIn === null ? null : { __ts: now + closesIn },
+      order: { stage: "collecting", kind: "pickup", venmo: "chip-m", cashApp: "chipm", ordered: {}, splitEvenly: false, ...order },
+      note: "Ordering at 12:15" },
+    extra,
+  };
+}
+
+await test("Order: add your order, privately, and it counts you in", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(orderSeed()), storage: named });
+  await page.waitForSelector("#order-step:not([hidden])");
+  assert((await page.textContent("#od-place")) === "Pepper's Mexican Grill", "place");
+  assert((await page.textContent("#od-stage-line")).startsWith("0 orders in · closes in"), await page.textContent("#od-stage-line"));
+  assert((await page.textContent("#od-private")).includes("Only you and Chip"), "privacy line");
+  await page.fill("#od-text", "Chicken burrito bowl, extra guac");
+  await page.fill("#od-price", "13.25");
+  await page.click("#od-save");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/orders/web-user")?.text);
+  const o = await page.evaluate(() => window.__fake.get("sessions/s1/orders/web-user"));
+  assert(o.priceCents === 1325 && o.name === "Sam" && !("note" in o), JSON.stringify(o));
+  const s = await page.evaluate(() => window.__fake.get("sessions/s1"));
+  assert(s.order.ordered["web-user"] === true, "marked ordered");
+  assert(await page.evaluate(() => !!window.__fake.get("sessions/s1/members/web-user")), "joined");
+  await page.waitForSelector("#od-mine:not([hidden])");
+  assert((await page.textContent("#od-mine-sub")).includes("About $13.25"), "price shown");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Order: a bad price is caught; change and take back", async () => {
+  const mine = { name: "Sam", text: "Steak quesadilla", priceCents: 1225 };
+  const { page, context, errors } = await openPlan(browser, base, {
+    setup: setupScript(orderSeed({ mine, order: { ordered: { "web-user": true } } })), storage: named });
+  await page.waitForSelector("#od-mine:not([hidden])");
+  await page.click("#od-edit");
+  assert((await page.inputValue("#od-price")) === "12.25", "price prefilled");
+  await page.fill("#od-price", "twelve");
+  await page.click("#od-save");
+  await page.waitForSelector("#od-error:not([hidden])");
+  await page.fill("#od-price", "");
+  await page.fill("#od-text", "Steak quesadilla, no onions");
+  await page.click("#od-save");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/orders/web-user")?.text === "Steak quesadilla, no onions");
+  assert(await page.evaluate(() => !("priceCents" in window.__fake.get("sessions/s1/orders/web-user"))), "price cleared");
+  page.once("dialog", (d) => d.accept());
+  await page.click("#od-remove");
+  await page.waitForFunction(() => !window.__fake.get("sessions/s1/orders/web-user"));
+  assert(await page.evaluate(() => !("web-user" in window.__fake.get("sessions/s1").order.ordered)), "unmarked");
+  await page.waitForSelector("#od-form:not([hidden])");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Order: after the order-by time there's no form, and it says so", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(orderSeed({ closesIn: -60000 })), storage: named });
+  await page.waitForSelector("#order-step:not([hidden])");
+  assert(await page.isHidden("#od-form"), "no form");
+  assert((await page.textContent("#od-closed-text")).includes("Orders are closed"), "closed note");
+  assert((await page.textContent("#od-stage-line")).includes("orders closed"), "stage line");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Order: food's here shows what you owe, pay links, and I paid", async () => {
+  const mine = { name: "Sam", text: "Chicken burrito bowl", shareCents: 1676, itemsCents: 1325,
+    lines: [{ text: "CHKN BRTO BWL", cents: 1075, quantity: 1, isModifier: false }, { text: "GUAC", cents: 250, quantity: 1, isModifier: true }] };
+  const { page, context, errors } = await openPlan(browser, base, {
+    setup: setupScript(orderSeed({ mine, order: { stage: "arrived", totalCents: 7400, arrivedNote: "Front desk", ordered: { "web-user": true } } })),
+    storage: named });
+  await page.waitForSelector("#od-owe:not([hidden])");
+  assert((await page.textContent("#od-stage-line")) === "Food’s here · Front desk", "stage");
+  assert((await page.textContent("#od-owe-amount")) === "$16.76", "amount");
+  assert((await page.textContent("#od-owe-label")) === "You owe Chip", "label");
+  const hrefs = await page.$$eval("#od-pay a", (as) => as.map((a) => a.href));
+  assert(hrefs[0] === "https://venmo.com/chip-m?txn=pay&amount=16.76&note=Pepper%27s%20Mexican%20Grill%20(Tablewhere)", hrefs[0]);
+  assert(hrefs[1] === "https://cash.app/$chipm/16.76", hrefs[1]);
+  assert(await page.isHidden("#od-edit"), "can't change after placing");
+  assert((await page.$$eval("#od-mine-lines div", (d) => d.length)) === 2, "receipt lines");
+  await page.click("#od-paid");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/orders/web-user")?.paid === true);
+  assert(await page.evaluate(() => window.__fake.get("sessions/s1/orders/web-user").paidBy === "web-user"), "signed");
+  await page.waitForFunction(() => document.querySelector("#od-owe-label").textContent === "Paid");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Order: no name yet asks for it, then saves", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(orderSeed()) });
+  await page.waitForSelector("#order-step:not([hidden])");
+  await page.fill("#od-text", "3 veggie tacos");
+  await page.click("#od-save");
+  await page.waitForSelector("#name-step:not([hidden])");
+  await page.fill("#name-input", "Priya");
+  await page.press("#name-input", "Enter");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/orders/web-user")?.name === "Priya");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+// ---------------------------------------------------------------------------
 // Potluck: claim, give back, extras, not needed anymore
 
 function potluckSeed({ allowsExtras = true, extraItems = {}, startsIn = 18 * 24 * HOUR, members = {} } = {}) {

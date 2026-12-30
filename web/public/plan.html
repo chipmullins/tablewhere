@@ -16,7 +16,7 @@
   <meta name="description" content="See the plan, vote, add a pick, or claim a dish. No app needed.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap">
-  <link rel="stylesheet" href="/app.css?v=1">
+  <link rel="stylesheet" href="/app.css?v=2">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 </head>
@@ -88,6 +88,60 @@
         </div>
       </div>
       <p class="muted" id="vote-help" style="font-size:13px;margin-top:14px">Tap a place to vote. Tap it again to take your vote back. Ties are broken fairly by the app.</p>
+    </section>
+
+    <section id="order-step" hidden>
+      <div class="section-label" style="margin:16px 0 0">Order together</div>
+      <h1 id="od-title" style="margin-top:6px"></h1>
+      <p class="muted" id="od-by" style="margin:0"></p>
+      <p class="muted" id="od-you-row" style="margin:4px 0 0;font-size:13px" hidden><span id="od-you"></span> <button class="linkish" id="od-change-name" type="button">Not you? Change name</button></p>
+
+      <div class="card od-place">
+        <div class="od-place-name" id="od-place"></div>
+        <div class="sub" id="od-place-sub"></div>
+        <div class="pl-actions" id="od-links"></div>
+      </div>
+
+      <div class="card od-stage" role="status" aria-live="polite">
+        <ol class="od-steps" aria-hidden="true">
+          <li id="od-s1">Ordering</li><li id="od-s2">Placed</li><li id="od-s3">Here</li>
+        </ol>
+        <div class="od-stage-line" id="od-stage-line"></div>
+      </div>
+
+      <div class="card od-owe" id="od-owe" hidden>
+        <div class="section-label" id="od-owe-label"></div>
+        <div class="od-owe-amount" id="od-owe-amount"></div>
+        <div class="od-pay" id="od-pay"></div>
+        <button class="linkish od-paid" id="od-paid" type="button"></button>
+      </div>
+
+      <div class="card od-mine" id="od-mine" hidden>
+        <div class="od-mine-top"><div class="section-label">Your order</div><button class="linkish" id="od-edit" type="button">Change</button></div>
+        <div class="od-text" id="od-mine-text"></div>
+        <div class="sub" id="od-mine-sub"></div>
+        <div class="od-lines" id="od-mine-lines"></div>
+        <button class="linkish od-remove" id="od-remove" type="button">Take my order back</button>
+        <p class="muted od-closed" id="od-mine-closed" hidden></p>
+      </div>
+
+      <form class="card od-form" id="od-form" hidden>
+        <label class="section-label" for="od-text" id="od-form-label">What do you want?</label>
+        <textarea id="od-text" rows="3" maxlength="300" placeholder="Chicken burrito bowl, no beans, extra guac" required></textarea>
+        <div class="od-row">
+          <input id="od-price" inputmode="decimal" maxlength="9" placeholder="$ Price (optional)" aria-label="Price, optional">
+          <input id="od-note" maxlength="120" placeholder="Note (optional)" aria-label="Note, optional">
+        </div>
+        <p class="error" id="od-error" hidden></p>
+        <div class="od-row">
+          <button class="btn ghost" id="od-cancel" type="button" hidden>Cancel</button>
+          <button class="btn primary" id="od-save" type="submit">Add my order</button>
+        </div>
+        <p class="muted" id="od-private" style="font-size:12px;margin:8px 0 0"></p>
+      </form>
+
+      <div class="card" id="od-closed" hidden><p class="muted" id="od-closed-text" style="margin:0"></p></div>
+      <div class="card" id="od-note-card" hidden><div class="section-label" id="od-note-label"></div><div id="od-note-text"></div></div>
     </section>
 
     <section id="potluck-step" hidden>
@@ -333,6 +387,6 @@
     <p class="made-by">Tablewhere · Created by <b>Chip Mullins</b></p>
   </main>
 
-  <script type="module" src="/app.js?v=57"></script>
+  <script type="module" src="/app.js?v=58"></script>
 </body>
 </html>

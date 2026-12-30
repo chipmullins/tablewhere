@@ -15,6 +15,11 @@ import java.time.Instant
 object PlaceLinks {
     fun call(context: Context, place: Place) {
         val phone = place.phoneNumber ?: return
+        dial(context, phone)
+    }
+
+    /** The dialer with the number filled in (nothing is called until they tap). */
+    fun dial(context: Context, phone: String) {
         start(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + phone.filter { it.isDigit() || it == '+' })))
     }
 

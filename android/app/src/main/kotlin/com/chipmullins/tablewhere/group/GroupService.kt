@@ -95,6 +95,7 @@ object GroupService {
         title: String, mode: GroupMode, options: List<GroupOption>, closesInMinutes: Int?, displayName: String,
         area: GroupArea? = null, meetTime: Instant? = null, note: String? = null, asksRsvp: Boolean = false,
         rsvpBy: Instant? = null, surprise: Boolean = false, expectedCount: Int? = null, groupFilters: GroupFilters? = null,
+        order: com.chipmullins.tablewhere.core.OrderInfo? = null, closesAt: Instant? = null,
     ): GroupSession {
         val uid = ensureSignedIn()
         val code = unusedJoinCode()
@@ -102,7 +103,7 @@ object GroupService {
         val opts = options.map { it.copy(addedById = uid) }
         val session = GroupSession(
             id = ref.id, title = title, joinCode = code, createdBy = uid, createdByName = displayName,
-            createdAt = Instant.now(), closesAt = closesInMinutes?.let { Instant.now().plusSeconds(it * 60L) },
+            createdAt = Instant.now(), closesAt = closesAt ?: closesInMinutes?.let { Instant.now().plusSeconds(it * 60L) },
             mode = mode, status = if (mode == GroupMode.PLAN) GroupStatus.DECIDED else GroupStatus.OPEN,
             options = opts, winnerId = if (mode == GroupMode.PLAN) opts.firstOrNull()?.id else null,
             meetTime = meetTime,
@@ -113,6 +114,7 @@ object GroupService {
             surprise = if (mode == GroupMode.SPIN && surprise) true else null,
             expectedCount = clampedExpected(expectedCount, mode, surprise),
             groupFilters = cleanFilters(groupFilters, mode, surprise, area),
+            order = if (mode == GroupMode.ORDER) (order ?: com.chipmullins.tablewhere.core.OrderInfo()) else null,
         )
         val data = session.toMap().toMutableMap()
         if (mode == GroupMode.PLAN) data["announced"] = true
@@ -530,7 +532,7 @@ object GroupService {
         if (!session.isOwnedBy(uid)) throw GroupError.NotOwner()
         val ref = sessionRef(session.id)
         runCatching { ref.collection("devices").document(uid).delete().await() }
-        for (name in listOf("votes", "rsvps", "eta", "items", "members")) {
+        for (name in listOf("votes", "rsvps", "eta", "items", "orders", "members")) {
             ref.collection(name).get().await().documents.forEach { it.reference.delete().await() }
         }
         runCatching { joinCodeRef(session.joinCode).delete().await() }
@@ -544,6 +546,8 @@ object GroupService {
         for (c in listOf("votes", "rsvps", "eta", "devices")) runCatching { ref.collection(c).document(uid).delete().await() }
         // A potluck: what you were bringing goes back on the list (your extras and spots go).
         runCatching { PotluckService.giveBackAll(sessionId, uid) }
+        // An order still taking orders: yours comes off (after that it's been placed, so it stays).
+        runCatching { if (fetchSession(sessionId).takesOrders()) OrderService.removeMine(sessionId) }
         ref.collection("members").document(uid).delete().await()
         joined -= sessionId
         prefs.forgetSession(sessionId)

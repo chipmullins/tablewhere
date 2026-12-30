@@ -52,7 +52,14 @@ function write(path, data, merge) {
   for (const [k, v] of Object.entries(data)) {
     const old = k.split(".").reduce((o, x) => (o ? o[x] : undefined), base);
     const val = resolveValue(old, v);
-    if (val === undefined) { delete base[k]; continue; }
+    if (val === undefined) {
+      if (k.includes(".")) {
+        const keys = k.split(".");
+        const parent = keys.slice(0, -1).reduce((o, x) => (o && typeof o === "object" ? o[x] : undefined), base);
+        if (parent && typeof parent === "object") delete parent[keys.at(-1)];
+      } else delete base[k];
+      continue;
+    }
     if (k.includes(".")) setPath(base, k, val); else base[k] = val;
   }
   docs.set(path, base);
@@ -147,4 +154,19 @@ export async function runTransaction(db, fn) {
   for (const [p, d, m] of pending) write(p, d, m);
   notify();
   return result;
+}
+export function writeBatch() {
+  const pending = [];
+  return {
+    set(ref, data, opts) { pending.push(() => write(ref.path, data, !!opts?.merge)); return this; },
+    update(ref, data) { pending.push(() => write(ref.path, data, true)); return this; },
+    delete(ref) { pending.push(() => { docs.delete(ref.path); writes.push({ path: ref.path, deleted: true }); }); return this; },
+    async commit() {
+      // All or nothing, like Firestore: a denied write stops the batch before anything lands.
+      const before = new Map(docs);
+      try { for (const op of pending) op(); }
+      catch (err) { docs.clear(); for (const [k, v] of before) docs.set(k, v); throw err; }
+      notify();
+    },
+  };
 }

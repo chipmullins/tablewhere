@@ -162,6 +162,11 @@ fun LobbyScreen(model: AppViewModel, nav: Navigator, sessionId: String) {
         PotluckScreen(model, nav, live, state, potluck)
         return
     }
+    // So does an order (OrderView.swift).
+    state.session?.takeIf { it.isOrder }?.let { order ->
+        OrderScreen(model, nav, state, order)
+        return
+    }
 
     Box(Modifier.fillMaxSize().background(p.night)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()

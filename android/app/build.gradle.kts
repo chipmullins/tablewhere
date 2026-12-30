@@ -84,6 +84,8 @@ dependencies {
     implementation(libs.glance.appwidget)
     implementation(libs.glance.material3)
     implementation(libs.okhttp)
+    // Order together: reads receipt photos on the phone (bundled Latin model, no download).
+    implementation(libs.mlkit.text.recognition)
 
     testImplementation(libs.junit)
 }

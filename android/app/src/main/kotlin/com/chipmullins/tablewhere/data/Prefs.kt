@@ -31,6 +31,9 @@ class Prefs(context: Context) {
 
     val didOnboard = bool("didOnboard", false)
     val displayName = string("displayName", null)
+    /** Order together: where friends pay you back (remembered for next time). */
+    val orderVenmo = string("orderVenmo", null)
+    val orderCashApp = string("orderCashApp", null)
     val lastTab = string("lastTab", "discover")
     val radiusMiles = float("radiusMiles", 2f)
     val diet = string("diet", DietFilter.NONE.id)

@@ -4,7 +4,8 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 import {
-  getFirestore, doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, runTransaction, increment
+  getFirestore, doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, runTransaction, increment,
+  writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine, normalize } from "./food-filters.js?v=47";
 import { findApplePlace, ensurePlaceDetail, showPlaceDetail } from "./place-card.js?v=1";
@@ -12,7 +13,7 @@ import { foursquareNear, applyFoursquare, loadChains, isChain } from "./fsq-labe
 import { meetTimeLabel, inputDate, inputTime } from "./meet-label.js?v=1";
 
 const $ = (id) => document.getElementById(id);
-const sections = ["loading", "error", "name-step", "vote-step", "decided-step", "potluck-step"];
+const sections = ["loading", "error", "name-step", "vote-step", "decided-step", "potluck-step", "order-step"];
 
 function show(id) {
   sections.forEach((s) => { $(s).hidden = s !== id; });
@@ -236,6 +237,13 @@ function start() {
     items = snap.docs.map((d) => ({ ...d.data(), id: d.data().id || d.id }));
     render();
   }, () => {});
+  // Order together: your own order (the rules keep everyone else's private).
+  onSnapshot(doc(sessionRef, "orders", uid), (snap) => {
+    myOrder = snap.exists() ? snap.data() : null;
+    myOrderLoaded = true;
+    render();
+  }, () => { myOrderLoaded = true; });
+  wireOrder();
   wirePotluck();
   wireOnMyWay();
   wirePlaceCard();
@@ -411,7 +419,7 @@ function uniqueName(name) {
 // your name (or opening the link with one saved) is how you join, so you
 // show up in the group and in "N in the group".
 function joinsOnName() {
-  return !!session && (isSurprise() || isPotluck() || (isPlan() && session.asksRSVP !== true));
+  return !!session && (isSurprise() || isPotluck() || isOrder() || (isPlan() && session.asksRSVP !== true));
 }
 
 let autoJoining = false;
@@ -548,7 +556,7 @@ document.addEventListener("pointercancel", endPress, true);
 // The browser tab (not the link preview, which never changes once sent).
 function updateTabTitle() {
   const decided = session.status === "decided" && session.winnerID && session.announced !== false;
-  const stage = isPotluck() ? "Potluck" : decided ? "Results" : isPlan() ? "Plan" : isSpin() ? "Spin" : "Vote";
+  const stage = isPotluck() ? "Potluck" : isOrder() ? "Order" : decided ? "Results" : isPlan() ? "Plan" : isSpin() ? "Spin" : "Vote";
   document.title = `Tablewhere · ${stage}`;
 }
 
@@ -561,6 +569,7 @@ function render() {
   $("footer").hidden = false;
   updateAround();
   if (isPotluck()) return renderPotluckFlow();
+  if (isOrder()) return renderOrderFlow();
 
   // The organizer has the result but hasn't shared it yet (watching the spin,
   // or setting the time in iMessage): show the places, locked, for a moment.
@@ -631,6 +640,7 @@ function isSpin() { return session.mode === "spin"; }
 function isSurprise() { return isSpin() && session.surprise === true; }
 function isPlan() { return session.mode === "plan"; }
 function isPotluck() { return !!session && session.mode === "potluck"; }
+function isOrder() { return !!session && session.mode === "order"; }
 
 // "How many are eating?" (the creator's count, or the iMessage chat's size).
 // Joins can only raise it. Null when unknown: count people as they join.
@@ -3585,4 +3595,306 @@ function wirePotluck() {
     if (potluckStarted() !== potluckWasStarted) renderPotluck();
     else $("pl-countdown").textContent = countdownText(meet);
   }, 30 * 1000);
+}
+
+// MARK: Order together (1.5)
+// The organizer (in the app) picks where from; you add what you want here.
+// Only you and the organizer see your order. Once the receipt's in, you see
+// what you owe with Venmo / Cash App buttons. Same rules as OrderTogether in the app.
+
+let myOrder = null;
+let myOrderLoaded = false;
+let orderEditing = false;
+let orderBusy = false;
+let pendingOrder = null;      // a save waiting on your name
+let askingOrderName = false;
+let orderWired = false;
+
+const ORDER_MAX_TEXT = 300;
+const ORDER_MAX_NOTE = 120;
+
+/** "$12.50", "12.5", "12" → cents; null when it isn't a price. */
+function parseMoney(text) {
+  const t = String(text || "").trim().replace(/^\$\s*/, "");
+  const m = t.match(/^(-)?(\d{1,5})(?:[.,](\d{1,2}))?$/);
+  if (!m) return null;
+  let frac = 0;
+  if (m[3]) frac = m[3].length === 1 ? Number(m[3]) * 10 : Number(m[3]);
+  const cents = Number(m[2]) * 100 + frac;
+  return m[1] ? -cents : cents;
+}
+
+function formatMoney(cents) {
+  const sign = cents < 0 ? "-" : "";
+  const abs = Math.abs(Math.round(cents));
+  return `${sign}$${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+}
+
+function cleanHandle(raw, prefix) {
+  let h = String(raw || "").trim();
+  if (h.startsWith(prefix)) h = h.slice(1);
+  return /^[A-Za-z0-9_.\-]{1,30}$/.test(h) ? h : null;
+}
+
+function orderInfo() { return (session && typeof session.order === "object" && session.order) || {}; }
+function orderStage() { return orderInfo().stage || "collecting"; }
+function orderPlace() { return Array.isArray(session?.options) ? session.options[0] : null; }
+
+function takesOrders() {
+  if (!isOrder() || session.status !== "open" || orderStage() !== "collecting") return false;
+  const closes = toDate(session.closesAt);
+  return !closes || closes.getTime() > Date.now();
+}
+
+function renderOrderFlow() {
+  if ((pendingOrder || askingOrderName) && !myName()) {
+    $("name-title").textContent = session.title || "Group order";
+    $("name-sub").textContent = `Your name, so ${session.createdByName || "the organizer"} knows whose order it is.`;
+    show("name-step");
+    return;
+  }
+  askingOrderName = false;
+  renderOrder();
+  if (pendingOrder && myName()) {
+    const next = pendingOrder;
+    pendingOrder = null;
+    next();
+  }
+}
+
+function renderOrder() {
+  show("order-step");
+  const organizer = personName(session.createdBy, session.createdByName) || "the organizer";
+  const isOrganizer = uid === session.createdBy;
+  $("od-title").textContent = session.title || "Group order";
+  $("od-by").textContent = `Ordered by ${organizer}`;
+  const name = myName();
+  $("od-you-row").hidden = !name;
+  $("od-you").textContent = name ? `You’re ${name}.` : "";
+
+  // Where from.
+  const place = orderPlace();
+  const delivery = orderInfo().kind === "delivery";
+  $("od-place").textContent = place?.name || "The restaurant";
+  $("od-place-sub").textContent = [place?.category, delivery ? "Delivery" : "Pickup"].filter(Boolean).join(" · ");
+  const links = $("od-links");
+  links.replaceChildren();
+  const pill = (label, href) => {
+    const a = document.createElement("a");
+    a.className = "pl-pill";
+    a.textContent = label;
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener";
+    links.append(a);
+  };
+  if (place?.websiteURL && /^https?:\/\//i.test(place.websiteURL)) pill("Menu", place.websiteURL);
+  if (place?.phoneNumber) pill("Call", `tel:${String(place.phoneNumber).replace(/[^+\d]/g, "")}`);
+  links.hidden = links.childElementCount === 0;
+
+  // Where it stands.
+  const stage = orderStage();
+  const steps = ["od-s1", "od-s2", "od-s3"];
+  const at = stage === "collecting" ? 0 : stage === "placed" ? 1 : 2;
+  steps.forEach((id, i) => {
+    $(id).className = i < at || (stage === "arrived" && i === 2) ? "done" : i === at ? "now" : "";
+  });
+  const count = Object.values(orderInfo().ordered || {}).filter((v) => v === true).length;
+  let line;
+  if (stage === "collecting") {
+    const closes = toDate(session.closesAt);
+    line = `${count} order${count === 1 ? "" : "s"} in`;
+    if (closes) {
+      const mins = Math.round((closes.getTime() - Date.now()) / 60000);
+      line += mins <= 0 ? " · orders closed"
+        : mins < 60 ? ` · closes in ${mins} min` : ` · closes ${meetTimeLabel(closes)}`;
+    }
+  } else if (stage === "placed") {
+    line = delivery ? "Ordered · on its way" : "Ordered · getting it soon";
+  } else {
+    const note = typeof orderInfo().arrivedNote === "string" ? orderInfo().arrivedNote.trim() : "";
+    line = note ? `Food’s here · ${note}` : "Food’s here!";
+  }
+  $("od-stage-line").textContent = line;
+
+  // What you owe.
+  const share = typeof myOrder?.shareCents === "number" ? myOrder.shareCents : null;
+  const showOwe = !!myOrder && share !== null && typeof orderInfo().totalCents === "number" && !isOrganizer;
+  $("od-owe").hidden = !showOwe;
+  if (showOwe) {
+    const paid = myOrder.paid === true;
+    $("od-owe-label").textContent = paid ? "Paid" : `You owe ${organizer}`;
+    $("od-owe-amount").textContent = formatMoney(share);
+    $("od-owe-amount").className = "od-owe-amount" + (paid ? " paid" : "");
+    const pay = $("od-pay");
+    pay.replaceChildren();
+    if (!paid && share > 0) {
+      const amount = (share / 100).toFixed(2);
+      const note = encodeURIComponent(`${place?.name || session.title || "Group order"} (Tablewhere)`);
+      const venmo = cleanHandle(orderInfo().venmo, "@");
+      const cash = cleanHandle(orderInfo().cashApp, "$");
+      const payLink = (label, href) => {
+        const a = document.createElement("a");
+        a.className = "btn primary";
+        a.textContent = `Pay with ${label}`;
+        a.href = href;
+        a.target = "_blank";
+        a.rel = "noopener";
+        pay.append(a);
+      };
+      if (venmo) payLink("Venmo", `https://venmo.com/${venmo}?txn=pay&amount=${amount}&note=${note}`);
+      if (cash) payLink("Cash App", `https://cash.app/$${cash}/${amount}`);
+    }
+    pay.hidden = pay.childElementCount === 0;
+    $("od-paid").hidden = share <= 0;
+    $("od-paid").textContent = paid ? "✓ I paid · undo" : "I paid";
+    $("od-paid").disabled = orderBusy;
+  }
+
+  // Your order: what you added, or the form.
+  const open = takesOrders();
+  const showMine = !!myOrder && !orderEditing;
+  $("od-mine").hidden = !showMine;
+  if (showMine) {
+    $("od-mine-text").textContent = myOrder.text || "";
+    const bits = [];
+    if (myOrder.note) bits.push(myOrder.note);
+    if (typeof myOrder.priceCents === "number") bits.push(`About ${formatMoney(myOrder.priceCents)}`);
+    $("od-mine-sub").textContent = bits.join(" · ");
+    const lines = $("od-mine-lines");
+    lines.replaceChildren();
+    for (const l of Array.isArray(myOrder.lines) ? myOrder.lines : []) {
+      const row = document.createElement("div");
+      const a = document.createElement("span");
+      a.textContent = (l.isModifier ? "+ " : "") + (l.text || "");
+      const b = document.createElement("span");
+      b.textContent = formatMoney(Number(l.cents) || 0);
+      row.append(a, b);
+      lines.append(row);
+    }
+    $("od-edit").hidden = !open;
+    $("od-remove").hidden = !open;
+    $("od-remove").disabled = orderBusy;
+    $("od-mine-closed").hidden = open || stage !== "collecting";
+    $("od-mine-closed").textContent = `Orders are closed. ${organizer} is placing it.`;
+  }
+  const showForm = open && (!myOrder || orderEditing) && myOrderLoaded;
+  $("od-form").hidden = !showForm;
+  if (showForm) {
+    $("od-form-label").textContent = myOrder ? "Change your order" : "What do you want?";
+    $("od-save").textContent = orderBusy ? "Saving…" : myOrder ? "Save" : "Add my order";
+    $("od-save").disabled = orderBusy;
+    $("od-cancel").hidden = !orderEditing;
+    $("od-private").textContent = isOrganizer ? "Only you see everyone’s orders."
+      : `Only you and ${organizer} see your order.`;
+  }
+  const closedForYou = !open && !myOrder && myOrderLoaded && !isOrganizer;
+  $("od-closed").hidden = !closedForYou;
+  $("od-closed-text").textContent = stage === "collecting"
+    ? `Orders are closed. Ask ${organizer} if it’s not too late.`
+    : "You didn’t add an order this time.";
+
+  const note = typeof session.note === "string" ? session.note.trim() : "";
+  $("od-note-card").hidden = !note;
+  $("od-note-label").textContent = `Note from ${organizer}`;
+  $("od-note-text").textContent = note;
+}
+
+function orderError(message) {
+  $("od-error").hidden = !message;
+  $("od-error").textContent = message || "";
+}
+
+function wireOrder() {
+  if (orderWired) return;
+  orderWired = true;
+  // "Closes in 12 min" keeps counting, and the form goes when time's up.
+  setInterval(() => { if (isOrder() && orderStage() === "collecting" && !document.hidden) render(); }, 30000);
+  $("od-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = $("od-text").value.trim().slice(0, ORDER_MAX_TEXT);
+    const priceText = $("od-price").value.trim();
+    const note = $("od-note").value.trim().slice(0, ORDER_MAX_NOTE);
+    if (!text) return orderError("Say what you’d like first.");
+    const price = priceText ? parseMoney(priceText) : null;
+    if (priceText && (price === null || price < 0 || price > 100000)) return orderError("Use a price like 12.50");
+    orderError("");
+    const save = () => saveOrder(text, price, note);
+    if (myName()) save();
+    else { pendingOrder = save; render(); $("name-input")?.focus(); }
+  });
+  $("od-cancel").addEventListener("click", () => { orderEditing = false; orderError(""); render(); });
+  $("od-edit").addEventListener("click", () => {
+    if (!myOrder) return;
+    orderEditing = true;
+    $("od-text").value = myOrder.text || "";
+    $("od-price").value = typeof myOrder.priceCents === "number" ? (myOrder.priceCents / 100).toFixed(2) : "";
+    $("od-note").value = myOrder.note || "";
+    render();
+    $("od-text").focus();
+  });
+  $("od-remove").addEventListener("click", async () => {
+    if (!confirm("Take your order back?")) return;
+    orderBusy = true; render();
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(sessionRef, "orders", uid));
+      batch.update(sessionRef, { [`order.ordered.${uid}`]: deleteField() });
+      await batch.commit();
+    } catch { alert("Couldn’t take it back. Orders may have closed."); }
+    finally { orderBusy = false; render(); }
+  });
+  $("od-paid").addEventListener("click", async () => {
+    if (!myOrder) return;
+    const paid = myOrder.paid !== true;
+    orderBusy = true; render();
+    try {
+      await updateDoc(doc(sessionRef, "orders", uid), {
+        paid, paidAt: paid ? serverTimestamp() : deleteField(), paidBy: paid ? uid : deleteField(),
+      });
+    } catch { alert("Couldn’t save that. Check your connection and try again."); }
+    finally { orderBusy = false; render(); }
+  });
+  $("od-change-name").addEventListener("click", () => {
+    store.remove(NAME_KEY);
+    store.remove(sessionNameKey());
+    askingOrderName = true;
+    $("name-input").value = "";
+    render();
+    $("name-input").focus();
+  });
+}
+
+async function saveOrder(text, price, note) {
+  if (!takesOrders()) { orderError("Orders are closed. Ask the organizer if it’s not too late."); return; }
+  orderBusy = true;
+  render();
+  try {
+    await ensureJoined();
+    const name = (myName() || "Someone").slice(0, 40);
+    const ref = doc(sessionRef, "orders", uid);
+    const batch = writeBatch(db);
+    if (myOrder) {
+      batch.update(ref, {
+        name, text, updatedAt: serverTimestamp(),
+        priceCents: price === null ? deleteField() : price,
+        note: note ? note : deleteField(),
+      });
+    } else {
+      const data = { name, text, updatedAt: serverTimestamp() };
+      if (price !== null) data.priceCents = price;
+      if (note) data.note = note;
+      batch.set(ref, data);
+    }
+    batch.update(sessionRef, { [`order.ordered.${uid}`]: true });
+    await batch.commit();
+    orderEditing = false;
+    $("od-text").value = ""; $("od-price").value = ""; $("od-note").value = "";
+  } catch {
+    orderError(takesOrders() ? "Couldn’t save your order. Check your connection and try again."
+      : "Orders are closed. Ask the organizer if it’s not too late.");
+  } finally {
+    orderBusy = false;
+    render();
+  }
 }
