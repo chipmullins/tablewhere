@@ -117,8 +117,10 @@ fun SettingsScreen(model: AppViewModel, nav: Navigator) {
         RoundIconButton("Back", Icons.AutoMirrored.Rounded.ArrowBack) { name.trim().ifEmpty { null }?.let { prefs.displayName.value = it }; nav.pop() }
         ScreenTitle("Settings")
 
-        Section("Your name", "Shown to friends when you vote on group plans.") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionLabel("Your name")
             SleekField(name, { name = it.take(30); it.trim().ifEmpty { null }?.let { n -> prefs.displayName.value = n } }, "Your name", icon = null)
+            Text("Shown to friends when you vote on group plans.", style = body(13), color = p.muted)
         }
         Section("Searching") {
             Choice("Search radius", RADII.toMutableList().apply { if (model.radiusMiles !in this) add(model.radiusMiles) }, model.radiusMiles, { Radii.label(it) }) { model.setRadius(it) }
