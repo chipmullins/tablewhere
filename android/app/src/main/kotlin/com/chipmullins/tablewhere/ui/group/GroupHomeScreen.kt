@@ -264,6 +264,11 @@ private fun RecentRow(s: GroupSession, onOpen: () -> Unit, onRemove: () -> Unit)
                 Text(s.title, style = body(16, FontWeight.SemiBold), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     if (s.isPotluck) s.meetTime?.let { "Potluck · ${com.chipmullins.tablewhere.core.MeetTimes.label(it)}" } ?: "Potluck"
+                    else if (s.isOrder) (s.orderPlace?.name ?: "Group order") + when (s.orderStage) {
+                        com.chipmullins.tablewhere.core.OrderStage.COLLECTING -> " · ${s.order?.orderedCount ?: 0} in"
+                        com.chipmullins.tablewhere.core.OrderStage.PLACED -> " · ordered"
+                        com.chipmullins.tablewhere.core.OrderStage.ARRIVED -> " · food’s here"
+                    }
                     else if (winner != null) "Picked ${winner.name}" else plural(s.options.size, "option"),
                     style = body(13), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )

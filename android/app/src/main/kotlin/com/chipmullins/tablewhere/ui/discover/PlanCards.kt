@@ -69,7 +69,7 @@ fun PlanSpotlightCard(spot: PlanSpot, nav: Navigator) {
     val context = LocalContext.current
     val s = spot.session
     val action = PlanSpotlight.action(s, GroupService.currentUserId ?: "", spot.hasVoted)
-    val kind = if (s.isPotluck) "Potluck" else "Your plan"
+    val kind = if (s.isPotluck) "Potluck" else if (s.isOrder) "Group order" else "Your plan"
     val eyebrow = s.meetTime?.let { "$kind · ${MeetTimes.label(it)}" }
         ?: if (s.acceptsChanges()) "$kind · deciding now" else kind
     val detail = s.winner?.name ?: when (s.mode) {
@@ -89,7 +89,7 @@ fun PlanSpotlightCard(spot: PlanSpot, nav: Navigator) {
         PlanSpotlight.Action.VOTE -> "Vote now"
         PlanSpotlight.Action.ADD_PICK -> "Add your pick"
         PlanSpotlight.Action.DIRECTIONS -> "Directions"
-        PlanSpotlight.Action.OPEN -> if (s.isPotluck) "Open the list" else "Open plan"
+        PlanSpotlight.Action.OPEN -> if (s.isPotluck) "Open the list" else if (s.isOrder) "Open the order" else "Open plan"
     }
     val open = { nav.push(Route.Lobby(s.id)) }
 
