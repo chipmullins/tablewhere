@@ -19,7 +19,7 @@ android {
         applicationId = "com.chipmullins.tablewhere"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
+        versionCode = 4
         versionName = "1.5"
         // Where invite links and the web vote page live (same as iOS AppConfig.webHost).
         buildConfigField("String", "WEB_HOST", "\"forkroad-app.web.app\"")
