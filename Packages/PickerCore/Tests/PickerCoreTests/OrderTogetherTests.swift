@@ -116,6 +116,48 @@ final class OrderTogetherTests: XCTestCase {
         XCTAssertEqual(r.total, 1075)
     }
 
+    func testFoodThatSoundsLikeAPayment() {
+        let r = ReceiptParser.parse("Cashew Chicken 13.50\nTri Tip Sandwich 14.00\nBag of Chips 2.00\nDelivery Special Pizza 9.00\nKick Off Platter 20.00\nTax 1.00\nTotal 59.50")
+        XCTAssertEqual(r.lines.map(\.cents), [1350, 1400, 200, 900, 2000])
+        XCTAssertEqual([r.tax, r.tip, r.fees, r.discount, r.total], [100, 0, 0, 0, 5950])
+    }
+
+    func testRealPaymentLinesStillSkipped() {
+        let r = ReceiptParser.parse("Burger 10.00\nTax 0.60\nTotal 10.60\nCash 20.00\nVISA1234 10.60\nChange 9.40")
+        XCTAssertEqual(r.lines.map(\.cents), [1000])
+        XCTAssertEqual([r.tax, r.tip, r.fees, r.discount, r.total], [60, 0, 0, 0, 1060])
+    }
+
+    func testBagFeeAndDiscountBetweenItems() {
+        let r = ReceiptParser.parse("Paper Bag 0.10\nBurger 10.00\n20% off 2.00\nFries 3.00\nTotal 11.10")
+        XCTAssertEqual(r.lines.map(\.cents), [1000, 300])
+        XCTAssertEqual([r.tax, r.tip, r.fees, r.discount, r.total], [0, 0, 10, 200, 1110])
+    }
+
+    func testSuggestedTipsArentAdded() {
+        let r = ReceiptParser.parse("Burger 10.00\nTax 0.60\nTotal 10.60\n18% Tip 1.80\n20% Tip 2.00\n22% Tip 2.20")
+        XCTAssertEqual(r.lines.map(\.cents), [1000])
+        XCTAssertEqual([r.tax, r.tip, r.fees, r.discount, r.total], [60, 0, 0, 0, 1060])
+    }
+
+    func testOnePercentageTipCounts() {
+        let r = ReceiptParser.parse("Burger 10.00\nGratuity (18%) 1.80\nTotal 11.80")
+        XCTAssertEqual(r.lines.map(\.cents), [1000])
+        XCTAssertEqual([r.tax, r.tip, r.fees, r.discount, r.total], [0, 180, 0, 0, 1180])
+    }
+
+    func testTotalAfterTheTip() {
+        let r = ReceiptParser.parse("Burger 10.00\nTotal before tax 10.00\nTax 0.60\nTotal 10.60\nTip 2.00\nTotal 12.60")
+        XCTAssertEqual(r.lines.map(\.cents), [1000])
+        XCTAssertEqual([r.tax, r.tip, r.fees, r.discount, r.total], [60, 200, 0, 0, 1260])
+    }
+
+    func testThousands() {
+        let r = ReceiptParser.parse("Catering 1,150.00\nTax 69.00\nTotal $1,219.00")
+        XCTAssertEqual(r.lines.map(\.cents), [115000])
+        XCTAssertEqual([r.tax, r.tip, r.fees, r.discount, r.total], [6900, 0, 0, 0, 121900])
+    }
+
     func testSavedReceiptRoundTrip() throws {
         let r = Receipt(lines: [ReceiptLine(text: "BOWL", cents: 1000), ReceiptLine(text: "GUAC", cents: 250, isModifier: true),
                                 ReceiptLine(text: "CHIPS", cents: 350), ReceiptLine(text: "TACO", cents: 400)],

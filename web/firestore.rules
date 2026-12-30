@@ -521,7 +521,9 @@ service cloud.firestore {
 
       match /orders/{userId} {
         allow get: if signedIn() && (request.auth.uid == userId || isOrderOrganizer());
-        allow list: if signedIn() && isOrderOrganizer();
+        // The creator in any kind of group: the 1.5 apps list orders (there are none)
+        // when ending a vote, spin, plan or potluck, and a refusal stops them halfway.
+        allow list: if signedIn() && session(sessionId).createdBy == request.auth.uid;
         allow create: if signedIn() && request.auth.uid == userId && takesOrders()
           && validOrderEntry(request.resource.data)
           && request.resource.data.keys().hasOnly(['name', 'text', 'priceCents', 'note', 'updatedAt'])

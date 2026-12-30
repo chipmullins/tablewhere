@@ -533,6 +533,8 @@ object GroupService {
         val ref = sessionRef(session.id)
         runCatching { ref.collection("devices").document(uid).delete().await() }
         for (name in listOf("votes", "rsvps", "eta", "items", "orders", "members")) {
+            // Orders can only be listed in an order (and the server clears them anyway).
+            if (name == "orders" && session.mode != GroupMode.ORDER) continue
             ref.collection(name).get().await().documents.forEach { it.reference.delete().await() }
         }
         runCatching { joinCodeRef(session.joinCode).delete().await() }

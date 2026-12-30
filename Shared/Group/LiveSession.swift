@@ -19,6 +19,11 @@ final class LiveSession {
     private(set) var etas: [GroupETA] = []
     /// The first snapshot of `etas` has arrived (before it, empty means "not loaded").
     private(set) var etasLoaded = false
+    /// True once the server (not just this phone's saved copy) has sent the votes
+    /// and members, so a winner can be picked without anyone's vote missing.
+    var canPickWinner: Bool { votesFromServer && membersFromServer }
+    private var votesFromServer = false
+    private var membersFromServer = false
     private(set) var errorMessage: String?
     private(set) var isLoaded = false
     /// The group was ended (its document is gone), as opposed to a network hiccup.
@@ -178,9 +183,14 @@ final class LiveSession {
             }
         })
 
-        listeners.append(ref.collection("votes").addSnapshotListener { [weak self] snapshot, _ in
+        // With metadata changes, so we hear when the saved copy is confirmed current.
+        listeners.append(ref.collection("votes").addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, _ in
+            let fromServer = snapshot?.metadata.isFromCache == false
             let votes = snapshot?.documents.compactMap { try? $0.data(as: GroupVote.self) } ?? []
-            Task { @MainActor in self?.votes = votes }
+            Task { @MainActor in
+                self?.votes = votes
+                if fromServer { self?.votesFromServer = true }
+            }
         })
 
         listeners.append(ref.collection("rsvps").addSnapshotListener { [weak self] snapshot, _ in
@@ -196,9 +206,13 @@ final class LiveSession {
             }
         })
 
-        listeners.append(ref.collection("members").addSnapshotListener { [weak self] snapshot, _ in
+        listeners.append(ref.collection("members").addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, _ in
+            let fromServer = snapshot?.metadata.isFromCache == false
             let members = snapshot?.documents.compactMap { try? $0.data(as: GroupMember.self) } ?? []
-            Task { @MainActor in self?.members = members }
+            Task { @MainActor in
+                self?.members = members
+                if fromServer { self?.membersFromServer = true }
+            }
         })
     }
 
@@ -214,5 +228,7 @@ final class LiveSession {
     func stop() {
         listeners.forEach { $0.remove() }
         listeners.removeAll()
+        votesFromServer = false
+        membersFromServer = false
     }
 }

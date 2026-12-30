@@ -201,30 +201,47 @@ data class Receipt(
  */
 object ReceiptParser {
     // A price at the end, maybe with a tax flag after it ("10.75 T", "3.50 F").
-    private val PRICE = Regex("(-?)\\$?\\s?(\\d{1,4}[.,]\\d{2})\\s*(?:[A-Z]{1,2})?\\s*$")
+    private val PRICE = Regex("(-?)\\$?\\s?(\\d{1,3}(?:[.,]\\d{3}){1,2}[.,]\\d{2}|\\d{1,5}[.,]\\d{2})\\s*(?:[A-Z]{1,2})?\\s*$")
     private val QTY = Regex("^(\\d{1,2})\\s*(?:x|×|@)?\\s+(?=\\D)", RegexOption.IGNORE_CASE)
-    private val SKIP = listOf("visa", "mastercard", "amex", "discover card", "debit", "credit", "card #", "change due", "change",
-        "cash", "tendered", "auth", "approval", "approved", "payment", "paid", "acct", "account", "ref #", "transaction")
+    // Whole words, so "Cashew Chicken" isn't read as cash.
+    private val SKIP = listOf("visa", "mastercard", "amex", "discover card", "debit", "credit", "credits", "card #", "change due", "change",
+        "cash", "cashier", "tendered", "auth", "authorization", "authorized", "approval", "approved", "payment", "payments", "paid",
+        "acct", "account", "ref #", "transaction")
     private val MODIFIER_START = listOf("+", "add ", "extra ", "no ", "sub ", "w/ ", "with ", "side of ", "- ", "* ", "~ ")
 
     private enum class Kind { SUBTOTAL, TAX, TIP, FEE, DISCOUNT, TOTAL }
 
-    private fun kindOf(label: String): Kind? {
+    // Above the subtotal, "tip", "bag" and the like only count when the whole line
+    // is made of these words, so "Tri Tip Sandwich" and "Bag of Chips" stay food.
+    private val TIP_WORDS = setOf("tip", "tips", "gratuity", "driver", "dasher", "courier", "shopper", "server", "staff", "crew", "team", "kitchen", "delivery", "service",
+        "auto", "automatic", "added", "add", "additional", "optional", "your", "my", "for", "the", "to", "of", "party", "large", "group", "amount", "total")
+    private val FEE_WORDS = setOf("delivery", "service", "bag", "bags", "small", "order", "charge", "charges", "paper", "plastic", "reusable", "carryout", "carry",
+        "out", "takeout", "to", "go", "express", "priority", "standard")
+
+    private fun kindOf(label: String, cents: Long, inSummary: Boolean): Kind? {
         val l = label.lowercase()
+        fun has(pattern: String) = Regex(pattern).containsMatchIn(l)
+        fun only(words: Set<String>) = inSummary || Regex("[a-z]+").findAll(l).all { it.value in words }
         return when {
-            Regex("\\bsub\\s*-?\\s*total\\b").containsMatchIn(l) -> Kind.SUBTOTAL
-            Regex("\\b(tax|taxes|sales tax|hst|gst|vat)\\b").containsMatchIn(l) -> Kind.TAX
-            Regex("\\b(tip|tips|gratuity)\\b").containsMatchIn(l) -> Kind.TIP
-            Regex("\\b(discount|promo|coupon|savings|off)\\b").containsMatchIn(l) -> Kind.DISCOUNT
-            Regex("\\b(fee|fees|delivery|service|bag|bags|small order|surcharge)\\b").containsMatchIn(l) -> Kind.FEE
-            Regex("\\b(total|amount due|balance due|grand total|order total)\\b").containsMatchIn(l) -> Kind.TOTAL
+            has("\\bsub\\s*-?\\s*total\\b") -> Kind.SUBTOTAL
+            has("\\btotal\\b.*\\b(before|without|excl\\w*|pre)\\b.*\\btax|\\bpre-?\\s?tax\\b.*\\btotal\\b") -> Kind.SUBTOTAL
+            has("\\btotal\\b.*\\b(incl\\w*|with|after)\\b.*\\btax") -> Kind.TOTAL
+            has("\\b(tax|taxes|sales tax|hst|gst|vat)\\b") -> Kind.TAX
+            has("\\b(tip|tips|gratuity)\\b") && only(TIP_WORDS) -> Kind.TIP
+            has("\\b(discount|promo|coupon|savings)\\b") -> Kind.DISCOUNT
+            has("\\boff\\b") && (inSummary || cents < 0 || has("\\d\\s*%?\\s*off\\b")) -> Kind.DISCOUNT
+            has("\\b(fee|fees|surcharge)\\b") -> Kind.FEE
+            has("\\b(delivery|service|bag|bags|small order)\\b") && only(FEE_WORDS) -> Kind.FEE
+            has("\\b(total|amount due|balance due|grand total|order total)\\b") -> Kind.TOTAL
             else -> null
         }
     }
 
     fun parse(text: String): Receipt {
         val lines = mutableListOf<ReceiptLine>()
-        var subtotal: Long? = null; var tax = 0L; var fees = 0L; var tip = 0L; var discount = 0L; var total: Long? = null
+        var subtotal: Long? = null; var tax = 0L; var fees = 0L; var discount = 0L
+        val tips = mutableListOf<Pair<Long, Boolean>>()   // cents, and whether it names a percentage
+        val totals = mutableListOf<Long>()
         var inSummary = false
         for (raw in text.lines()) {
             if (raw.isBlank()) continue
@@ -233,19 +250,21 @@ object ReceiptParser {
             val priceMatch = PRICE.find(line)
             val label = (if (priceMatch != null) line.substring(0, priceMatch.range.first) else line).trim().trimEnd('.', ':', ' ')
             val lower = label.lowercase()
-            if (SKIP.any { lower.startsWith(it) || lower == it.trim() }) continue
-            val kind = kindOf(label)
+            if (SKIP.any { lower.startsWith(it) && lower.getOrNull(it.length)?.let { c -> c in 'a'..'z' } != true }) continue
             if (priceMatch == null) continue
-            val cents = (Money.parse(priceMatch.groupValues[2]) ?: continue).let { if (priceMatch.groupValues[1] == "-") -it else it }
+            val cents = priceMatch.groupValues[2].filter { it in '0'..'9' }.toLong()   // always two decimals
+                .let { if (priceMatch.groupValues[1] == "-") -it else it }
+            val kind = kindOf(label, cents, inSummary)
             if (kind != null) {
-                inSummary = true
+                // A bag fee or a discount can sit between items; these end them.
+                if (kind == Kind.SUBTOTAL || kind == Kind.TAX || kind == Kind.TOTAL) inSummary = true
                 when (kind) {
                     Kind.SUBTOTAL -> subtotal = cents
                     Kind.TAX -> tax += cents
-                    Kind.TIP -> tip += cents
+                    Kind.TIP -> if ("suggest" !in lower) tips += cents to ('%' in label)
                     Kind.FEE -> fees += cents
                     Kind.DISCOUNT -> discount += abs(cents)
-                    Kind.TOTAL -> if (total == null) total = cents
+                    Kind.TOTAL -> totals += cents
                 }
                 continue
             }
@@ -259,7 +278,12 @@ object ReceiptParser {
             if (name.isEmpty()) continue
             lines += ReceiptLine(name, cents, qty?.groupValues?.get(1)?.toInt()?.coerceIn(1, 99) ?: 1, isModifier)
         }
-        return Receipt(lines, subtotal, tax, fees, tip, discount, total)
+        // "18% … 20% … 22%" is a list of suggestions, not three tips.
+        val suggested = tips.count { it.second } > 1
+        val tip = tips.filterNot { suggested && it.second }.sumOf { it.first }
+        val receipt = Receipt(lines, subtotal, tax, fees, tip, discount, null)
+        // Some print one total before the tip and one after: take the one that fits.
+        return receipt.copy(total = totals.firstOrNull { it == receipt.expectedTotal } ?: totals.firstOrNull())
     }
 }
 
