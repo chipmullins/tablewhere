@@ -112,6 +112,7 @@ targets:
           - DMSans-Bold.ttf
         NSLocationWhenInUseUsageDescription: "Tablewhere uses your location to find restaurants near you, to work out when to leave for group plans, and, when you tap On my way, to share when you’ll arrive. Your location itself stays on your phone."
         NSCalendarsWriteOnlyAccessUsageDescription: "Tablewhere adds your group’s plan to your calendar when you ask."
+        NSCameraUsageDescription: "Tablewhere scans a receipt when you ask, to split a group order. The photo stays on your phone; only the items and prices are used."
         # "Leave by" for group plans on the Lock Screen and Dynamic Island.
         NSSupportsLiveActivities: true
         # Friends' "On my way" times update the countdown as they drive.

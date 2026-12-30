@@ -10,6 +10,8 @@
  *   sessions/{sessionId}/eta/{uid}       "On my way": { name, eta, etaLabel, status, lateMinutes, lateNote } (1.1)
  *   sessions/{sessionId}/items/{itemId}  Potluck dishes: { name, addedBy(ID), claimedBy(ID), status, reason, extra,
  *                                        spots (a category: "Desserts × 3"), spotOf (someone's spot in one), tbd }
+ *   sessions/{sessionId}/orders/{uid}    Order together (1.5, private to them and the organizer):
+ *                                        { name, text, priceCents?, note?, lines?, itemsCents?, shareCents?, paid, paidBy? }
  *
  * Every handler catches its own errors: a failed push is logged, never retried or thrown.
  */
@@ -364,6 +366,11 @@ export const onSessionUpdated = onDocumentUpdated({ document: "sessions/{session
       await potluckSessionChanges(sessionId, before, after);
       return;
     }
+    // An order has its own stages (order.stage), not a vote or a spin.
+    if (after.mode === "order") {
+      await orderSessionChanges(sessionId, before, after);
+      return;
+    }
     const creator = str(after.createdBy);
     const except = creator ? [creator] : [];
 
@@ -447,7 +454,12 @@ export const onSessionDeleted = onDocumentDeleted(
   { document: "sessions/{sessionId}", secrets: apnsSecrets },
   async (event) => {
     try {
-      await planDeleted(db.collection("sessions").doc(event.params.sessionId));
+      const ref = db.collection("sessions").doc(event.params.sessionId);
+      await planDeleted(ref);
+      // Order together: the orders are private, so the app can't list them to
+      // clean up. They go with the plan.
+      const orders = await ref.collection("orders").get();
+      await Promise.all(orders.docs.map((d) => d.ref.delete()));
     } catch (err) {
       logger.error("onSessionDeleted failed", { params: event.params, err: String(err) });
     }
@@ -601,7 +613,8 @@ export const voteClosingSoon = onSchedule("every 1 minutes", async () => {
       .get();
     for (const doc of due.docs) {
       const session = doc.data();
-      if (session.status !== "open" || session.mode === "spin" || session.closingNudged === true) continue;
+      if (session.status !== "open" || session.mode === "spin" || session.mode === "order"
+        || session.closingNudged === true) continue;
       const claimed = await db.runTransaction(async (tx) => {
         const fresh = await tx.get(doc.ref);
         if (!fresh.exists || fresh.get("closingNudged") === true) return false;
@@ -617,6 +630,8 @@ export const voteClosingSoon = onSchedule("every 1 minutes", async () => {
   } catch (err) {
     logger.error("voteClosingSoon failed", { err });
   }
+  // Order together runs on the same job (Cloud Scheduler charges per job).
+  await orderCutoffs(Date.now());
 });
 
 // MARK: - Held results nobody sent
@@ -1154,3 +1169,173 @@ export const onPotluckMemberRenamed = onDocumentUpdated(
     }
   },
 );
+
+// MARK: - Order together (1.5)
+
+/** "$16.76" from whole cents. */
+function money(cents: number): string {
+  const sign = cents < 0 ? "-" : "";
+  const abs = Math.abs(Math.round(cents));
+  return `${sign}$${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+}
+
+function orderOf(session: DocumentData): DocumentData {
+  return session.order && typeof session.order === "object" ? session.order : {};
+}
+
+function orderedIDs(session: DocumentData): string[] {
+  const ordered = orderOf(session).ordered;
+  if (!ordered || typeof ordered !== "object") return [];
+  return Object.entries(ordered).filter(([, v]) => v === true).map(([k]) => k);
+}
+
+function orderPlaceName(session: DocumentData): string {
+  return str(optionsOf(session)[0]?.name) ?? "the restaurant";
+}
+
+/** Everyone's orders (the admin SDK reads past the privacy rule). */
+async function ordersOf(sessionId: string): Promise<Map<string, DocumentData>> {
+  const snap = await db.collection("sessions").doc(sessionId).collection("orders").get();
+  return new Map(snap.docs.map((d) => [d.id, d.data()]));
+}
+
+/** "You owe Chip $16.76", or nothing when there's no share (or it's the organizer's own). */
+function oweText(order: DocumentData | undefined, organizer: string): string | undefined {
+  const share = order?.shareCents;
+  if (typeof share !== "number" || share <= 0 || order?.paid === true) return undefined;
+  return `You owe ${organizer} ${money(share)}`;
+}
+
+/**
+ * The order moved on. Placed → everyone who ordered hears it's on its way;
+ * totals sent (totalCents set) → each person hears their share; the food's
+ * here → each person hears, with the organizer's note and what they owe.
+ */
+async function orderSessionChanges(sessionId: string, before: DocumentData, after: DocumentData): Promise<void> {
+  const creator = str(after.createdBy) ?? "";
+  const organizer = str(after.createdByName) ?? "The organizer";
+  const place = orderPlaceName(after);
+  const title = sessionTitle(after);
+  const was = orderOf(before);
+  const now = orderOf(after);
+  const ordered = orderedIDs(after).filter((id) => id !== creator);
+
+  if (was.stage !== "placed" && was.stage !== "arrived" && now.stage === "placed") {
+    const to = await recipients(sessionId, { only: ordered });
+    const how = now.kind === "delivery" ? "It's on its way." : "You'll hear when it's here.";
+    await send(sessionId, to, title, `${organizer} placed the order at ${place}. ${how}`);
+    return;
+  }
+
+  if (now.stage === "arrived" && was.stage !== "arrived") {
+    const orders = await ordersOf(sessionId);
+    const note = str(now.arrivedNote);
+    for (const uid of ordered) {
+      const to = await recipients(sessionId, { only: [uid] });
+      const owe = oweText(orders.get(uid), organizer);
+      const body = [note, owe].filter(Boolean).join(" · ") || `Your order from ${place} is here.`;
+      await send(sessionId, to, "Food's here!", body, { collapse: "order-arrived" });
+    }
+    return;
+  }
+
+  // Totals sent before the food came: each person sees their share now.
+  const totalsSent = typeof now.totalCents === "number" && now.totalCents !== was.totalCents;
+  if (totalsSent && now.stage !== "arrived") {
+    const orders = await ordersOf(sessionId);
+    for (const uid of ordered) {
+      const share = orders.get(uid)?.shareCents;
+      if (typeof share !== "number" || share <= 0) continue;
+      const to = await recipients(sessionId, { only: [uid] });
+      await send(sessionId, to, title, `Your share of the ${place} order is ${money(share)}`, { collapse: "order-share" });
+    }
+  }
+}
+
+/**
+ * An order came in, changed, or got paid. The organizer hears (quietly) when
+ * someone adds their order, and when someone says they paid.
+ */
+export const onOrderWritten = onDocumentWritten(
+  "sessions/{sessionId}/orders/{userId}",
+  async (event) => {
+    try {
+      const before = event.data?.before.data();
+      const after = event.data?.after.data();
+      const { sessionId, userId } = event.params;
+      if (!after) return;
+      const session = (await db.collection("sessions").doc(sessionId).get()).data();
+      if (!session || session.mode !== "order") return;
+      const creator = str(session.createdBy);
+      if (!creator || userId === creator) return;
+      const to = await recipients(sessionId, { only: [creator] });
+      if (to.length === 0) return;
+      const who = str(after.name) ?? "Someone";
+      if (!before) {
+        const count = new Set([...orderedIDs(session), userId]).size;
+        await send(sessionId, to, sessionTitle(session), `${who} added their order · ${count} in`,
+          { collapse: "orders", quiet: true });
+        return;
+      }
+      // Paid: only when they said so (the organizer ticking it off needs no push).
+      if (before.paid !== true && after.paid === true && after.paidBy !== creator) {
+        const share = typeof after.shareCents === "number" ? ` ${money(after.shareCents)}` : "";
+        await send(sessionId, to, sessionTitle(session), `${who} says they paid you${share}`, { collapse: `paid-${userId}` });
+      }
+    } catch (err) {
+      logger.error("onOrderWritten failed", { params: event.params, err: String(err) });
+    }
+  },
+);
+
+/**
+ * Runs every minute (on voteClosingSoon's job). 15 minutes before the
+ * order-by time, whoever hasn't ordered gets a nudge; when it passes, the
+ * organizer hears it's time to place it. Flags keep each to once.
+ */
+async function orderCutoffs(now: number): Promise<void> {
+  const MIN = 60 * 1000;
+  try {
+    const soon = await db.collection("sessions")
+      .where("closesAt", ">", Timestamp.fromMillis(now + 13 * MIN))
+      .where("closesAt", "<=", Timestamp.fromMillis(now + 15 * MIN))
+      .get();
+    for (const doc of soon.docs) {
+      const s = doc.data();
+      if (s.mode !== "order" || s.status !== "open" || orderOf(s).stage !== "collecting") continue;
+      if (!(await claimFlag(doc.ref, "orderNudged"))) continue;
+      const creator = str(s.createdBy);
+      const to = await recipients(doc.id, { except: [...orderedIDs(s), ...(creator ? [creator] : [])] });
+      await send(doc.id, to, "Orders close in 15 minutes",
+        `Add what you want from ${orderPlaceName(s)} before ${str(s.createdByName) ?? "the organizer"} places it.`);
+    }
+    const due = await db.collection("sessions")
+      .where("closesAt", ">", Timestamp.fromMillis(now - 10 * MIN))
+      .where("closesAt", "<=", Timestamp.fromMillis(now))
+      .get();
+    for (const doc of due.docs) {
+      const s = doc.data();
+      if (s.mode !== "order" || s.status !== "open" || orderOf(s).stage !== "collecting") continue;
+      if (!(await claimFlag(doc.ref, "orderCutoffSent"))) continue;
+      const creator = str(s.createdBy);
+      if (!creator) continue;
+      const count = orderedIDs(s).length;
+      const to = await recipients(doc.id, { only: [creator] });
+      await send(doc.id, to, "Time to order", count > 0
+        ? `${count} order${count === 1 ? "" : "s"} in for ${orderPlaceName(s)}. Place it when you're ready.`
+        : `Nobody added an order for ${orderPlaceName(s)} yet.`);
+    }
+  } catch (err) {
+    logger.error("orderCutoffs failed", { err });
+  }
+}
+
+/** Sets a once-only flag; false when it was already set (another run sent it). */
+async function claimFlag(ref: FirebaseFirestore.DocumentReference, flag: string): Promise<boolean> {
+  return db.runTransaction(async (tx) => {
+    const fresh = await tx.get(ref);
+    if (!fresh.exists || fresh.get(flag) === true) return false;
+    tx.update(ref, { [flag]: true });
+    return true;
+  });
+}

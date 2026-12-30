@@ -76,7 +76,7 @@ public enum PickReasons {
             if !session.isSurprise, let who = name(winner.addedBy) {
                 reasons.append(PickReason(.person, "\(who)’s pick"))
             }
-        case .plan, .potluck:
+        case .plan, .potluck, .order:
             return []
         }
         if session.groupFilters?.isActive == true {

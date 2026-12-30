@@ -54,6 +54,8 @@ struct GroupLobbyView: View {
         // A potluck has its own screen (same live session, nothing fetched twice).
         if live.session?.mode == .potluck {
             PotluckView(live: live)
+        } else if live.session?.mode == .order {
+            OrderView(live: live)
         } else {
             withEffects(withDialogs(withChrome(content)))
         }
@@ -540,6 +542,7 @@ struct GroupLobbyView: View {
         case .spin: return "Picked by the spin"
         case .plan: return "Picked by \(session.createdByName)"
         case .potluck: return "Organized by \(session.createdByName)"
+        case .order: return "Ordered by \(session.createdByName)"
         }
     }
 

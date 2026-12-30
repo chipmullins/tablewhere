@@ -622,6 +622,7 @@ private fun statusLine(s: GroupSession, state: LiveSession.State): String = when
     s.status == GroupStatus.DECIDED -> when (s.mode) {
         GroupMode.SPIN -> "Spun by ${s.createdByName}"
         GroupMode.PLAN -> "Planned by ${s.createdByName}"
+        GroupMode.ORDER -> "Ordered by ${s.createdByName}"
         else -> "Locked in by ${s.createdByName}"
     }
     s.mode == GroupMode.VOTE -> state.waitingNames.let { w ->

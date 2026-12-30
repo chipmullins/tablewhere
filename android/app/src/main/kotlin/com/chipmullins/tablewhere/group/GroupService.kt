@@ -125,6 +125,7 @@ object GroupService {
             GroupMode.SPIN -> UsageStats.Stat.GROUPS_SPIN
             GroupMode.PLAN -> UsageStats.Stat.GROUPS_PLAN
             GroupMode.POTLUCK -> UsageStats.Stat.GROUPS_POTLUCK
+            GroupMode.ORDER -> UsageStats.Stat.GROUPS_ORDER
         })
         return session
     }

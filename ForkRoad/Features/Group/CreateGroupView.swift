@@ -66,6 +66,14 @@ struct CreateGroupView: View {
     @State private var newPotluckItem = ""
     @State private var address = ""
     @State private var allowsExtras = true
+    // Order together: one place (picked like "I'll pick"), an order-by time,
+    // pickup or delivery, and where friends pay you back (remembered).
+    @State private var isOrder = false
+    @State private var hasOrderBy = true
+    @State private var orderBy = Date().addingTimeInterval(45 * 60)
+    @State private var pickupKind: PickupKind = .pickup
+    @AppStorage("orderVenmo") private var venmoHandle = ""
+    @AppStorage("orderCashApp") private var cashAppHandle = ""
 
     static let maxVoteOptions = GroupMode.maxStartingVoteOptions
     /// In a spin everyone adds one place, starting with you; a plan has one.
@@ -93,6 +101,9 @@ struct CreateGroupView: View {
                     EmptyView()
                 } else if isPotluck {
                     potluckSections
+                } else if isOrder {
+                    placesSection
+                    orderSections
                 } else {
                     switch setup {
                     case .surprise:
@@ -174,6 +185,12 @@ struct CreateGroupView: View {
                 .buttonStyle(.pressable)
             }
             Button {
+                chooseOrder()
+            } label: {
+                PotluckModeRow(isOn: false, title: "Order together", icon: "bag", line: PotluckModeRow.orderLine)
+            }
+            .buttonStyle(.pressable)
+            Button {
                 choose(nil)
             } label: {
                 PotluckModeRow(isOn: false)
@@ -187,7 +204,7 @@ struct CreateGroupView: View {
 
     private func modeChip(_ option: SetupMode) -> some View {
         ModeChip(title: option.title, icon: option.icon,
-                 isOn: !isPotluck && setup == option) { choose(option) }
+                 isOn: !isPotluck && !isOrder && setup == option) { choose(option) }
     }
 
     /// Picks a way to plan (nil: Potluck) and shrinks the list to chips.
@@ -199,8 +216,74 @@ struct CreateGroupView: View {
             } else {
                 isPotluck = true
             }
+            isOrder = false
             modeChosen = true
         }
+    }
+
+    /// Order together: one place, chosen like "I'll pick".
+    private func chooseOrder() {
+        withAnimation(.snappy) {
+            setup = .plan
+            isPotluck = false
+            isOrder = true
+            modeChosen = true
+        }
+    }
+
+    /// Order together: when orders close, pickup or delivery, and how friends pay you back.
+    private var orderSections: some View {
+        Group {
+            Section {
+                Toggle("Order by a time", isOn: $hasOrderBy)
+                if hasOrderBy {
+                    DatePicker("Orders close", selection: $orderBy, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                }
+                Picker("Getting it", selection: $pickupKind) {
+                    ForEach(PickupKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("The order")
+            } footer: {
+                Text(hasOrderBy
+                     ? "Friends who haven’t ordered get a reminder 15 minutes before. You place it when you’re ready."
+                     : "Friends can add orders until you place it.")
+            }
+            Section {
+                HStack {
+                    Text("Venmo").foregroundStyle(Theme.text)
+                    TextField("@username", text: $venmoHandle)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                HStack {
+                    Text("Cash App").foregroundStyle(Theme.text)
+                    TextField("$cashtag", text: $cashAppHandle)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                TextField("Note (optional)", text: $note, axis: .vertical)
+            } header: {
+                Text("Getting paid back")
+            } footer: {
+                if !venmoHandle.isEmpty && PayLinks.cleanHandle(venmoHandle, prefix: "@") == nil {
+                    Text("That Venmo username has characters it can’t have.").foregroundStyle(Theme.danger)
+                } else if !cashAppHandle.isEmpty && PayLinks.cleanHandle(cashAppHandle, prefix: "$") == nil {
+                    Text("That $cashtag has characters it can’t have.").foregroundStyle(Theme.danger)
+                } else {
+                    Text("Optional. Once you scan the receipt, friends see what they owe with a button to pay you.")
+                }
+            }
+        }
+        .listRowBackground(Theme.surface)
+    }
+
+    private var badHandle: Bool {
+        (!venmoHandle.isEmpty && PayLinks.cleanHandle(venmoHandle, prefix: "@") == nil)
+            || (!cashAppHandle.isEmpty && PayLinks.cleanHandle(cashAppHandle, prefix: "$") == nil)
     }
 
     /// After choosing: the ways to plan as chips (tap another to switch),
@@ -216,12 +299,13 @@ struct CreateGroupView: View {
                 modeChip(.surprise)
                 modeChip(.spin)
                 ModeChip(title: "Potluck", icon: "fork.knife", isOn: isPotluck) { choose(nil) }
+                ModeChip(title: "Order together", icon: "bag", isOn: isOrder) { chooseOrder() }
             }
             .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
-            Text(isPotluck ? PotluckModeRow.line : setup.line)
+            Text(isOrder ? PotluckModeRow.orderLine : isPotluck ? PotluckModeRow.line : setup.line)
                 .font(Theme.body(13))
                 .foregroundStyle(Theme.muted)
-            if setup == .vote && !isPotluck {
+            if setup == .vote && !isPotluck && !isOrder {
                 Picker("Voting closes", selection: $closesIn) {
                     Text("When I lock it in").tag(Int?.none)
                     Text("In 5 min").tag(Int?.some(5))
@@ -235,7 +319,8 @@ struct CreateGroupView: View {
 
     private var nameSection: some View {
         Section {
-            TextField(isPotluck ? GroupMode.potluck.defaultTitle : setup.defaultTitle, text: $title)
+            TextField(isOrder ? GroupMode.order.defaultTitle : isPotluck ? GroupMode.potluck.defaultTitle : setup.defaultTitle,
+                      text: $title)
         } header: {
             Text("Name")
         }
@@ -300,6 +385,7 @@ struct CreateGroupView: View {
     }
 
     private var placesHeader: String {
+        if isOrder { return "Ordering from" }
         switch setup {
         case .vote: return selected.isEmpty ? "Places" : "Places (\(selected.count) of \(maxOptions))"
         case .spin: return "Your pick"
@@ -308,6 +394,7 @@ struct CreateGroupView: View {
     }
 
     private var addTitle: String {
+        if isOrder { return selected.isEmpty ? "Choose the restaurant" : "Change the restaurant" }
         switch setup {
         case .vote: return selected.isEmpty ? "Add places" : "Add more"
         case .spin: return selected.isEmpty ? "Choose your pick" : "Change your pick"
@@ -502,6 +589,26 @@ struct CreateGroupView: View {
         }
     }
 
+    private func createOrder(displayName: String) {
+        guard let place = selected.first else { return }
+        startTaps += 1
+        isCreating = true
+        errorMessage = nil
+        Task {
+            defer { isCreating = false }
+            do {
+                let session = try await GroupService.shared.createOrder(
+                    title: groupTitle, place: place, orderBy: hasOrderBy ? orderBy : nil, meetTime: nil,
+                    kind: pickupKind, venmo: venmoHandle, cashApp: cashAppHandle, note: note, displayName: displayName)
+                // Share the link first; onCreated runs when the sheet closes.
+                sessionBeingShared = session
+                createdPlan = session
+            } catch {
+                errorMessage = GroupService.message(for: error)
+            }
+        }
+    }
+
     // MARK: Start
 
     /// Where things stand, and Start (greyed out with the reason until ready).
@@ -514,7 +621,7 @@ struct CreateGroupView: View {
             Button { create() } label: {
                 HStack(spacing: 8) {
                     if isCreating { ProgressView().tint(Theme.onSaffron) }
-                    Text(isPotluck ? "Create & invite" : setup.startTitle)
+                    Text(isPotluck || isOrder ? "Create & invite" : setup.startTitle)
                 }
                 .font(Theme.display(17))
                 .foregroundStyle(canCreate ? Theme.onSaffron : Theme.muted)
@@ -535,6 +642,12 @@ struct CreateGroupView: View {
 
     /// What's missing, or what you're about to start.
     private var statusLine: String {
+        if isOrder {
+            guard let place = selected.first else { return "Choose where you’re ordering from" }
+            if hasOrderBy && orderBy.timeIntervalSinceNow <= 60 { return "Pick an order-by time that hasn’t passed" }
+            if badHandle { return "Check your Venmo or Cash App" }
+            return hasOrderBy ? "\(place.name) · orders close \(MeetTimes.label(for: orderBy))" : place.name
+        }
         if isPotluck {
             if meetTime.timeIntervalSinceNow <= 0 { return "Pick a time that hasn’t passed" }
             if address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Add the address" }
@@ -562,6 +675,9 @@ struct CreateGroupView: View {
     }
 
     private var canCreate: Bool {
+        if isOrder {
+            return selected.count == 1 && (!hasOrderBy || orderBy.timeIntervalSinceNow > 60) && !badHandle
+        }
         if isPotluck {
             return meetTime.timeIntervalSinceNow > 0
                 && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -579,7 +695,9 @@ struct CreateGroupView: View {
     /// What you typed, or the default name.
     private var groupTitle: String {
         let typed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if typed.isEmpty { return isPotluck ? GroupMode.potluck.defaultTitle : setup.defaultTitle }
+        if typed.isEmpty {
+            return isOrder ? GroupMode.order.defaultTitle : isPotluck ? GroupMode.potluck.defaultTitle : setup.defaultTitle
+        }
         return String(typed.prefix(60))
     }
 
@@ -595,7 +713,7 @@ struct CreateGroupView: View {
 
     /// What goes to the group chat: the plan, the time, the note, and the link.
     private func planMessage(_ plan: GroupSession) -> String {
-        if plan.isPotluck {
+        if plan.isPotluck || plan.isOrder {
             var text = GroupWording.inviteText(plan)
             if let url = GroupLinks.webURL(sessionID: plan.id, host: AppConfig.webHost) { text += "\n\(url.absoluteString)" }
             return text
@@ -627,6 +745,7 @@ struct CreateGroupView: View {
     private func create() {
         guard let name = Identity.displayName, canCreate else { return }
         if isPotluck { return createPotluck(displayName: name) }
+        if isOrder { return createOrder(displayName: name) }
         startTaps += 1
         isCreating = true
         errorMessage = nil
@@ -756,12 +875,16 @@ private struct PickerSheetContent: View {
 /// "Potluck" in the list of ways to start a plan (looks like `SetupModeRow`).
 private struct PotluckModeRow: View {
     let isOn: Bool
+    var title = "Potluck"
+    var icon = "fork.knife"
+    var line = Self.line
 
     static let line = "Everyone plans what to bring to the potluck"
+    static let orderLine = "Everyone adds what they want; you place one order and split the bill"
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "fork.knife")
+            Image(systemName: icon)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(isOn ? Theme.onSaffron : Theme.accentText)
                 .frame(width: 36, height: 36)
@@ -769,10 +892,10 @@ private struct PotluckModeRow: View {
                             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Potluck")
+                Text(title)
                     .font(Theme.body(16, .semibold))
                     .foregroundStyle(Theme.text)
-                Text(Self.line)
+                Text(line)
                     .font(Theme.body(13))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)

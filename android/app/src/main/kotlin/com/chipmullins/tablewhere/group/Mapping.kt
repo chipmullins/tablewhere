@@ -1,5 +1,6 @@
 package com.chipmullins.tablewhere.group
 
+import com.chipmullins.tablewhere.core.OrderInfo
 import com.chipmullins.tablewhere.core.GroupArea
 import com.chipmullins.tablewhere.core.GroupEta
 import com.chipmullins.tablewhere.core.GroupFilters
@@ -84,6 +85,7 @@ fun sessionFrom(doc: DocumentSnapshot): GroupSession? {
         hosts = (d["hosts"] as? List<*>)?.filterIsInstance<String>(),
         address = d["address"] as? String,
         allowsExtras = d["allowsExtras"] as? Boolean,
+        order = OrderInfo.fromMap(d["order"] as? Map<String, Any?>),
     )
 }
 
@@ -126,6 +128,7 @@ fun GroupSession.toMap(): Map<String, Any> = buildMap {
     hosts?.let { put("hosts", it) }
     address?.let { put("address", it) }
     allowsExtras?.let { put("allowsExtras", it) }
+    order?.let { put("order", it.toMap()) }
 }
 
 fun voteFrom(doc: DocumentSnapshot) = GroupVote(

@@ -86,7 +86,8 @@ final class GroupService {
                        meetTime: Date? = nil, note: String? = nil,
                        asksRSVP: Bool = false, rsvpBy: Date? = nil,
                        surprise: Bool = false, expectedCount: Int? = nil,
-                       groupFilters: GroupFilters? = nil) async throws -> GroupSession {
+                       groupFilters: GroupFilters? = nil, order: OrderInfo? = nil,
+                       closesAt: Date? = nil) async throws -> GroupSession {
         let uid = try await userID()
         let code = try await unusedJoinCode()
         let ref = db.collection("sessions").document()
@@ -102,7 +103,7 @@ final class GroupService {
             createdBy: uid,
             createdByName: displayName,
             createdAt: Date(),
-            closesAt: closesInMinutes.map { Date().addingTimeInterval(TimeInterval($0 * 60)) },
+            closesAt: closesAt ?? closesInMinutes.map { Date().addingTimeInterval(TimeInterval($0 * 60)) },
             mode: mode,
             status: mode == .plan ? .decided : .open,
             options: options,
@@ -118,7 +119,8 @@ final class GroupService {
             rsvpBy: mode == .plan && asksRSVP ? rsvpBy : nil,
             surprise: mode == .spin && surprise ? true : nil,
             expectedCount: Self.clampedExpected(expectedCount, mode: mode, surprise: surprise),
-            groupFilters: Self.cleanFilters(groupFilters, mode: mode, surprise: surprise, area: area)
+            groupFilters: Self.cleanFilters(groupFilters, mode: mode, surprise: surprise, area: area),
+            order: mode == .order ? (order ?? OrderInfo()) : nil
         )
         var data = try Firestore.Encoder().encode(session)
         // The distance limit's box, which the Firestore rules check.
@@ -139,6 +141,7 @@ final class GroupService {
         case .spin: UsageStats.record(.groupsSpin)
         case .plan: UsageStats.record(.groupsPlan)
         case .potluck: UsageStats.record(.groupsPotluck)
+        case .order: UsageStats.record(.groupsOrder)
         }
         return session
     }
@@ -720,7 +723,7 @@ final class GroupService {
         // Your own devices doc; everyone else's are private (no listing),
         // so the server ends their countdowns and deletes them (onSessionDeleted).
         try? await ref.collection("devices").document(uid).delete()
-        for name in ["votes", "rsvps", "eta", "items", "members"] {
+        for name in ["votes", "rsvps", "eta", "items", "orders", "members"] {
             let docs = try await ref.collection(name).getDocuments().documents
             for doc in docs { try await doc.reference.delete() }
         }
@@ -738,6 +741,10 @@ final class GroupService {
         try? await ref.collection("eta").document(uid).delete()
         // A potluck: what you were bringing goes back on the list (your extras go).
         await giveBackPotluckItems(sessionID: sessionID, userID: uid)
+        // An order still taking orders: yours comes off (after that it stays, since it's been placed).
+        if (try? await fetchSession(sessionID))?.takesOrders() == true {
+            try? await removeMyOrder(sessionID: sessionID)
+        }
         // The server ends your Lock Screen countdown when this goes.
         try? await ref.collection("devices").document(uid).delete()
         try await ref.collection("members").document(uid).delete()

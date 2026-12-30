@@ -349,6 +349,14 @@ private struct RecentSessionRow: View {
         if session.isPotluck, let meet = session.meetTime {
             return "Potluck · \(MeetTimes.label(for: meet))"
         }
+        if session.isOrder {
+            let place = session.orderPlace?.name ?? "Group order"
+            switch session.orderStage {
+            case .collecting: return "\(place) · \(plural(session.order?.orderedCount ?? 0, "order")) in"
+            case .placed: return "\(place) · ordered"
+            case .arrived: return "\(place) · food’s here"
+            }
+        }
         if let winner = session.winner { return "Picked \(winner.name)" }
         return "\(plural(session.options.count, "option")) · \(live.members.count) in"
     }

@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.chipmullins.tablewhere.core.OrderStage
 import com.chipmullins.tablewhere.core.GroupMode
 import com.chipmullins.tablewhere.core.GroupSession
 import com.chipmullins.tablewhere.core.MeetTimes
@@ -73,6 +74,13 @@ fun PlanSpotlightCard(spot: PlanSpot, nav: Navigator) {
         ?: if (s.acceptsChanges()) "$kind · deciding now" else kind
     val detail = s.winner?.name ?: when (s.mode) {
         GroupMode.POTLUCK -> s.trimmedAddress?.let { "At $it" } ?: "See who’s bringing what"
+        GroupMode.ORDER -> (s.orderPlace?.name ?: "the order").let { place ->
+            when (s.orderStage) {
+                OrderStage.COLLECTING -> "${s.order?.orderedCount ?: 0} in · $place"
+                OrderStage.PLACED -> "Ordered from $place"
+                OrderStage.ARRIVED -> "Food’s here · $place"
+            }
+        }
         GroupMode.VOTE -> "Voting open · ${plural(s.options.size, "place")}"
         GroupMode.SPIN -> "Waiting on picks · ${plural(s.options.size, "place")} so far"
         else -> plural(s.options.size, "place")

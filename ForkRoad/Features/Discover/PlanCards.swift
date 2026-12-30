@@ -49,7 +49,7 @@ struct PlanSpotlightCard: View {
     }
 
     private var eyebrow: String {
-        let kind = session.isPotluck ? "Potluck" : "Your plan"
+        let kind = session.isPotluck ? "Potluck" : session.isOrder ? "Group order" : "Your plan"
         guard let meet = session.meetTime else { return session.acceptsChanges ? "\(kind) · deciding now" : kind }
         return "\(kind) · \(MeetTimes.label(for: meet))"
     }
@@ -67,6 +67,13 @@ struct PlanSpotlightCard: View {
             return "\(live.picksIn) of \(live.headcount ?? live.members.count) picks in"
         case .potluck:
             return session.trimmedAddress.map { "At \($0)" } ?? "See who’s bringing what"
+        case .order:
+            let place = session.orderPlace?.name ?? "the order"
+            switch session.orderStage {
+            case .collecting: return "\(session.order?.orderedCount ?? 0) in · \(place)"
+            case .placed: return "Ordered from \(place)"
+            case .arrived: return "Food’s here · \(place)"
+            }
         default:
             return plural(session.options.count, "place")
         }
@@ -77,7 +84,7 @@ struct PlanSpotlightCard: View {
         case .vote: return "Vote now"
         case .addPick: return "Add your pick"
         case .directions: return "Directions"
-        case .open: return session.isPotluck ? "Open the list" : "Open plan"
+        case .open: return session.isPotluck ? "Open the list" : session.isOrder ? "Open the order" : "Open plan"
         }
     }
 

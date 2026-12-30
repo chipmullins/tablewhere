@@ -17,6 +17,10 @@ public enum GroupMode: String, Codable, Sendable, CaseIterable {
     /// A potluck: the host lists the dishes, friends claim them (or bring an
     /// extra). Stays open; nothing is voted on. Dishes live in items/.
     case potluck
+    /// Order together (1.5): one place (the organizer's), everyone adds what
+    /// they want, the organizer places it and splits the bill. Orders live in
+    /// orders/; the stage and handles in `GroupSession.order`.
+    case order
 
     /// The name a group gets if you don't type one (app and iMessage alike).
     public var defaultTitle: String {
@@ -25,6 +29,7 @@ public enum GroupMode: String, Codable, Sendable, CaseIterable {
         case .spin: return "Spin for where to eat"
         case .plan: return "Dinner plans"
         case .potluck: return "Potluck"
+        case .order: return "Lunch order"
         }
     }
 
@@ -244,6 +249,9 @@ public struct GroupSession: Codable, Hashable, Identifiable, Sendable {
     public var address: String?
     /// Potluck: guests can add a dish of their own that isn't on the list.
     public var allowsExtras: Bool?
+    /// Order together: the stage, pickup or delivery, the organizer's payment
+    /// handles, and who has ordered.
+    public var order: OrderInfo?
 
     public init(id: String, title: String, joinCode: String, createdBy: String,
                 createdByName: String, createdAt: Date = Date(), closesAt: Date? = nil,
@@ -252,7 +260,8 @@ public struct GroupSession: Codable, Hashable, Identifiable, Sendable {
                 note: String? = nil, area: GroupArea? = nil,
                 asksRSVP: Bool? = nil, rsvpBy: Date? = nil, surprise: Bool? = nil,
                 expectedCount: Int? = nil, groupFilters: GroupFilters? = nil,
-                hosts: [String]? = nil, address: String? = nil, allowsExtras: Bool? = nil) {
+                hosts: [String]? = nil, address: String? = nil, allowsExtras: Bool? = nil,
+                order: OrderInfo? = nil) {
         self.id = id
         self.title = title
         self.joinCode = joinCode
@@ -276,7 +285,22 @@ public struct GroupSession: Codable, Hashable, Identifiable, Sendable {
         self.hosts = hosts
         self.address = address
         self.allowsExtras = allowsExtras
+        self.order = order
     }
+
+    // MARK: Order together
+
+    public var isOrder: Bool { mode == .order }
+    /// Where the group is ordering from.
+    public var orderPlace: GroupOption? { isOrder ? options.first : nil }
+    public var orderStage: OrderStage { order?.stage ?? .collecting }
+    /// Still taking orders: collecting, and the order-by time (if any) hasn't passed.
+    public func takesOrders(now: Date = .now) -> Bool {
+        guard isOrder, status == .open, orderStage == .collecting else { return false }
+        if let closesAt, closesAt <= now { return false }
+        return true
+    }
+    public func hasOrdered(_ userID: String) -> Bool { order?.ordered[userID] == true }
 
     // MARK: Potluck
 
@@ -471,7 +495,7 @@ public struct GroupSession: Codable, Hashable, Identifiable, Sendable {
             return eligible.randomElement(using: &generator)?.id
         case .plan:
             return options.first?.id
-        case .potluck:
+        case .potluck, .order:
             return nil
         }
     }

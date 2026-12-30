@@ -14,6 +14,10 @@ enum Nudge {
         case .vote:
             let voted = Set(votes.map(\.voterID))
             return others.filter { !voted.contains($0.id) }
+        case .order:
+            // Still taking orders: whoever hasn't added one.
+            guard session.takesOrders() else { return [] }
+            return others.filter { !session.hasOrdered($0.id) }
         case .plan, .potluck:
             return []  // nothing to vote on or pick
         }

@@ -16,7 +16,9 @@ enum class GroupMode(val raw: String, val defaultTitle: String) {
     /** "I'll pick": the creator chose the place and just sends the plan. */
     PLAN("plan", "Dinner plans"),
     /** A potluck: the host lists what's needed, friends claim it (or bring something). */
-    POTLUCK("potluck", "Potluck");
+    POTLUCK("potluck", "Potluck"),
+    /** Order together (1.5): one place, everyone adds what they want, the organizer places it and splits the bill. */
+    ORDER("order", "Lunch order");
 
     companion object {
         const val MAX_STARTING_VOTE_OPTIONS = 8
@@ -183,6 +185,8 @@ data class GroupSession(
     val address: String? = null,
     /** Potluck: guests can add something that isn't on the list. */
     val allowsExtras: Boolean? = null,
+    /** Order together: the stage, pickup or delivery, the organizer's handles, and who has ordered. */
+    val order: OrderInfo? = null,
 ) {
     // Potluck
 
@@ -204,6 +208,16 @@ data class GroupSession(
     val trimmedAddress: String? get() = address?.trim()?.ifEmpty { null }
 
     val takesExtras: Boolean get() = allowsExtras == true
+
+    // Order together
+    val isOrder: Boolean get() = mode == GroupMode.ORDER
+    /** Where the group is ordering from. */
+    val orderPlace: GroupOption? get() = if (isOrder) options.firstOrNull() else null
+    val orderStage: OrderStage get() = order?.stage ?: OrderStage.COLLECTING
+    /** Still taking orders: collecting, and the order-by time (if any) hasn't passed. */
+    fun takesOrders(now: Instant = Instant.now()): Boolean =
+        isOrder && status == GroupStatus.OPEN && orderStage == OrderStage.COLLECTING && (closesAt == null || closesAt.isAfter(now))
+    fun hasOrdered(userId: String): Boolean = order?.ordered?.get(userId) == true
 
     val countsPeople: Boolean get() = mode == GroupMode.VOTE || (mode == GroupMode.SPIN && !isSurprise)
 
@@ -315,7 +329,7 @@ data class GroupSession(
             }
             GroupMode.SPIN -> eligible.randomOrNull(random)?.id
             GroupMode.PLAN -> options.firstOrNull()?.id
-            GroupMode.POTLUCK -> null
+            GroupMode.POTLUCK, GroupMode.ORDER -> null
         }
     }
 

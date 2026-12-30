@@ -95,12 +95,36 @@ service cloud.firestore {
         );
       }
 
+      // Order together (1.5): one place (where they're ordering from), and
+      // the order map: its stage, pickup or delivery, the organizer's payment
+      // handles, who has ordered (user ID → true; the orders themselves are
+      // private, in orders/ below), and the receipt's total once it's sent.
+      function validOrder(data) {
+        return data.get('mode', '') != 'order' || (
+          data.options.size() == 1
+          && data.get('order', null) is map
+          && data.order.keys().hasOnly(['stage', 'kind', 'venmo', 'cashApp', 'arrivedNote', 'ordered', 'splitEvenly', 'totalCents'])
+          && data.order.get('stage', '') in ['collecting', 'placed', 'arrived']
+          && data.order.get('kind', 'pickup') in ['pickup', 'delivery']
+          && (data.order.get('venmo', null) == null || (data.order.venmo is string && data.order.venmo.size() <= 30))
+          && (data.order.get('cashApp', null) == null || (data.order.cashApp is string && data.order.cashApp.size() <= 30))
+          && (data.order.get('arrivedNote', null) == null || (data.order.arrivedNote is string && data.order.arrivedNote.size() <= 80))
+          && data.order.get('ordered', {}) is map
+          && data.order.get('ordered', {}).size() <= 50
+          && data.order.get('splitEvenly', false) is bool
+          && (data.order.get('totalCents', null) == null
+              || (data.order.totalCents is int && data.order.totalCents >= 0 && data.order.totalCents <= 1000000))
+        );
+      }
+
       // You can only create a session as yourself.
       allow create: if signedIn()
         && request.resource.data.createdBy == request.auth.uid
         && validExpected(request.resource.data)
         && validFilters(request.resource.data)
         && validPotluck(request.resource.data)
+        && validOrder(request.resource.data)
+        && (request.resource.data.get('mode', '') != 'order' || request.resource.data.order.stage == 'collecting')
         && (request.resource.data.status == 'open' || isNewPlan(request.resource.data))
         && request.resource.data.options.size() <= 12;
 
@@ -165,12 +189,33 @@ service cloud.firestore {
           && validPotluck(after);
       }
 
+      // Order together: you say you've ordered (or took it back), only for
+      // yourself, while it's still taking orders. Nothing else changes.
+      function marksMyOrder() {
+        let before = resource.data;
+        let after = request.resource.data;
+        let orderedBefore = before.order.get('ordered', {});
+        let orderedAfter = after.order.get('ordered', {});
+        return before.get('mode', '') == 'order'
+          && acceptsPicks(before)
+          && before.order.stage == 'collecting'
+          && after.diff(before).affectedKeys().hasOnly(['order'])
+          && after.order.diff(before.order).affectedKeys().hasOnly(['ordered'])
+          && orderedAfter.diff(orderedBefore).affectedKeys().hasOnly([request.auth.uid])
+          && orderedAfter.size() <= 50
+          && (!(request.auth.uid in orderedAfter) || orderedAfter[request.auth.uid] is bool);
+      }
+
       allow update: if signedIn() && (
         (resource.data.createdBy == request.auth.uid && validExpected(request.resource.data)
-          && validFilters(request.resource.data) && validPotluck(request.resource.data))
+          && validFilters(request.resource.data) && validPotluck(request.resource.data)
+          && validOrder(request.resource.data)
+          // A session can't turn into (or out of) an order.
+          && (request.resource.data.get('mode', '') == 'order') == (resource.data.get('mode', '') == 'order'))
         || coHostEdits()
-        // A potluck has no places to pick.
-        || (resource.data.get('mode', '') != 'potluck' && (addsMyOnePick() || changesMyPick()))
+        || marksMyOrder()
+        // A potluck has no places to pick, and an order has just its one.
+        || (!(resource.data.get('mode', '') in ['potluck', 'order']) && (addsMyOnePick() || changesMyPick()))
       );
 
       allow delete: if signedIn() && resource.data.createdBy == request.auth.uid;
@@ -429,6 +474,62 @@ service cloud.firestore {
       }
 
       // Members list: you can only add or edit yourself.
+      // Order together: each person's order, seen only by them and the
+      // organizer. You write what you want while it's taking orders; once the
+      // organizer sends the totals you can say you paid. The organizer fills
+      // in what the receipt matched to you (lines, your share) and can mark
+      // you paid.
+      function orderSession() {
+        return session(sessionId);
+      }
+
+      function takesOrders() {
+        let s = orderSession();
+        return s.get('mode', '') == 'order' && s.status == 'open'
+          && s.order.stage == 'collecting'
+          && (!('closesAt' in s) || s.closesAt == null || request.time < s.closesAt);
+      }
+
+      function isOrderOrganizer() {
+        let s = orderSession();
+        return s.get('mode', '') == 'order' && s.createdBy == request.auth.uid;
+      }
+
+      function validOrderEntry(d) {
+        return d.keys().hasOnly(['name', 'text', 'priceCents', 'note', 'updatedAt', 'paid', 'paidAt', 'paidBy',
+                                 'lines', 'itemsCents', 'shareCents'])
+          // Whoever marks it paid signs it (the organizer isn't pinged for their own tick).
+          && (d.get('paidBy', null) == null || d.paidBy == request.auth.uid
+              || (resource != null && resource.data.get('paidBy', null) == d.paidBy))
+          && d.name is string && d.name.size() >= 1 && d.name.size() <= 40
+          && d.text is string && d.text.size() >= 1 && d.text.size() <= 300
+          && (d.get('priceCents', null) == null || (d.priceCents is int && d.priceCents >= 0 && d.priceCents <= 100000))
+          && (d.get('note', null) == null || (d.note is string && d.note.size() <= 120))
+          && d.get('paid', false) is bool
+          && (d.get('lines', null) == null || (d.lines is list && d.lines.size() <= 40))
+          && (d.get('itemsCents', null) == null || (d.itemsCents is int && d.itemsCents >= 0 && d.itemsCents <= 1000000))
+          && (d.get('shareCents', null) == null || (d.shareCents is int && d.shareCents >= -100000 && d.shareCents <= 1000000));
+      }
+
+      match /orders/{userId} {
+        allow get: if signedIn() && (request.auth.uid == userId || isOrderOrganizer());
+        allow list: if signedIn() && isOrderOrganizer();
+        allow create: if signedIn() && request.auth.uid == userId && takesOrders()
+          && validOrderEntry(request.resource.data)
+          && request.resource.data.keys().hasOnly(['name', 'text', 'priceCents', 'note', 'updatedAt'])
+          && request.resource.data.get('paid', false) == false;
+        allow update: if signedIn() && validOrderEntry(request.resource.data) && (
+          (request.auth.uid == userId && takesOrders()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'text', 'priceCents', 'note', 'updatedAt']))
+          || (request.auth.uid == userId && orderSession().get('mode', '') == 'order'
+            && orderSession().order.stage != 'collecting'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paid', 'paidAt', 'paidBy']))
+          || (isOrderOrganizer()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lines', 'itemsCents', 'shareCents', 'paid', 'paidAt', 'paidBy']))
+        );
+        allow delete: if signedIn() && ((request.auth.uid == userId && takesOrders()) || isOrderOrganizer());
+      }
+
       match /members/{userId} {
         allow read: if signedIn();
         allow create, update: if signedIn() && request.auth.uid == userId;
@@ -444,7 +545,7 @@ service cloud.firestore {
     // per day (UTC). Anyone signed in can add exactly 1 to one known count,
     // for today (give or take a day for time zones). Only admins can read.
     function statFields() {
-      return ['activeDevices', 'newDevices', 'spins', 'groupsVote', 'groupsSpin', 'groupsPlan', 'groupsPotluck', 'rsvps',
+      return ['activeDevices', 'newDevices', 'spins', 'groupsVote', 'groupsSpin', 'groupsPlan', 'groupsPotluck', 'groupsOrder', 'rsvps',
               'groupPicks', 'customPlaces', 'webVisitors', 'webVotes', 'webPicks',
               'eatInSpins', 'onMyWay', 'runningLate', 'tourFinished', 'tourSkipped'];
       // (countdownsStarted, everyoneHere, plansWithTime and mapsTokens are counted by
@@ -479,7 +580,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(statFields())
         && sameOrPlusOne('activeDevices') && sameOrPlusOne('newDevices') && sameOrPlusOne('spins')
         && sameOrPlusOne('groupsVote') && sameOrPlusOne('groupsSpin') && sameOrPlusOne('groupsPlan')
-        && sameOrPlusOne('groupsPotluck')
+        && sameOrPlusOne('groupsPotluck') && sameOrPlusOne('groupsOrder')
         && sameOrPlusOne('rsvps') && sameOrPlusOne('groupPicks') && sameOrPlusOne('customPlaces')
         && sameOrPlusOne('webVisitors') && sameOrPlusOne('webVotes') && sameOrPlusOne('webPicks')
         && sameOrPlusOne('eatInSpins') && sameOrPlusOne('onMyWay') && sameOrPlusOne('runningLate')

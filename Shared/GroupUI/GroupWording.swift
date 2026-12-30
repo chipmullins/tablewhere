@@ -15,6 +15,7 @@ enum GroupWording {
             case .spin: return "Spun by \(session.createdByName)"
             case .plan: return "Planned by \(session.createdByName)"
             case .potluck: return "Organized by \(session.createdByName)"
+            case .order: return "Ordered by \(session.createdByName)"
             }
         }
         switch session.mode {
@@ -32,6 +33,8 @@ enum GroupWording {
             return "Planned by \(session.createdByName)"
         case .potluck:
             return "Organized by \(session.createdByName)"
+        case .order:
+            return "\(session.order?.orderedCount ?? 0) order\(session.order?.orderedCount == 1 ? "" : "s") in"
         }
     }
 
@@ -45,6 +48,7 @@ enum GroupWording {
                 : "\(session.createdByName) will spin when everyone’s ready"
         case .plan: return "\(session.createdByName) picked the place"
         case .potluck: return "\(session.createdByName) is organizing"
+        case .order: return "\(session.createdByName) is placing the order"
         }
     }
 
@@ -64,6 +68,9 @@ enum GroupWording {
                 : "Here’s the plan! Details and directions here, or in Tablewhere with code \(code)."
         case .potluck:
             return "You’re invited to \(session.title)! See what’s needed and claim a dish here, or in Tablewhere with code \(code)."
+        case .order:
+            let place = session.orderPlace?.name ?? "the restaurant"
+            return "Ordering from \(place)! Add what you want here, or in Tablewhere with code \(code)."
         }
     }
 
