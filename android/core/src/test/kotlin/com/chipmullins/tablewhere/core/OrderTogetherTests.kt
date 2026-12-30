@@ -156,4 +156,20 @@ class OrderTogetherTests {
         assertEquals(listOf("CHKN BRTO BWL"), r.lines.map { it.text })
         assertEquals(1075L, r.total)
     }
+
+    @Test fun savedReceiptRoundTrip() {
+        val r = Receipt(listOf(ReceiptLine("BOWL", 1000), ReceiptLine("GUAC", 250, 1, true), ReceiptLine("CHIPS", 350), ReceiptLine("TACO", 400)),
+            null, 100, 50, 200, 0, 2350)
+        val owners = listOf("sam", "sam", BillSplit.EVERYONE, "chip")
+        val saved = SavedReceipt.from(r, owners, setOf("sam"))
+        assertEquals(listOf("CHIPS", "TACO"), saved.lines.map { it.line.text })
+        val back = SavedReceipt.fromMap(saved.toMap())!!
+        val (rebuilt, o) = back.rebuilt(listOf("sam" to listOf(r.lines[0], r.lines[1])))
+        assertEquals(r.expectedTotal, rebuilt.expectedTotal)
+        assertEquals(listOf("sam", "sam", BillSplit.EVERYONE, "chip"), o)
+        assertTrue(rebuilt.addsUp)
+        val info = OrderInfo.fromMap(OrderInfo(covered = true, receipt = saved).toMap())!!
+        assertTrue(info.covered)
+        assertEquals(2, info.receipt!!.lines.size)
+    }
 }

@@ -116,6 +116,22 @@ final class OrderTogetherTests: XCTestCase {
         XCTAssertEqual(r.total, 1075)
     }
 
+    func testSavedReceiptRoundTrip() throws {
+        let r = Receipt(lines: [ReceiptLine(text: "BOWL", cents: 1000), ReceiptLine(text: "GUAC", cents: 250, isModifier: true),
+                                ReceiptLine(text: "CHIPS", cents: 350), ReceiptLine(text: "TACO", cents: 400)],
+                        tax: 100, fees: 50, tip: 200, total: 2350)
+        let owners: [String?] = ["sam", "sam", BillSplit.everyone, "chip"]
+        let saved = SavedReceipt(receipt: r, owners: owners, ordersHeld: ["sam"])
+        XCTAssertEqual(saved.lines.map(\.text), ["CHIPS", "TACO"])
+        let back = try JSONDecoder().decode(SavedReceipt.self, from: JSONEncoder().encode(saved))
+        let (rebuilt, o) = back.rebuilt(orders: [(id: "sam", lines: Array(r.lines.prefix(2)))])
+        XCTAssertEqual(rebuilt.expectedTotal, r.expectedTotal)
+        XCTAssertEqual(o, ["sam", "sam", BillSplit.everyone, "chip"])
+        XCTAssertTrue(rebuilt.addsUp)
+        let info = try JSONDecoder().decode(OrderInfo.self, from: JSONEncoder().encode(OrderInfo(covered: true, receipt: saved)))
+        XCTAssertTrue(info.covered)
+    }
+
     func testPayLinks() {
         XCTAssertEqual(PayLinks.cleanHandle("@chip-m", prefix: "@"), "chip-m")
         XCTAssertEqual(PayLinks.cleanHandle("$chipm", prefix: "$"), "chipm")

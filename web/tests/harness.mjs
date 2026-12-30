@@ -25,6 +25,7 @@ export function serve() {
     if (path.startsWith("/v/")) path = "/plan.html";
     if (path === "/") path = "/index.html";
     if (path === "/potluck") path = "/potluck.html";
+    if (path === "/order") path = "/order.html";
     if (path === "/firebase-config.js") {
       res.writeHead(200, { "content-type": "text/javascript" });
       return res.end('export const firebaseConfig = { projectId: "test" };');

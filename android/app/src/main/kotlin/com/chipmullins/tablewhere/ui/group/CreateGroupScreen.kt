@@ -112,9 +112,10 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
     var orderBy by remember { mutableStateOf<Instant?>(Instant.now().plusSeconds(45 * 60)) }
     var pickingOrderBy by remember { mutableStateOf(false) }
     var kind by remember { mutableStateOf(com.chipmullins.tablewhere.core.PickupKind.PICKUP) }
+    var covered by remember { mutableStateOf(false) }
     var venmo by remember { mutableStateOf(model.prefs.orderVenmo.value ?: "") }
     var cashApp by remember { mutableStateOf(model.prefs.orderCashApp.value ?: "") }
-    val badHandle = (venmo.isNotBlank() && com.chipmullins.tablewhere.core.PayLinks.cleanHandle(venmo, '@') == null) ||
+    val badHandle = !covered && (venmo.isNotBlank() && com.chipmullins.tablewhere.core.PayLinks.cleanHandle(venmo, '@') == null) ||
         (cashApp.isNotBlank() && com.chipmullins.tablewhere.core.PayLinks.cleanHandle(cashApp, '$') == null)
     fun addPotluckItem(text: String) {
         val clean = com.chipmullins.tablewhere.core.PotluckItem.cleanName(text)
@@ -249,12 +250,22 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
                     }
                 }
             }
-            SectionLabel("Getting paid back (optional)")
-            SleekField(venmo, { venmo = it.take(31) }, "Venmo @username", icon = null)
-            SleekField(cashApp, { cashApp = it.take(31) }, "Cash App \$cashtag", icon = null)
-            Text(if (badHandle) "Check that username: it has characters Venmo and Cash App don’t allow."
-                else "Once you scan the receipt, friends see what they owe with a button to pay you.",
-                style = body(13), color = if (badHandle) p.danger else p.muted)
+            SectionLabel("Who’s paying?")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("Split it", !covered) { covered = false }
+                Chip("It’s covered", covered) { covered = true }
+            }
+            Text(if (covered) "Nobody pays anyone back, like when the company’s buying. You can change this later."
+                else "Everyone pays back their share once you scan the receipt. You can change this later.",
+                style = body(13), color = p.muted)
+            if (!covered) {
+                SectionLabel("Getting paid back (optional)")
+                SleekField(venmo, { venmo = it.take(31) }, "Venmo @username", icon = null)
+                SleekField(cashApp, { cashApp = it.take(31) }, "Cash App \$cashtag", icon = null)
+                Text(if (badHandle) "Check that username: it has characters Venmo and Cash App don’t allow."
+                    else "Once you scan the receipt, friends see what they owe with a button to pay you.",
+                    style = body(13), color = if (badHandle) p.danger else p.muted)
+            }
         }
 
         // When
@@ -322,7 +333,7 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
                         model.prefs.orderCashApp.value = cashApp.trim().ifEmpty { null }
                         val s = com.chipmullins.tablewhere.group.OrderService.create(
                             title = title.trim().ifEmpty { GroupMode.ORDER.defaultTitle },
-                            option = GroupOption(places.first(), display), orderBy = orderBy, kind = kind,
+                            option = GroupOption(places.first(), display), orderBy = orderBy, kind = kind, covered = covered,
                             venmo = venmo, cashApp = cashApp, note = note, displayName = display,
                         )
                         nav.replace(Route.Lobby(s.id))

@@ -37,12 +37,14 @@ object OrderService {
     fun orders(sessionId: String): CollectionReference = GroupService.sessionRef(sessionId).collection("orders")
 
     /** Starts a group order: where from, an optional order-by time, pickup or delivery, and your pay handles. */
-    suspend fun create(title: String, option: GroupOption, orderBy: Instant?, kind: PickupKind, venmo: String?,
+    suspend fun create(title: String, option: GroupOption, orderBy: Instant?, kind: PickupKind, covered: Boolean, venmo: String?,
                        cashApp: String?, note: String?, displayName: String): GroupSession {
         val session = GroupService.createSession(
             title = title, mode = GroupMode.ORDER, options = listOf(option), closesInMinutes = null,
             displayName = displayName, note = note,
-            order = OrderInfo(kind = kind, venmo = PayLinks.cleanHandle(venmo, '@'), cashApp = PayLinks.cleanHandle(cashApp, '$')),
+            order = OrderInfo(kind = kind, covered = covered,
+                venmo = if (covered) null else PayLinks.cleanHandle(venmo, '@'),
+                cashApp = if (covered) null else PayLinks.cleanHandle(cashApp, '$')),
             closesAt = orderBy?.takeIf { it.isAfter(Instant.now()) },
         )
         return session
@@ -113,8 +115,14 @@ object OrderService {
         }
         batch.update(GroupService.sessionRef(sessionId), mapOf(
             "order.totalCents" to receipt.expectedTotal, "order.splitEvenly" to splitEvenly,
+            "order.receipt" to com.chipmullins.tablewhere.core.SavedReceipt.from(receipt, owners, withOrders).toMap(),
         ))
         batch.commit().await()
+    }
+
+    /** Organizer: everyone splits the bill, or it's covered (the company's paying). */
+    suspend fun setCovered(sessionId: String, covered: Boolean) {
+        GroupService.sessionRef(sessionId).update("order.covered", covered).await()
     }
 
     fun lineData(line: ReceiptLine): Map<String, Any> =

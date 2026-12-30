@@ -45,13 +45,20 @@ data class OrderInfo(
     val splitEvenly: Boolean = false,
     /** The receipt's total, in cents, once it's sent. */
     val totalCents: Long? = null,
+    /** Nobody pays anyone back (the company or the organizer is covering it). */
+    val covered: Boolean = false,
+    /** What the organizer last sent, so they can change it later (SavedReceipt). */
+    val receipt: SavedReceipt? = null,
 ) {
     val orderedCount: Int get() = ordered.values.count { it }
+    val splits: Boolean get() = !covered
 
     fun toMap(): Map<String, Any> = buildMap {
         put("stage", stage.raw); put("kind", kind.raw); put("ordered", ordered); put("splitEvenly", splitEvenly)
+        put("covered", covered)
         venmo?.let { put("venmo", it) }; cashApp?.let { put("cashApp", it) }
         arrivedNote?.let { put("arrivedNote", it) }; totalCents?.let { put("totalCents", it) }
+        receipt?.let { put("receipt", it.toMap()) }
     }
 
     companion object {
@@ -62,7 +69,56 @@ data class OrderInfo(
                 it["venmo"] as? String, it["cashApp"] as? String, it["arrivedNote"] as? String,
                 (it["ordered"] as? Map<String, Any?>)?.mapNotNull { (k, v) -> (v as? Boolean)?.let { b -> k to b } }?.toMap() ?: emptyMap(),
                 it["splitEvenly"] as? Boolean ?: false, (it["totalCents"] as? Number)?.toLong(),
+                it["covered"] as? Boolean ?: false, SavedReceipt.fromMap(it["receipt"] as? Map<String, Any?>),
             )
+        }
+    }
+}
+
+/** A receipt line and who it went to ([BillSplit.EVERYONE] for split with everyone). */
+data class OwnedLine(val line: ReceiptLine, val owner: String)
+
+/**
+ * The receipt's bottom and the lines that aren't on anyone's order (OrderInfo.receipt):
+ * lines split with everyone, and the organizer's own food when they didn't add an order.
+ */
+data class SavedReceipt(
+    val tax: Long = 0, val fees: Long = 0, val tip: Long = 0, val discount: Long = 0, val total: Long? = null,
+    val lines: List<OwnedLine> = emptyList(),
+) {
+    fun toMap(): Map<String, Any> = buildMap {
+        put("tax", tax); put("fees", fees); put("tip", tip); put("discount", discount)
+        total?.let { put("total", it) }
+        put("lines", lines.map { mapOf("text" to it.line.text, "cents" to it.line.cents, "quantity" to it.line.quantity,
+            "isModifier" to it.line.isModifier, "owner" to it.owner) })
+    }
+
+    /** The receipt as it was sent, back together: each order's lines (in the order given), then the others. */
+    fun rebuilt(orders: List<Pair<String, List<ReceiptLine>>>): Pair<Receipt, List<String?>> {
+        val lines = mutableListOf<ReceiptLine>()
+        val owners = mutableListOf<String?>()
+        for ((id, ls) in orders) { lines += ls; owners += ls.map { id } }
+        for (o in this.lines) { lines += o.line; owners += o.owner }
+        return Receipt(lines, null, tax, fees, tip, discount, total) to owners
+    }
+
+    companion object {
+        /** What to save after sending: the bottom, and the lines no order holds. */
+        fun from(receipt: Receipt, owners: List<String?>, ordersHeld: Set<String>) = SavedReceipt(
+            receipt.tax, receipt.fees, receipt.tip, receipt.discount, receipt.total,
+            receipt.lines.indices.mapNotNull { i -> owners.getOrNull(i)?.takeIf { it !in ordersHeld }?.let { OwnedLine(receipt.lines[i], it) } }.take(40),
+        )
+
+        @Suppress("UNCHECKED_CAST")
+        fun fromMap(m: Map<String, Any?>?): SavedReceipt? = m?.let {
+            fun n(k: String) = (it[k] as? Number)?.toLong() ?: 0L
+            SavedReceipt(n("tax"), n("fees"), n("tip"), n("discount"), (it["total"] as? Number)?.toLong(),
+                (it["lines"] as? List<Map<String, Any?>>)?.mapNotNull { l ->
+                    val text = l["text"] as? String ?: return@mapNotNull null
+                    val cents = (l["cents"] as? Number)?.toLong() ?: return@mapNotNull null
+                    val owner = l["owner"] as? String ?: return@mapNotNull null
+                    OwnedLine(ReceiptLine(text, cents, (l["quantity"] as? Number)?.toInt() ?: 1, l["isModifier"] as? Boolean ?: false), owner)
+                } ?: emptyList())
         }
     }
 }

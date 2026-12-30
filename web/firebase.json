@@ -17,6 +17,10 @@
         "destination": "/potluck.html"
       },
       {
+        "source": "/order",
+        "destination": "/order.html"
+      },
+      {
         "source": "/stats",
         "destination": "/stats.html"
       },

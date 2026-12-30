@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-itunes-app" content="app-id=6829308313">
+  <meta name="theme-color" content="#0B0B0F">
+  <title>Order together · Tablewhere</title>
+  <meta property="og:site_name" content="Tablewhere">
+  <meta property="og:title" content="Order together · Tablewhere">
+  <meta property="og:description" content="Pick the restaurant, share one link, and everyone adds what they want. One order, and everyone sees what they owe. Free, no account needed.">
+  <meta property="og:image" content="https://forkroad-app.web.app/preview-icon.png">
+  <meta name="description" content="Pick the restaurant, share one link, and everyone adds what they want. One order, and everyone sees what they owe. Free, no account needed.">
+  <link rel="icon" href="/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap">
+  <link rel="stylesheet" href="/app.css?v=4">
+</head>
+<body class="new-potluck">
+  <main class="np-main">
+    <a class="brand" href="/order" style="text-decoration:none">
+      <svg viewBox="0 0 240 240" aria-hidden="true"><rect width="240" height="240" rx="54" fill="#FFB23F"/><path d="M182.2 57.8 A88 88 0 1 1 57.8 57.8" fill="none" stroke="#14141A" stroke-width="16" stroke-linecap="round"/><path d="M72 43 L67.5 68 L47 47 Z" fill="#14141A"/><circle cx="120" cy="120" r="62" fill="#F6F1E7"/><path d="M84 142 C88 104 118 86 156 92 C152 130 122 150 84 142 Z" fill="#7CC24F"/><circle cx="142" cy="142" r="15" fill="#E5533D"/></svg>
+      <span>Table<span class="where">where</span></span>
+    </a>
+
+    <div class="np-grid">
+      <div class="np-intro">
+        <div class="section-label" style="margin:18px 0 0">Order together</div>
+        <h1 class="np-title">One order for the whole group</h1>
+        <p class="muted np-lede">Pick the restaurant, drop one link in Slack or a group text, and everyone adds what they want. You place one order. Free, and nobody needs an account.</p>
+        <ol class="np-steps">
+          <li><span class="np-num">1</span><div><b>Pick the place</b><span class="muted">Set a time orders close. Everyone who hasn’t ordered gets reminded.</span></div></li>
+          <li><span class="np-num">2</span><div><b>Everyone adds theirs</b><span class="muted">From any phone or computer. Only you see the whole list.</span></div></li>
+          <li><span class="np-num">3</span><div><b>Place it and split it</b><span class="muted">Paste or snap the receipt and everyone sees what they owe. Or mark it covered when the company’s buying.</span></div></li>
+        </ol>
+      </div>
+      <form class="card np-form" id="no-form" novalidate>
+        <div class="np-field">
+          <label for="no-name">Your first name</label>
+          <input id="no-name" autocomplete="given-name" maxlength="30" required placeholder="Chip">
+        </div>
+        <div class="np-field">
+          <label for="no-title">Name it <span class="muted np-optional">optional</span></label>
+          <input id="no-title" maxlength="60" placeholder="Lunch order">
+        </div>
+        <div class="np-field">
+          <label for="no-search">Where from?</label>
+          <div class="pl-extra-row">
+            <input id="no-search" maxlength="80" placeholder="Restaurant name" autocomplete="off" enterkeyhint="search">
+            <button class="pl-claim" type="button" id="no-search-go">Search</button>
+          </div>
+          <div class="no-chosen" id="no-chosen" hidden>
+            <div><b id="no-chosen-name"></b><span class="muted" id="no-chosen-sub"></span></div>
+            <button class="linkish" type="button" id="no-change">Change</button>
+          </div>
+          <p class="muted np-hint" id="no-search-status" role="status" aria-live="polite"></p>
+          <div class="no-results" id="no-results"></div>
+        </div>
+        <label class="np-toggle">
+          <input type="checkbox" id="no-has-by" checked>
+          <span><b>Orders close at a time</b><span class="muted">Anyone who hasn’t ordered gets a reminder 15 minutes before.</span></span>
+        </label>
+        <div class="np-two" id="no-by-row">
+          <div class="np-field">
+            <label for="no-date">Date</label>
+            <input id="no-date" type="date">
+          </div>
+          <div class="np-field">
+            <label for="no-time">Orders close</label>
+            <input id="no-time" type="time">
+          </div>
+        </div>
+        <div class="np-field">
+          <span class="np-label">Getting it</span>
+          <div class="no-seg" role="group" aria-label="Pickup or delivery">
+            <button class="chip" type="button" data-kind="pickup" aria-pressed="true">Pickup</button>
+            <button class="chip" type="button" data-kind="delivery" aria-pressed="false">Delivery</button>
+          </div>
+        </div>
+        <div class="np-field">
+          <span class="np-label">Who’s paying?</span>
+          <div class="no-seg" role="group" aria-label="Who's paying">
+            <button class="chip" type="button" data-covered="false" aria-pressed="true">Split it</button>
+            <button class="chip" type="button" data-covered="true" aria-pressed="false">It’s covered</button>
+          </div>
+          <p class="muted np-hint" id="no-pay-hint">Everyone pays back their share once you add the receipt. You can change this later.</p>
+        </div>
+        <div id="no-handles">
+          <div class="np-two">
+            <div class="np-field">
+              <label for="no-venmo">Venmo <span class="muted np-optional">optional</span></label>
+              <input id="no-venmo" maxlength="31" placeholder="@username" autocapitalize="none" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="np-field">
+              <label for="no-cash">Cash App <span class="muted np-optional">optional</span></label>
+              <input id="no-cash" maxlength="31" placeholder="$cashtag" autocapitalize="none" autocomplete="off" spellcheck="false">
+            </div>
+          </div>
+        </div>
+        <div class="np-field">
+          <label for="no-note">Note for everyone <span class="muted np-optional">optional</span></label>
+          <input id="no-note" maxlength="200" placeholder="Like “Ordering at 12:15, delivery to the 3rd floor”">
+        </div>
+        <p class="error" id="no-error" role="alert" hidden></p>
+        <button class="btn primary" type="submit" id="no-create">Start the order</button>
+        <p class="muted np-fine">You’re the organizer. We’ll give you a link to manage it from any device.</p>
+      </form>
+    </div>
+
+    <a class="get-app np-get-app" href="https://apps.apple.com/us/app/tablewhere-where-to-eat/id6829308313" target="_blank" rel="noopener">
+      <img class="get-app-icon" src="/apple-touch-icon.png" alt="" width="56" height="56">
+      <span class="get-app-text">
+        <span class="get-app-kicker">FREE ON THE APP STORE</span>
+        <span class="get-app-title">Get Tablewhere</span>
+        <span class="get-app-sub">Spin for dinner, vote with friends, plan potlucks. Plus a heads-up when plans change.</span>
+      </span>
+      <span class="get-app-cta">Get</span>
+    </a>
+    <p class="made-by">Tablewhere · Created by <b>Chip Mullins</b></p>
+  </main>
+  <script type="module" src="/new-order.js?v=1"></script>
+</body>
+</html>

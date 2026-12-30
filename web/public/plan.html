@@ -16,7 +16,7 @@
   <meta name="description" content="See the plan, vote, add a pick, or claim a dish. No app needed.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap">
-  <link rel="stylesheet" href="/app.css?v=2">
+  <link rel="stylesheet" href="/app.css?v=4">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 </head>
@@ -107,6 +107,92 @@
           <li id="od-s1">Ordering</li><li id="od-s2">Placed</li><li id="od-s3">Here</li>
         </ol>
         <div class="od-stage-line" id="od-stage-line"></div>
+      </div>
+
+      <!-- Organizer tools: only whoever started the order sees these. -->
+      <div class="od-org" id="od-org" hidden>
+        <div class="card pl-invite">
+          <b class="pl-invite-title" id="od-invite-title">Invite everyone</b>
+          <p class="muted pl-invite-sub" id="od-invite-sub">Drop this link in Slack or a group text. It works on any phone or computer, no app needed.</p>
+          <div class="pl-link-row">
+            <input id="od-invite-url" readonly aria-label="Link to this order">
+            <button class="pl-claim" id="od-invite-copy" type="button">Copy</button>
+          </div>
+          <div class="pl-host-btns">
+            <button class="btn ghost" id="od-invite-slack" type="button">Copy for Slack</button>
+            <button class="btn ghost" id="od-invite-share" type="button" hidden>Share…</button>
+          </div>
+        </div>
+        <div class="pl-host-tools">
+          <button class="pl-pill" id="od-copy-list" type="button">Copy the list</button>
+          <button class="pl-pill" id="od-nudge" type="button" hidden>Copy a nudge</button>
+          <button class="pl-pill" id="od-reopen" type="button" hidden>Back to taking orders</button>
+          <button class="pl-pill" id="od-covered" type="button">It’s covered (no split)</button>
+          <button class="pl-pill pl-danger" id="od-end-open" type="button">End order</button>
+        </div>
+        <div class="card" id="od-end" hidden>
+          <b>End this order for everyone?</b>
+          <p class="muted" style="margin:6px 0 12px">Everyone’s orders and shares are deleted. This can’t be undone.</p>
+          <div class="od-row"><button class="btn ghost" id="od-end-no" type="button">Keep it</button><button class="btn primary pl-danger-btn" id="od-end-yes" type="button">End for everyone</button></div>
+        </div>
+        <div class="card od-totals" id="od-totals" hidden>
+          <div class="section-label">Receipt</div>
+          <div class="od-owe-amount" id="od-totals-amount"></div>
+          <div class="sub" id="od-totals-sub"></div>
+          <div class="od-stage-line" id="od-totals-paid" style="margin-top:6px"></div>
+          <button class="linkish" id="od-change-receipt" type="button">Change the receipt</button>
+        </div>
+        <div class="card" id="od-list-card">
+          <div class="od-mine-top"><div class="section-label" id="od-list-label">Orders</div></div>
+          <div class="od-list" id="od-list"></div>
+          <p class="muted" id="od-waiting" style="margin:10px 0 0;font-size:14px" hidden></p>
+        </div>
+        <div class="od-actions" id="od-actions">
+          <button class="btn primary" id="od-place" type="button" hidden>I placed the order</button>
+          <button class="btn primary" id="od-receipt-open" type="button" hidden>Add the receipt</button>
+          <button class="btn ghost" id="od-arrived-open" type="button" hidden>Food’s here</button>
+        </div>
+        <div class="card" id="od-place-confirm" hidden>
+          <b>Placed the order?</b>
+          <p class="muted" style="margin:6px 0 12px">Nobody can add or change an order after this.</p>
+          <div class="od-row"><button class="btn ghost" id="od-place-no" type="button">Not yet</button><button class="btn primary" id="od-place-yes" type="button">Yes, I placed it</button></div>
+        </div>
+        <form class="card" id="od-arrived" hidden>
+          <label class="section-label" for="od-arrived-note">Food’s here</label>
+          <p class="muted" id="od-arrived-sub" style="margin:6px 0 10px;font-size:14px"></p>
+          <input id="od-arrived-note" maxlength="80" placeholder="Where? (Front desk, kitchen…)">
+          <div class="od-row"><button class="btn ghost" id="od-arrived-no" type="button">Cancel</button><button class="btn primary" type="submit" id="od-arrived-yes">Tell everyone</button></div>
+        </form>
+        <div class="card od-receipt" id="od-receipt" hidden>
+          <div class="od-mine-top"><b>Receipt</b><button class="linkish" id="od-receipt-close" type="button">Cancel</button></div>
+          <div id="od-rc-choose">
+            <p class="muted" style="margin:6px 0 12px;font-size:14px">Add the receipt and Tablewhere matches each item to whoever ordered it. You check it before anything’s sent.</p>
+            <label class="btn ghost od-file" for="od-rc-photo">Take or choose a photo</label>
+            <input type="file" accept="image/*" id="od-rc-photo" class="od-hidden-file">
+            <textarea id="od-rc-paste" rows="4" placeholder="Or paste the order email or receipt text here"></textarea>
+            <div class="od-row"><button class="btn ghost" id="od-rc-read" type="button">Read pasted text</button><button class="btn ghost" id="od-rc-blank" type="button">Type it in</button></div>
+            <p class="muted" id="od-rc-status" role="status" aria-live="polite" style="font-size:14px;margin:8px 0 0"></p>
+          </div>
+          <div id="od-rc-review" hidden>
+            <p class="error" id="od-rc-warn" hidden></p>
+            <div class="od-rc-lines" id="od-rc-lines"></div>
+            <button class="linkish" id="od-rc-add" type="button">+ Add a line</button>
+            <div class="od-rc-extras">
+              <label>Tax<input id="od-rc-tax" inputmode="decimal"></label>
+              <label>Fees<input id="od-rc-fees" inputmode="decimal"></label>
+              <label>Tip<input id="od-rc-tip" inputmode="decimal"></label>
+              <label>Discount<input id="od-rc-discount" inputmode="decimal"></label>
+              <label>Receipt total<input id="od-rc-total" inputmode="decimal" placeholder="Optional"></label>
+              <label>Split tax, fees &amp; tip<select id="od-rc-even"><option value="size">By order size</option><option value="even">Evenly</option></select></label>
+            </div>
+            <div class="section-label" style="margin-top:14px">Everyone’s share</div>
+            <div class="od-lines od-rc-shares" id="od-rc-shares"></div>
+            <p class="od-stage-line" id="od-rc-problem" style="margin:12px 0 8px;font-size:14px"></p>
+            <button class="btn primary" id="od-rc-send" type="button">Send everyone their share</button>
+            <button class="linkish" id="od-rc-over" type="button">Start over</button>
+          </div>
+        </div>
+        <p class="error" id="od-org-error" role="alert" hidden></p>
       </div>
 
       <div class="card od-owe" id="od-owe" hidden>
@@ -387,6 +473,6 @@
     <p class="made-by">Tablewhere · Created by <b>Chip Mullins</b></p>
   </main>
 
-  <script type="module" src="/app.js?v=58"></script>
+  <script type="module" src="/app.js?v=59"></script>
 </body>
 </html>

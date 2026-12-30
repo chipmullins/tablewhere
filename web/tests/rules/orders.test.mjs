@@ -79,6 +79,15 @@ await check("friends can't add places to an order or turn it into a vote", async
   await assertFails(updateDoc(doc(as("chip"), "sessions/s1"), { mode: "vote" }));
 });
 
+await check("only the organizer marks it covered or saves the receipt", async () => {
+  await seed(session({ order: { stage: "placed", kind: "pickup", ordered: {}, splitEvenly: false } }));
+  await assertFails(updateDoc(doc(as("sam"), "sessions/s1"), { "order.covered": true }));
+  await assertSucceeds(updateDoc(doc(as("chip"), "sessions/s1"), { "order.covered": true }));
+  await assertSucceeds(updateDoc(doc(as("chip"), "sessions/s1"), {
+    "order.totalCents": 2400, "order.receipt": { tax: 0, fees: 0, tip: 300, discount: 0, lines: [] } }));
+  await assertFails(updateDoc(doc(as("chip"), "sessions/s1"), { "order.receipt": { secret: 1 } }));
+});
+
 await env.cleanup();
 assert.ok(passed > 0);
 console.log(`${passed} rules checks passed`);

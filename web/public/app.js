@@ -11,6 +11,7 @@ import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine, normalize
 import { findApplePlace, ensurePlaceDetail, showPlaceDetail } from "./place-card.js?v=1";
 import { foursquareNear, applyFoursquare, loadChains, isChain } from "./fsq-labels.js?v=4";
 import { meetTimeLabel, inputDate, inputTime } from "./meet-label.js?v=1";
+import * as OC from "./order-core.js?v=1";
 
 const $ = (id) => document.getElementById(id);
 const sections = ["loading", "error", "name-step", "vote-step", "decided-step", "potluck-step", "order-step"];
@@ -3610,31 +3611,10 @@ let pendingOrder = null;      // a save waiting on your name
 let askingOrderName = false;
 let orderWired = false;
 
-const ORDER_MAX_TEXT = 300;
-const ORDER_MAX_NOTE = 120;
-
-/** "$12.50", "12.5", "12" → cents; null when it isn't a price. */
-function parseMoney(text) {
-  const t = String(text || "").trim().replace(/^\$\s*/, "");
-  const m = t.match(/^(-)?(\d{1,5})(?:[.,](\d{1,2}))?$/);
-  if (!m) return null;
-  let frac = 0;
-  if (m[3]) frac = m[3].length === 1 ? Number(m[3]) * 10 : Number(m[3]);
-  const cents = Number(m[2]) * 100 + frac;
-  return m[1] ? -cents : cents;
-}
-
-function formatMoney(cents) {
-  const sign = cents < 0 ? "-" : "";
-  const abs = Math.abs(Math.round(cents));
-  return `${sign}$${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
-}
-
-function cleanHandle(raw, prefix) {
-  let h = String(raw || "").trim();
-  if (h.startsWith(prefix)) h = h.slice(1);
-  return /^[A-Za-z0-9_.\-]{1,30}$/.test(h) ? h : null;
-}
+const ORDER_MAX_TEXT = OC.MAX_TEXT;
+const ORDER_MAX_NOTE = OC.MAX_NOTE;
+const parseMoney = OC.parseMoney;
+const formatMoney = OC.formatMoney;
 
 function orderInfo() { return (session && typeof session.order === "object" && session.order) || {}; }
 function orderStage() { return orderInfo().stage || "collecting"; }
@@ -3676,7 +3656,8 @@ function renderOrder() {
   const place = orderPlace();
   const delivery = orderInfo().kind === "delivery";
   $("od-place").textContent = place?.name || "The restaurant";
-  $("od-place-sub").textContent = [place?.category, delivery ? "Delivery" : "Pickup"].filter(Boolean).join(" · ");
+  const covered = orderInfo().covered === true;
+  $("od-place-sub").textContent = [place?.category, delivery ? "Delivery" : "Pickup", covered ? "It’s covered" : null].filter(Boolean).join(" · ");
   const links = $("od-links");
   links.replaceChildren();
   const pill = (label, href) => {
@@ -3719,7 +3700,7 @@ function renderOrder() {
 
   // What you owe.
   const share = typeof myOrder?.shareCents === "number" ? myOrder.shareCents : null;
-  const showOwe = !!myOrder && share !== null && typeof orderInfo().totalCents === "number" && !isOrganizer;
+  const showOwe = !covered && !!myOrder && share !== null && typeof orderInfo().totalCents === "number" && !isOrganizer;
   $("od-owe").hidden = !showOwe;
   if (showOwe) {
     const paid = myOrder.paid === true;
@@ -3729,10 +3710,9 @@ function renderOrder() {
     const pay = $("od-pay");
     pay.replaceChildren();
     if (!paid && share > 0) {
-      const amount = (share / 100).toFixed(2);
-      const note = encodeURIComponent(`${place?.name || session.title || "Group order"} (Tablewhere)`);
-      const venmo = cleanHandle(orderInfo().venmo, "@");
-      const cash = cleanHandle(orderInfo().cashApp, "$");
+      const note = `${place?.name || session.title || "Group order"} (Tablewhere)`;
+      const venmo = OC.cleanHandle(orderInfo().venmo, "@");
+      const cash = OC.cleanHandle(orderInfo().cashApp, "$");
       const payLink = (label, href) => {
         const a = document.createElement("a");
         a.className = "btn primary";
@@ -3742,8 +3722,8 @@ function renderOrder() {
         a.rel = "noopener";
         pay.append(a);
       };
-      if (venmo) payLink("Venmo", `https://venmo.com/${venmo}?txn=pay&amount=${amount}&note=${note}`);
-      if (cash) payLink("Cash App", `https://cash.app/$${cash}/${amount}`);
+      if (venmo) payLink("Venmo", OC.venmoLink(venmo, share, note));
+      if (cash) payLink("Cash App", OC.cashAppLink(cash, share));
     }
     pay.hidden = pay.childElementCount === 0;
     $("od-paid").hidden = share <= 0;
@@ -3798,6 +3778,431 @@ function renderOrder() {
   $("od-note-card").hidden = !note;
   $("od-note-label").textContent = `Note from ${organizer}`;
   $("od-note-text").textContent = note;
+  renderOrganizer(isOrganizer, organizer);
+}
+
+// MARK: Order together: the organizer's tools (OrderView.swift's organizer side)
+
+let allOrders = [];          // everyone's orders (the organizer can read them all)
+let allOrdersLoaded = false;
+let allOrdersListening = false;
+let orgPanel = null;         // "place" | "arrived" | "end" | "receipt" | null
+let orgBusy = false;
+// The receipt being checked: lines, who each is for, the amounts at the bottom.
+let rc = null;               // { lines: [{text, cents, quantity, isModifier}], owners: [], tax, fees, tip, discount, total, even }
+
+function listenToAllOrders() {
+  if (allOrdersListening) return;
+  allOrdersListening = true;
+  onSnapshot(collection(sessionRef, "orders"), (snap) => {
+    allOrders = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base" }));
+    allOrdersLoaded = true;
+    render();
+  }, () => { allOrdersLoaded = true; allOrdersListening = false; });
+}
+
+function orgError(text) {
+  $("od-org-error").textContent = text || "";
+  $("od-org-error").hidden = !text;
+}
+
+function orderPeople(organizer) {
+  const list = allOrders.map((o) => ({ id: o.id, name: o.id === uid ? `${o.name || organizer} (you)` : (o.name || "Someone") }));
+  if (!list.some((p) => p.id === uid)) list.push({ id: uid, name: `${myName() || organizer} (you)` });
+  return list;
+}
+
+function orderListText() {
+  const place = orderPlace()?.name || session.title || "Order";
+  const lines = [`${place} · ${allOrders.length} order${allOrders.length === 1 ? "" : "s"}`];
+  for (const o of allOrders) lines.push(`• ${o.name}: ${o.text}${o.note ? ` (${o.note})` : ""}`);
+  return lines.join("\n");
+}
+
+function waitingNames() {
+  const ordered = new Set(allOrders.map((o) => o.id));
+  return members.filter((m) => m.id !== session.createdBy && !ordered.has(m.id)).map((m) => m.name || "Someone");
+}
+
+function joinedNames(names) {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+function renderOrganizer(isOrganizer, organizer) {
+  $("od-org").hidden = !isOrganizer;
+  if (!isOrganizer) return;
+  listenToAllOrders();
+  const stage = orderStage();
+  const info = orderInfo();
+  const covered = info.covered === true;
+  const totals = typeof info.totalCents === "number";
+
+  $("od-invite-url").value = planURL();
+  $("od-invite-share").hidden = typeof navigator.share !== "function";
+  if (justCreated) {
+    $("od-invite-title").textContent = "Your order is ready 🎉";
+    $("od-invite-sub").textContent = "Drop this link in Slack or a group text. To run it from your phone too, use “On another device?” below.";
+  }
+  const open = takesOrders();
+  const waiting = waitingNames();
+  $("od-nudge").hidden = !open || waiting.length === 0;
+  $("od-reopen").hidden = !(stage === "placed" && !totals);
+  $("od-covered").textContent = covered ? "Split the cost instead" : "It’s covered (no split)";
+  $("od-end").hidden = orgPanel !== "end";
+
+  // Everyone's orders.
+  $("od-list-label").textContent = allOrders.length ? `Orders (${allOrders.length})` : "Orders";
+  const list = $("od-list");
+  list.replaceChildren();
+  if (!allOrders.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.style.margin = "6px 0 0";
+    empty.textContent = allOrdersLoaded ? "No orders yet. Send the link so everyone can add theirs." : "Loading…";
+    list.append(empty);
+  }
+  for (const o of allOrders) {
+    const row = document.createElement("div");
+    const who = document.createElement("div");
+    who.className = "od-who";
+    const b = document.createElement("b");
+    b.textContent = o.id === uid ? `${o.name} (you)` : o.name;
+    const text = document.createElement("div");
+    text.className = "od-text";
+    text.textContent = o.text;
+    who.append(b, text);
+    if (o.note) { const n = document.createElement("div"); n.className = "muted"; n.style.fontSize = "13px"; n.textContent = o.note; who.append(n); }
+    if (totals && !covered && o.id !== session.createdBy) {
+      const paid = document.createElement("button");
+      paid.type = "button";
+      paid.className = "linkish";
+      paid.textContent = o.paid ? "✓ Paid · undo" : "Mark paid";
+      paid.disabled = orgBusy;
+      paid.addEventListener("click", () => orgAct(() => updateDoc(doc(sessionRef, "orders", o.id), {
+        paid: !o.paid, paidAt: !o.paid ? serverTimestamp() : deleteField(), paidBy: !o.paid ? uid : deleteField(),
+      })));
+      who.append(paid);
+    }
+    const amt = document.createElement("div");
+    amt.className = "od-amt";
+    if (totals && !covered && typeof o.shareCents === "number") amt.textContent = formatMoney(o.shareCents);
+    else if (typeof o.priceCents === "number") { amt.textContent = "~" + formatMoney(o.priceCents); amt.classList.add("muted"); }
+    row.append(who, amt);
+    list.append(row);
+  }
+  $("od-waiting").hidden = !open || waiting.length === 0;
+  $("od-waiting").textContent = `Still deciding: ${joinedNames(waiting.slice(0, 5))}${waiting.length > 5 ? ` + ${waiting.length - 5}` : ""}`;
+
+  // The receipt, once it's sent.
+  $("od-totals").hidden = !(totals && !covered);
+  if (totals && !covered) {
+    const owed = allOrders.filter((o) => o.id !== session.createdBy);
+    const paid = owed.filter((o) => o.paid === true);
+    const outstanding = owed.filter((o) => o.paid !== true).reduce((a, o) => a + (o.shareCents || 0), 0);
+    $("od-totals-amount").textContent = formatMoney(info.totalCents);
+    $("od-totals-sub").textContent = info.splitEvenly ? "Tax, fees & tip split evenly" : "Tax, fees & tip split by order size";
+    $("od-totals-paid").textContent = !owed.length ? "Nobody else ordered."
+      : paid.length === owed.length ? "Everyone’s paid you back."
+      : `${paid.length} of ${owed.length} paid · ${formatMoney(outstanding)} still to come`;
+  }
+
+  // What's next.
+  const panelOpen = orgPanel === "place" || orgPanel === "arrived" || orgPanel === "receipt";
+  $("od-place").hidden = stage !== "collecting" || panelOpen;
+  $("od-place").textContent = allOrders.length ? "I placed the order" : "Place the order anyway";
+  const canPrice = !covered && stage !== "collecting" && allOrders.length > 0;
+  $("od-receipt-open").hidden = !canPrice || panelOpen;
+  $("od-receipt-open").textContent = totals ? "Change the receipt" : stage === "arrived" ? "Add prices from the receipt" : "Add the receipt";
+  $("od-change-receipt").hidden = panelOpen;
+  $("od-arrived-open").hidden = stage !== "placed" || panelOpen;
+  $("od-arrived-open").className = "btn " + (covered || totals ? "primary" : "ghost");
+  $("od-place-confirm").hidden = orgPanel !== "place";
+  $("od-arrived").hidden = orgPanel !== "arrived";
+  $("od-arrived-sub").textContent = covered ? "Everyone who ordered gets a notification."
+    : totals ? "Everyone who ordered gets a notification with what they owe."
+    : "Everyone who ordered gets a notification. You can add prices from the receipt after, and they’ll see what they owe.";
+  for (const id of ["od-place-yes", "od-arrived-yes", "od-end-yes", "od-rc-send"]) $(id).disabled = orgBusy;
+  renderReceipt(organizer);
+}
+
+async function orgAct(fn, after) {
+  orgBusy = true;
+  orgError("");
+  render();
+  try { await fn(); if (after) after(); }
+  catch (error) {
+    console.error(error);
+    orgError("That didn’t go through. Check your connection and try again.");
+  } finally { orgBusy = false; render(); }
+}
+
+// MARK: The receipt editor
+
+function openReceipt() {
+  orgPanel = "receipt";
+  rc = null;
+  const info = orderInfo();
+  // Already sent: open it as it was, to fix a price or who had what.
+  if (typeof info.totalCents === "number" && info.receipt) {
+    const { receipt, owners } = OC.rebuildReceipt(info.receipt, allOrders.map((o) => ({ id: o.id, lines: o.lines || [] })));
+    if (receipt.lines.length) rc = { ...receipt, owners, even: info.splitEvenly === true };
+  }
+  $("od-rc-status").textContent = "";
+  render();
+  $("od-receipt").scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
+function startReceipt(parsed) {
+  rc = { ...parsed, owners: OC.matchLines(parsed.lines, allOrders.map((o) => ({ id: o.id, text: o.text || "" }))), even: false };
+  render();
+}
+
+const centsField = (v) => (v === null || v === undefined ? "" : OC.plainMoney(v));
+
+function rcReceipt() {
+  return OC.receipt({ lines: rc.lines, tax: rc.tax, fees: rc.fees, tip: rc.tip, discount: rc.discount, total: rc.total });
+}
+
+function rcProblem() {
+  if (!rc.lines.length) return "Add the items first";
+  if (rc.lines.some((l) => l.cents === null)) return "Fix the prices in red";
+  const unmatched = rc.owners.filter((o) => !o).length;
+  if (unmatched) return unmatched === 1 ? "1 item still needs a person" : `${unmatched} items still need a person`;
+  const r = rcReceipt();
+  if (!OC.addsUp(r)) return `The items add up to ${formatMoney(OC.expectedTotal(r))}, but the receipt says ${formatMoney(r.total)}`;
+  if (OC.expectedTotal(r) < 0) return "The total can’t be below zero";
+  return null;
+}
+
+function renderReceipt(organizer) {
+  const showing = orgPanel === "receipt";
+  $("od-receipt").hidden = !showing;
+  if (!showing) return;
+  $("od-rc-choose").hidden = !!rc;
+  $("od-rc-review").hidden = !rc;
+  if (!rc) return;
+  const people = orderPeople(organizer);
+  const box = $("od-rc-lines");
+  // Rebuilt only when lines come or go, so typing in a field keeps its focus.
+  if (box.dataset.count !== String(rc.lines.length) || box.dataset.people !== String(people.length)) {
+    box.replaceChildren();
+    rc.lines.forEach((l, i) => box.append(rcLineRow(i, people)));
+    box.dataset.count = String(rc.lines.length);
+    box.dataset.people = String(people.length);
+  }
+  for (const [id, key] of [["od-rc-tax", "tax"], ["od-rc-fees", "fees"], ["od-rc-tip", "tip"], ["od-rc-discount", "discount"], ["od-rc-total", "total"]]) {
+    if (document.activeElement !== $(id)) $(id).value = centsField(rc[key]);
+  }
+  $("od-rc-even").value = rc.even ? "even" : "size";
+  rcRefresh(people);
+}
+
+function rcLineRow(i, people) {
+  const l = rc.lines[i];
+  const row = document.createElement("div");
+  row.className = "od-rc-line" + (l.isModifier ? " mod" : "");
+  const name = document.createElement("input");
+  name.value = (l.isModifier ? "+ " : "") + (l.quantity > 1 ? `${l.quantity}× ` : "") + l.text;
+  name.maxLength = 80;
+  name.setAttribute("aria-label", "Item");
+  name.addEventListener("input", () => {
+    const t = name.value.replace(/^\+\s*/, "").replace(/^\d+×\s*/, "").trim();
+    rc.lines[i].text = t || "Item";
+  });
+  const price = document.createElement("input");
+  price.inputMode = "decimal";
+  price.value = l.cents === null ? "" : OC.plainMoney(l.cents);
+  price.setAttribute("aria-label", `Price of ${l.text}`);
+  price.addEventListener("input", () => {
+    rc.lines[i].cents = OC.parseMoney(price.value);
+    price.style.borderColor = rc.lines[i].cents === null ? "var(--danger)" : "";
+    rcRefresh();
+  });
+  const who = document.createElement("select");
+  who.setAttribute("aria-label", `Who had ${l.text}`);
+  const opt = (value, label) => { const o = document.createElement("option"); o.value = value; o.textContent = label; return o; };
+  who.append(opt("", "Who?"), ...people.map((p) => opt(p.id, p.name)), opt(OC.EVERYONE, "Split with everyone"));
+  who.value = rc.owners[i] || "";
+  who.className = rc.owners[i] ? "" : "who-missing";
+  who.addEventListener("change", () => {
+    const owner = who.value || null;
+    rc.owners[i] = owner;
+    // The add-ons right under an item go with it.
+    for (let j = i + 1; j < rc.lines.length && rc.lines[j].isModifier; j++) rc.owners[j] = owner;
+    $("od-rc-lines").dataset.count = "";
+    render();
+  });
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "np-remove";
+  remove.textContent = "×";
+  remove.setAttribute("aria-label", `Remove ${l.text}`);
+  remove.addEventListener("click", () => {
+    rc.lines.splice(i, 1);
+    rc.owners.splice(i, 1);
+    render();
+  });
+  row.append(name, price, who, remove);
+  return row;
+}
+
+/** The shares, the warning and the Send button, without touching the fields. */
+function rcRefresh(people) {
+  if (!rc) return;
+  people = people || orderPeople(personName(session.createdBy, session.createdByName) || "the organizer");
+  const r = rcReceipt();
+  const ok = !rc.lines.some((l) => l.cents === null);
+  const sharesBox = $("od-rc-shares");
+  sharesBox.replaceChildren();
+  if (ok) {
+    const s = OC.shares(OC.itemCents(r.lines, rc.owners, people.map((p) => p.id)), OC.extrasCents(r), rc.even);
+    for (const p of people) {
+      const row = document.createElement("div");
+      const a = document.createElement("span"); a.textContent = p.name;
+      const b = document.createElement("span"); b.textContent = formatMoney(s[p.id] || 0);
+      row.append(a, b);
+      sharesBox.append(row);
+    }
+  }
+  const total = rc.total;
+  $("od-rc-warn").hidden = !(ok && typeof total === "number" && !OC.addsUp(r));
+  $("od-rc-warn").textContent = ok && typeof total === "number"
+    ? `These add up to ${formatMoney(OC.expectedTotal(r))}, but the receipt says ${formatMoney(total)}. Fix a price, or the total.` : "";
+  const problem = rcProblem();
+  $("od-rc-problem").textContent = problem
+    || `${formatMoney(OC.expectedTotal(r))} · everyone who ordered sees their share`;
+  $("od-rc-problem").style.color = problem ? "var(--danger)" : "";
+  $("od-rc-send").disabled = !!problem || orgBusy;
+  $("od-rc-send").textContent = typeof orderInfo().totalCents === "number" ? "Send the new totals" : "Send everyone their share";
+}
+
+async function readReceiptPhoto(file) {
+  $("od-rc-status").textContent = "Reading the photo… (the first one takes a few seconds)";
+  try {
+    if (!window.Tesseract) {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+        script.onload = resolve;
+        script.onerror = reject;
+        document.head.append(script);
+      });
+    }
+    const result = await window.Tesseract.recognize(file, "eng");
+    const parsed = OC.parseReceipt(result?.data?.text || "");
+    if (!parsed.lines.length) {
+      $("od-rc-status").textContent = "Couldn’t find items in that photo. Try a clearer one, paste the text, or type it in.";
+      return;
+    }
+    $("od-rc-status").textContent = "";
+    startReceipt(parsed);
+  } catch (error) {
+    console.error(error);
+    $("od-rc-status").textContent = "Couldn’t read that photo here. Paste the text or type it in instead.";
+  }
+}
+
+async function sendTotals() {
+  const problem = rcProblem();
+  if (problem) return;
+  const organizer = personName(session.createdBy, session.createdByName) || "the organizer";
+  const people = orderPeople(organizer).map((p) => p.id);
+  const r = rcReceipt();
+  const items = OC.itemCents(r.lines, rc.owners, people);
+  const shares = OC.shares(items, OC.extrasCents(r), rc.even);
+  const held = new Set(allOrders.map((o) => o.id));
+  await orgAct(async () => {
+    const batch = writeBatch(db);
+    for (const id of people.filter((p) => held.has(p))) {
+      const lines = r.lines.filter((_, i) => rc.owners[i] === id).slice(0, 40)
+        .map((l) => ({ text: String(l.text).slice(0, 80), cents: l.cents, quantity: l.quantity || 1, isModifier: !!l.isModifier }));
+      batch.update(doc(sessionRef, "orders", id), { lines, itemsCents: items[id] || 0, shareCents: shares[id] || 0 });
+    }
+    const saved = OC.savedReceipt(r, rc.owners, held);
+    saved.lines = saved.lines.map((l) => ({ text: String(l.text).slice(0, 80), cents: l.cents, quantity: l.quantity || 1, isModifier: !!l.isModifier, owner: l.owner }));
+    batch.update(sessionRef, { "order.totalCents": OC.expectedTotal(r), "order.splitEvenly": !!rc.even, "order.receipt": saved });
+    await batch.commit();
+  }, () => { orgPanel = null; rc = null; });
+}
+
+function wireOrganizer() {
+  $("od-invite-copy").addEventListener("click", () => copyText(planURL(), $("od-invite-copy")));
+  $("od-invite-url").addEventListener("focus", () => $("od-invite-url").select());
+  $("od-invite-slack").addEventListener("click", () => {
+    const place = orderPlace()?.name || "the restaurant";
+    const closes = toDate(session.closesAt);
+    const text = `*${session.title || "Lunch order"}* · ${place}${closes ? ` · order by ${meetTimeLabel(closes)}` : ""}\nAdd what you want (no app needed): ${planURL()}`;
+    copyText(text, $("od-invite-slack"), "Copied. Paste it in Slack");
+  });
+  $("od-invite-share").addEventListener("click", () => {
+    navigator.share({ title: session.title || "Lunch order", text: "Add what you want:", url: planURL() }).catch(() => {});
+  });
+  $("od-copy-list").addEventListener("click", () => copyText(orderListText(), $("od-copy-list")));
+  $("od-nudge").addEventListener("click", () => {
+    const closes = toDate(session.closesAt);
+    const text = `${joinedNames(waitingNames())}: add what you want from ${orderPlace()?.name || "the restaurant"}`
+      + `${closes ? ` by ${meetTimeLabel(closes)}` : ""}!\n${planURL()}`;
+    copyText(text, $("od-nudge"));
+  });
+  $("od-reopen").addEventListener("click", () => orgAct(() => updateDoc(sessionRef, { "order.stage": "collecting", "order.totalCents": deleteField() })));
+  $("od-covered").addEventListener("click", () => orgAct(() => updateDoc(sessionRef, { "order.covered": orderInfo().covered !== true })));
+  $("od-end-open").addEventListener("click", () => { orgPanel = orgPanel === "end" ? null : "end"; render(); });
+  $("od-end-no").addEventListener("click", () => { orgPanel = null; render(); });
+  $("od-end-yes").addEventListener("click", () => orgAct(async () => {
+    endingNow = true;
+    for (const o of allOrders) await deleteDoc(doc(sessionRef, "orders", o.id));
+    for (const m of members.filter((m) => m.id !== uid)) await deleteDoc(doc(sessionRef, "members", m.id));
+    await deleteDoc(doc(sessionRef, "members", uid)).catch(() => {});
+    if (session.joinCode) await deleteDoc(doc(db, "joinCodes", session.joinCode)).catch(() => {});
+    await deleteDoc(sessionRef);
+  }));
+  $("od-place").addEventListener("click", () => { orgPanel = "place"; render(); });
+  $("od-place-no").addEventListener("click", () => { orgPanel = null; render(); });
+  $("od-place-yes").addEventListener("click", () => orgAct(() => updateDoc(sessionRef, { "order.stage": "placed" }), () => { orgPanel = null; }));
+  $("od-arrived-open").addEventListener("click", () => { orgPanel = "arrived"; render(); $("od-arrived-note").focus(); });
+  $("od-arrived-no").addEventListener("click", () => { orgPanel = null; render(); });
+  $("od-arrived").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const note = $("od-arrived-note").value.trim().slice(0, 80);
+    orgAct(() => updateDoc(sessionRef, { "order.stage": "arrived", "order.arrivedNote": note || deleteField() }),
+      () => { orgPanel = null; $("od-arrived-note").value = ""; });
+  });
+  $("od-receipt-open").addEventListener("click", openReceipt);
+  $("od-change-receipt").addEventListener("click", openReceipt);
+  $("od-receipt-close").addEventListener("click", () => { orgPanel = null; rc = null; render(); });
+  $("od-rc-photo").addEventListener("change", () => {
+    const file = $("od-rc-photo").files?.[0];
+    $("od-rc-photo").value = "";
+    if (file) readReceiptPhoto(file);
+  });
+  $("od-rc-read").addEventListener("click", () => {
+    const parsed = OC.parseReceipt($("od-rc-paste").value);
+    if (!parsed.lines.length) { $("od-rc-status").textContent = "Couldn’t find any items with prices in that. Check it, or type it in."; return; }
+    startReceipt(parsed);
+  });
+  $("od-rc-blank").addEventListener("click", () => startReceipt(OC.receipt()));
+  $("od-rc-over").addEventListener("click", () => { rc = null; $("od-rc-paste").value = ""; render(); });
+  $("od-rc-add").addEventListener("click", () => {
+    rc.lines.push(OC.line("Item", 0));
+    rc.owners.push(null);
+    render();
+    const inputs = $("od-rc-lines").querySelectorAll(".od-rc-line input:first-child");
+    inputs[inputs.length - 1]?.select();
+  });
+  for (const [id, key] of [["od-rc-tax", "tax"], ["od-rc-fees", "fees"], ["od-rc-tip", "tip"], ["od-rc-discount", "discount"], ["od-rc-total", "total"]]) {
+    $(id).addEventListener("input", () => {
+      const v = $(id).value.trim();
+      const cents = v ? OC.parseMoney(v) : null;
+      if (key === "total") rc.total = cents === null ? null : Math.abs(cents);
+      else rc[key] = cents === null ? 0 : Math.abs(cents);
+      $(id).style.borderColor = v && cents === null ? "var(--danger)" : "";
+      rcRefresh();
+    });
+  }
+  $("od-rc-even").addEventListener("change", () => { rc.even = $("od-rc-even").value === "even"; rcRefresh(); });
+  $("od-rc-send").addEventListener("click", sendTotals);
 }
 
 function orderError(message) {
@@ -3808,6 +4213,7 @@ function orderError(message) {
 function wireOrder() {
   if (orderWired) return;
   orderWired = true;
+  wireOrganizer();
   // "Closes in 12 min" keeps counting, and the form goes when time's up.
   setInterval(() => { if (isOrder() && orderStage() === "collecting" && !document.hidden) render(); }, 30000);
   $("od-form").addEventListener("submit", (event) => {

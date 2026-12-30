@@ -156,6 +156,7 @@ fun OrderScreen(model: AppViewModel, nav: Navigator, state: LiveSession.State, s
     LaunchedEffect(sessionId, myName) { if (!myName.isNullOrBlank()) runCatching { GroupService.joinIfNeeded(sessionId) } }
 
     val organizer = state.members.firstOrNull { it.id == s.createdBy }?.name ?: s.createdByName
+    val splits = s.order?.covered != true
     val open = s.takesOrders(Instant.ofEpochMilli(now))
     val stage = s.orderStage
 
@@ -192,6 +193,10 @@ fun OrderScreen(model: AppViewModel, nav: Navigator, state: LiveSession.State, s
                         if (isOwner && stage == OrderStage.PLACED && s.order?.totalCents == null) {
                             DropdownMenuItem({ Text("Back to taking orders") }, { menu = false; confirm = "reopen" })
                         }
+                        if (isOwner) DropdownMenuItem({ Text(if (splits) "It’s covered (no split)" else "Split the cost instead") }, {
+                            menu = false
+                            act { OrderService.setCovered(sessionId, splits) }
+                        })
                         if (isOwner) DropdownMenuItem({ Text("End order for everyone", color = p.danger) }, { menu = false; confirm = "end" })
                         else DropdownMenuItem({ Text("Leave", color = p.danger) }, { menu = false; confirm = "leave" })
                     }
@@ -231,7 +236,8 @@ fun OrderScreen(model: AppViewModel, nav: Navigator, state: LiveSession.State, s
                 Card {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(place.name, style = body(17, FontWeight.SemiBold), color = p.text)
-                        Text("${place.category} · ${s.order?.kind?.label ?: "Pickup"}", style = body(13), color = p.muted)
+                        Text(listOfNotNull(place.category, s.order?.kind?.label ?: "Pickup", if (splits) null else "It’s covered").joinToString(" · "),
+                            style = body(13), color = p.muted)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             place.phoneNumber?.let { phone ->
                                 Chip("Call", false) {
@@ -262,7 +268,7 @@ fun OrderScreen(model: AppViewModel, nav: Navigator, state: LiveSession.State, s
             error?.let { Text(it, style = body(14), color = p.danger) }
 
             if (isOwner) {
-                if (stage != OrderStage.COLLECTING) TotalsCard(s, orders) { showReceipt = true }
+                if (stage != OrderStage.COLLECTING && splits) TotalsCard(s, orders) { showReceipt = true }
                 OrdersList(s, orders, loaded, me, onCopy = {
                     val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clip.setPrimaryClip(ClipData.newPlainText("Orders", listText(s, orders)))
@@ -280,7 +286,7 @@ fun OrderScreen(model: AppViewModel, nav: Navigator, state: LiveSession.State, s
                         }
                     }
                 }
-            } else if (mine != null && mine.shareCents != null && s.order?.totalCents != null) {
+            } else if (splits && mine != null && mine.shareCents != null && s.order?.totalCents != null) {
                 OweCard(s, mine, organizer) { act { OrderService.markPaid(sessionId, mine.userId, !mine.paid) } }
             }
 
@@ -348,7 +354,9 @@ fun OrderScreen(model: AppViewModel, nav: Navigator, state: LiveSession.State, s
             when (stage) {
                 OrderStage.COLLECTING -> SleekButton(if (orders.isEmpty()) "Place the order anyway" else "I placed the order",
                     kind = SleekKind.SAFFRON, height = 56.dp, icon = Icons.Rounded.Verified, enabled = !busy) { confirm = "place" }
-                OrderStage.PLACED -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OrderStage.PLACED -> if (!splits) SleekButton("Food’s here", kind = SleekKind.SAFFRON, height = 56.dp,
+                    icon = Icons.Rounded.Notifications) { showArrived = true }
+                else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val scanned = s.order?.totalCents != null
                     SleekButton(if (scanned) "Receipt" else "Scan receipt", Modifier.weight(1f),
                         kind = if (scanned) SleekKind.PLAIN else SleekKind.SAFFRON, height = 56.dp, icon = Icons.Rounded.ReceiptLong,
@@ -356,7 +364,9 @@ fun OrderScreen(model: AppViewModel, nav: Navigator, state: LiveSession.State, s
                     SleekButton("Food’s here", Modifier.weight(1f), kind = if (scanned) SleekKind.SAFFRON else SleekKind.PLAIN,
                         height = 56.dp, icon = Icons.Rounded.Notifications) { showArrived = true }
                 }
-                OrderStage.ARRIVED -> {}
+                // Prices can still go in after the food's here.
+                OrderStage.ARRIVED -> if (splits && s.order?.totalCents == null && orders.isNotEmpty())
+                    SleekButton("Add prices from the receipt", kind = SleekKind.SAFFRON, height = 56.dp, icon = Icons.Rounded.ReceiptLong) { showReceipt = true }
             }
         }
     }
@@ -389,8 +399,11 @@ fun OrderScreen(model: AppViewModel, nav: Navigator, state: LiveSession.State, s
     if (showArrived) AlertDialog(onDismissRequest = { showArrived = false }, containerColor = p.surface,
         title = { Text("Food’s here?") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (s.order?.totalCents == null) "Everyone who ordered gets a notification. Scan the receipt first if you want them to see what they owe."
-                else "Everyone who ordered gets a notification with what they owe.", style = body(14), color = p.muted)
+            Text(when {
+                !splits -> "Everyone who ordered gets a notification."
+                s.order?.totalCents == null -> "Everyone who ordered gets a notification. You can add prices from the receipt after, and they’ll see what they owe."
+                else -> "Everyone who ordered gets a notification with what they owe."
+            }, style = body(14), color = p.muted)
             OutlinedTextField(arrivedNote, { arrivedNote = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
                 placeholder = { Text("Where? (Front desk, kitchen…)") })
         } },
@@ -497,7 +510,7 @@ private fun OrdersList(s: GroupSession, orders: List<OrderEntry>, loaded: Boolea
                             }
                             Text(o.text, style = body(14), color = p.text)
                             o.note?.let { Text(it, style = body(13), color = p.muted) }
-                            if (s.order?.totalCents != null && o.userId != s.createdBy) {
+                            if (s.order?.totalCents != null && s.order?.covered != true && o.userId != s.createdBy) {
                                 Row(Modifier.heightIn(min = 32.dp).pressable { onPaid(o) }, verticalAlignment = Alignment.CenterVertically) {
                                     Icon(if (o.paid) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
                                         tint = if (o.paid) p.open else p.accentText, modifier = Modifier.size(18.dp))
@@ -600,6 +613,18 @@ private fun ReceiptDialog(s: GroupSession, orders: List<OrderEntry>, organizer: 
     var editAmount by remember { mutableStateOf("") }
     var ownerMenu by remember { mutableStateOf<Int?>(null) }
     var photoUri by remember { mutableStateOf<Uri?>(null) }
+    // Already sent: open it as it was, to fix a price or who had what ("Start over" rescans).
+    LaunchedEffect(Unit) {
+        val saved = s.order?.receipt
+        if (receipt == null && s.order?.totalCents != null && saved != null) {
+            val (rebuilt, rebuiltOwners) = saved.rebuilt(orders.map { it.userId to it.lines })
+            if (rebuilt.lines.isNotEmpty()) {
+                receipt = rebuilt
+                owners.clear(); owners.addAll(rebuiltOwners)
+                even = s.order?.splitEvenly == true
+            }
+        }
+    }
 
     val people: List<Pair<String, String>> = remember(orders) {
         val list = orders.map { it.userId to if (it.userId == s.createdBy) "${it.name} (you)" else it.name }.toMutableList()
@@ -743,7 +768,7 @@ private fun ReceiptDialog(s: GroupSession, orders: List<OrderEntry>, organizer: 
                 val unmatched = owners.count { it == null }
                 val problem = when {
                     r.lines.isEmpty() -> "Add the items first"
-                    unmatched > 0 -> "$unmatched item${if (unmatched == 1) "" else "s"} still need a person"
+                    unmatched > 0 -> if (unmatched == 1) "1 item still needs a person" else "$unmatched items still need a person"
                     !r.addsUp -> "The items don’t add up to the total"
                     r.expectedTotal < 0 -> "The total can’t be below zero"
                     else -> null

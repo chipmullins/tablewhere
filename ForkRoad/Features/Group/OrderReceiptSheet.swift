@@ -87,6 +87,7 @@ struct OrderReceiptSheet: View {
         }
         .presentationBackground(Theme.night)
         .interactiveDismissDisabled(phase == .review)
+        .onAppear(perform: reopenSent)
         .fullScreenCover(isPresented: $showScanner) {
             ReceiptScanner(onScan: { images in
                 showScanner = false
@@ -198,6 +199,18 @@ struct OrderReceiptSheet: View {
             let raw = await text()
             start(with: ReceiptParser.parse(raw))
         }
+    }
+
+    /// Already sent: open it as it was (everyone's lines, the shared ones, the
+    /// amounts at the bottom), to fix a price or who had what. "Start over" rescans.
+    private func reopenSent() {
+        guard phase == .choose, session.order?.totalCents != nil, let saved = session.order?.receipt else { return }
+        let (rebuilt, rebuiltOwners) = saved.rebuilt(orders: orders.map { (id: $0.userID, lines: $0.lines) })
+        guard !rebuilt.lines.isEmpty else { return }
+        receipt = rebuilt
+        owners = rebuiltOwners
+        splitEvenly = session.order?.splitEvenly ?? false
+        phase = .review
     }
 
     private func start(with parsed: Receipt) {
@@ -393,7 +406,7 @@ struct OrderReceiptSheet: View {
 
     private var problem: String? {
         if receipt.lines.isEmpty { return "Add the items first" }
-        if unmatched > 0 { return "\(plural(unmatched, "item")) still need a person" }
+        if unmatched > 0 { return unmatched == 1 ? "1 item still needs a person" : "\(unmatched) items still need a person" }
         if !receipt.addsUp { return "The items don’t add up to the total" }
         if receipt.expectedTotal < 0 { return "The total can’t be below zero" }
         return nil

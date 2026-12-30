@@ -1229,21 +1229,26 @@ async function orderSessionChanges(sessionId: string, before: DocumentData, afte
     return;
   }
 
+  const covered = now.covered === true;
+
   if (now.stage === "arrived" && was.stage !== "arrived") {
-    const orders = await ordersOf(sessionId);
+    const orders = covered ? new Map<string, DocumentData>() : await ordersOf(sessionId);
     const note = str(now.arrivedNote);
     for (const uid of ordered) {
       const to = await recipients(sessionId, { only: [uid] });
-      const owe = oweText(orders.get(uid), organizer);
+      const owe = covered ? undefined : oweText(orders.get(uid), organizer);
       const body = [note, owe].filter(Boolean).join(" · ") || `Your order from ${place} is here.`;
       await send(sessionId, to, "Food's here!", body, { collapse: "order-arrived" });
     }
     return;
   }
 
-  // Totals sent before the food came: each person sees their share now.
-  const totalsSent = typeof now.totalCents === "number" && now.totalCents !== was.totalCents;
-  if (totalsSent && now.stage !== "arrived") {
+  // Totals sent (before the food came, or after): each person sees their share.
+  // Not for a covered order (nobody pays anyone back), or when only the
+  // organizer changed something that left everyone's total the same.
+  const totalsSent = typeof now.totalCents === "number"
+    && (now.totalCents !== was.totalCents || JSON.stringify(now.receipt ?? null) !== JSON.stringify(was.receipt ?? null));
+  if (totalsSent && !covered) {
     const orders = await ordersOf(sessionId);
     for (const uid of ordered) {
       const share = orders.get(uid)?.shareCents;

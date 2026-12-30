@@ -29,11 +29,12 @@ extension GroupService {
 
     /// Starts a group order: where from, an optional order-by time, pickup or
     /// delivery, and the organizer's Venmo / Cash App for paying them back.
-    func createOrder(title: String, place: Place, orderBy: Date?, meetTime: Date?, kind: PickupKind,
+    func createOrder(title: String, place: Place, orderBy: Date?, meetTime: Date?, kind: PickupKind, covered: Bool,
                      venmo: String?, cashApp: String?, note: String?, displayName: String) async throws -> GroupSession {
         let order = OrderInfo(kind: kind,
-                              venmo: venmo.flatMap { PayLinks.cleanHandle($0, prefix: "@") },
-                              cashApp: cashApp.flatMap { PayLinks.cleanHandle($0, prefix: "$") })
+                              venmo: covered ? nil : venmo.flatMap { PayLinks.cleanHandle($0, prefix: "@") },
+                              cashApp: covered ? nil : cashApp.flatMap { PayLinks.cleanHandle($0, prefix: "$") },
+                              covered: covered)
         return try await createSession(title: title, mode: .order,
                                        options: [GroupOption(place: place, addedBy: displayName)],
                                        closesInMinutes: nil, displayName: displayName,
@@ -109,11 +110,29 @@ extension GroupService {
                 "shareCents": shares[person] ?? 0
             ], forDocument: ordersRef(sessionID).document(person))
         }
+        let saved = SavedReceipt(receipt: receipt, owners: owners, ordersHeld: withOrders)
         batch.updateData([
             "order.totalCents": receipt.expectedTotal,
-            "order.splitEvenly": splitEvenly
+            "order.splitEvenly": splitEvenly,
+            "order.receipt": Self.savedData(saved)
         ], forDocument: sessionRef(sessionID))
         try await batch.commit()
+    }
+
+    nonisolated static func savedData(_ saved: SavedReceipt) -> [String: Any] {
+        var data: [String: Any] = ["tax": saved.tax, "fees": saved.fees, "tip": saved.tip, "discount": saved.discount,
+                                   "lines": saved.lines.map { line -> [String: Any] in
+                                       var d = lineData(line.line)
+                                       d["owner"] = line.owner
+                                       return d
+                                   }]
+        if let total = saved.total { data["total"] = total }
+        return data
+    }
+
+    /// Organizer: whether everyone splits the bill, or it's covered (the company's paying).
+    func setCovered(sessionID: String, covered: Bool) async throws {
+        try await sessionRef(sessionID).updateData(["order.covered": covered])
     }
 
     nonisolated static func lineData(_ line: ReceiptLine) -> [String: Any] {

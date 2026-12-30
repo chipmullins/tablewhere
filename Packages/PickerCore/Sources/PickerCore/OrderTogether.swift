@@ -34,9 +34,18 @@ public struct OrderInfo: Codable, Hashable, Sendable {
     public var splitEvenly: Bool
     /// The receipt's total, in cents, once it's sent.
     public var totalCents: Int?
+    /// Nobody pays anyone back (the company or the organizer is covering it).
+    public var covered: Bool
+    /// What the organizer last sent, so they can change it later: the amounts at
+    /// the bottom, and the lines that aren't on anyone's order (split with
+    /// everyone, or the organizer's own food when they didn't add an order).
+    public var receipt: SavedReceipt?
 
     public init(stage: OrderStage = .collecting, kind: PickupKind = .pickup, venmo: String? = nil, cashApp: String? = nil,
-                arrivedNote: String? = nil, ordered: [String: Bool] = [:], splitEvenly: Bool = false, totalCents: Int? = nil) {
+                arrivedNote: String? = nil, ordered: [String: Bool] = [:], splitEvenly: Bool = false, totalCents: Int? = nil,
+                covered: Bool = false, receipt: SavedReceipt? = nil) {
+        self.covered = covered
+        self.receipt = receipt
         self.stage = stage
         self.kind = kind
         self.venmo = venmo
@@ -49,7 +58,10 @@ public struct OrderInfo: Codable, Hashable, Sendable {
 
     public var orderedCount: Int { ordered.values.filter { $0 }.count }
 
-    enum CodingKeys: String, CodingKey { case stage, kind, venmo, cashApp, arrivedNote, ordered, splitEvenly, totalCents }
+    /// Everyone pays their share back (not covered).
+    public var splits: Bool { !covered }
+
+    enum CodingKeys: String, CodingKey { case stage, kind, venmo, cashApp, arrivedNote, ordered, splitEvenly, totalCents, covered, receipt }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         stage = (try? c.decodeIfPresent(OrderStage.self, forKey: .stage)) ?? .collecting
@@ -60,6 +72,59 @@ public struct OrderInfo: Codable, Hashable, Sendable {
         ordered = (try? c.decodeIfPresent([String: Bool].self, forKey: .ordered)) ?? [:]
         splitEvenly = (try? c.decodeIfPresent(Bool.self, forKey: .splitEvenly)) ?? false
         totalCents = try? c.decodeIfPresent(Int.self, forKey: .totalCents)
+        covered = (try? c.decodeIfPresent(Bool.self, forKey: .covered)) ?? false
+        receipt = try? c.decodeIfPresent(SavedReceipt.self, forKey: .receipt)
+    }
+}
+
+/// A receipt line and who it went to (`BillSplit.everyone` for split with everyone).
+public struct OwnedLine: Codable, Hashable, Sendable {
+    public var text: String
+    public var cents: Int
+    public var quantity: Int
+    public var isModifier: Bool
+    public var owner: String
+
+    public init(_ line: ReceiptLine, owner: String) {
+        text = line.text; cents = line.cents; quantity = line.quantity; isModifier = line.isModifier; self.owner = owner
+    }
+    public var line: ReceiptLine { ReceiptLine(text: text, cents: cents, quantity: quantity, isModifier: isModifier) }
+}
+
+/// The receipt's bottom and the lines that aren't on anyone's order (OrderInfo.receipt).
+public struct SavedReceipt: Codable, Hashable, Sendable {
+    public var tax: Int
+    public var fees: Int
+    public var tip: Int
+    public var discount: Int
+    public var total: Int?
+    public var lines: [OwnedLine]
+
+    public init(tax: Int = 0, fees: Int = 0, tip: Int = 0, discount: Int = 0, total: Int? = nil, lines: [OwnedLine] = []) {
+        self.tax = tax; self.fees = fees; self.tip = tip; self.discount = discount; self.total = total; self.lines = lines
+    }
+
+    /// What to save after sending: the bottom of the receipt, and the lines no order holds.
+    public init(receipt: Receipt, owners: [String?], ordersHeld: Set<String>) {
+        self.init(tax: receipt.tax, fees: receipt.fees, tip: receipt.tip, discount: receipt.discount, total: receipt.total,
+                  lines: receipt.lines.indices.compactMap { i in
+                      guard let owner = owners.indices.contains(i) ? owners[i] : nil, !ordersHeld.contains(owner) else { return nil }
+                      return OwnedLine(receipt.lines[i], owner: owner)
+                  }.prefix(40).map { $0 })
+    }
+
+    /// The receipt as it was sent, back together: each order's lines (in the
+    /// order given) then the others, with who each line went to.
+    public func rebuilt(orders: [(id: String, lines: [ReceiptLine])]) -> (receipt: Receipt, owners: [String?]) {
+        var lines: [ReceiptLine] = []
+        var owners: [String?] = []
+        for order in orders {
+            lines += order.lines
+            owners += order.lines.map { _ in order.id }
+        }
+        lines += self.lines.map(\.line)
+        owners += self.lines.map(\.owner)
+        return (Receipt(lines: lines, tax: tax, fees: fees, tip: tip, discount: discount, total: total), owners)
     }
 }
 

@@ -91,11 +91,11 @@ struct OrderView: View {
                     placeCard(session)
                     StageCard(session: session, count: orderCount(session), now: now)
                     if live.isOwner {
-                        if session.orderStage != .collecting { totalsCard(session) }
+                        if session.orderStage != .collecting && session.order?.splits != false { totalsCard(session) }
                         ordersSection(session)
                         if session.takesOrders(now: now) { waitingSection(session) }
                     } else {
-                        if let myOrder, myOrder.shareCents != nil, session.order?.totalCents != nil {
+                        if let myOrder, myOrder.shareCents != nil, session.order?.totalCents != nil, session.order?.splits != false {
                             OweCard(session: session, order: myOrder, organizer: organizerName(session)) { paid in
                                 markPaid(userID: myOrder.userID, paid: paid)
                             }
@@ -195,7 +195,8 @@ struct OrderView: View {
                     MonogramTile(name: place.name, category: place.category, size: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(place.name).font(Theme.body(17, .semibold)).foregroundStyle(Theme.text).lineLimit(2)
-                        Text("\(place.category) · \(session.order?.kind.label ?? "Pickup")")
+                        Text([place.category, session.order?.kind.label ?? "Pickup",
+                              session.order?.covered == true ? "It’s covered" : nil].compactMap { $0 }.joined(separator: " · "))
                             .font(Theme.body(13)).foregroundStyle(Theme.muted)
                     }
                     Spacer(minLength: 0)
@@ -426,7 +427,7 @@ struct OrderView: View {
     }
 
     private func orderRow(_ order: OrderEntry, session: GroupSession) -> some View {
-        let showsPaid = session.order?.totalCents != nil && order.userID != session.createdBy
+        let showsPaid = session.order?.totalCents != nil && session.order?.splits != false && order.userID != session.createdBy
         return HStack(alignment: .top, spacing: 12) {
             PersonDot(name: order.name, size: 36)
             VStack(alignment: .leading, spacing: 3) {
@@ -541,14 +542,21 @@ struct OrderView: View {
                     bigButton(orders.orders.isEmpty ? "Place the order anyway" : "I placed the order", "checkmark.seal.fill",
                               enabled: true) { confirmPlace = true }
                 case .placed:
-                    HStack(spacing: 10) {
-                        bigButton(session.order?.totalCents == nil ? "Scan receipt" : "Receipt", "doc.text.viewfinder",
-                                  enabled: !orders.orders.isEmpty, filled: session.order?.totalCents == nil) { showReceipt = true }
-                        bigButton("Food’s here", "bell.fill", enabled: true,
-                                  filled: session.order?.totalCents != nil) { showArrived = true }
+                    if session.order?.splits == false {
+                        bigButton("Food’s here", "bell.fill", enabled: true) { showArrived = true }
+                    } else {
+                        HStack(spacing: 10) {
+                            bigButton(session.order?.totalCents == nil ? "Scan receipt" : "Receipt", "doc.text.viewfinder",
+                                      enabled: !orders.orders.isEmpty, filled: session.order?.totalCents == nil) { showReceipt = true }
+                            bigButton("Food’s here", "bell.fill", enabled: true,
+                                      filled: session.order?.totalCents != nil) { showArrived = true }
+                        }
                     }
                 case .arrived:
-                    EmptyView()
+                    // Prices can still go in after the food's here (and be changed).
+                    if session.order?.splits != false && session.order?.totalCents == nil && !orders.orders.isEmpty {
+                        bigButton("Add prices from the receipt", "doc.text.viewfinder", enabled: true) { showReceipt = true }
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -578,6 +586,13 @@ struct OrderView: View {
                 Menu {
                     if live.isOwner && session.orderStage == .placed && session.order?.totalCents == nil {
                         Button("Back to taking orders", systemImage: "arrow.uturn.backward") { confirmReopen = true }
+                    }
+                    if live.isOwner {
+                        if session.order?.covered == true {
+                            Button("Split the cost instead", systemImage: "person.2") { setCovered(false) }
+                        } else {
+                            Button("It’s covered (no split)", systemImage: "gift") { setCovered(true) }
+                        }
                     }
                     if live.isOwner {
                         Button("End order for everyone", systemImage: "xmark.circle", role: .destructive) { confirmEnd = true }
@@ -632,6 +647,15 @@ struct OrderView: View {
                 try await GroupService.shared.foodIsHere(sessionID: live.sessionID, note: note)
                 commitTaps += 1
                 arrivedNote = ""
+            } catch { errorMessage = GroupService.message(for: error) }
+        }
+    }
+
+    private func setCovered(_ covered: Bool) {
+        Task {
+            do {
+                try await GroupService.shared.setCovered(sessionID: live.sessionID, covered: covered)
+                commitTaps += 1
             } catch { errorMessage = GroupService.message(for: error) }
         }
     }
@@ -741,8 +765,10 @@ struct OrderView: View {
                     Button("Tell everyone") { view.foodIsHere() }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text(view.live.session?.order?.totalCents == nil
-                         ? "Everyone who ordered gets a notification. Scan the receipt first if you want them to see what they owe."
+                    Text(view.live.session?.order?.covered == true
+                         ? "Everyone who ordered gets a notification."
+                         : view.live.session?.order?.totalCents == nil
+                         ? "Everyone who ordered gets a notification. You can add prices from the receipt after, and they’ll see what they owe."
                          : "Everyone who ordered gets a notification with what they owe.")
                 }
                 .sheet(isPresented: Binding(get: { view.showNamePrompt }, set: { view.showNamePrompt = $0 }),

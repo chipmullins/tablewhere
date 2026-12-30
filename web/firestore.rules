@@ -103,7 +103,15 @@ service cloud.firestore {
         return data.get('mode', '') != 'order' || (
           data.options.size() == 1
           && data.get('order', null) is map
-          && data.order.keys().hasOnly(['stage', 'kind', 'venmo', 'cashApp', 'arrivedNote', 'ordered', 'splitEvenly', 'totalCents'])
+          && data.order.keys().hasOnly(['stage', 'kind', 'venmo', 'cashApp', 'arrivedNote', 'ordered', 'splitEvenly', 'totalCents',
+                                        'covered', 'receipt'])
+          && data.order.get('covered', false) is bool
+          // What was last sent, so the organizer can change it: the bottom of the
+          // receipt and the lines no one's order holds.
+          && (data.order.get('receipt', null) == null || (data.order.receipt is map
+              && data.order.receipt.keys().hasOnly(['tax', 'fees', 'tip', 'discount', 'total', 'lines'])
+              && data.order.receipt.get('lines', []) is list
+              && data.order.receipt.get('lines', []).size() <= 40))
           && data.order.get('stage', '') in ['collecting', 'placed', 'arrived']
           && data.order.get('kind', 'pickup') in ['pickup', 'delivery']
           && (data.order.get('venmo', null) == null || (data.order.venmo is string && data.order.venmo.size() <= 30))

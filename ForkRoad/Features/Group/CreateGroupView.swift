@@ -72,6 +72,8 @@ struct CreateGroupView: View {
     @State private var hasOrderBy = true
     @State private var orderBy = Date().addingTimeInterval(45 * 60)
     @State private var pickupKind: PickupKind = .pickup
+    /// Nobody pays anyone back (the company's covering it).
+    @State private var orderCovered = false
     @AppStorage("orderVenmo") private var venmoHandle = ""
     @AppStorage("orderCashApp") private var cashAppHandle = ""
 
@@ -251,6 +253,19 @@ struct CreateGroupView: View {
                      : "Friends can add orders until you place it.")
             }
             Section {
+                Picker("Who’s paying?", selection: $orderCovered) {
+                    Text("Split it").tag(false)
+                    Text("It’s covered").tag(true)
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Who’s paying?")
+            } footer: {
+                Text(orderCovered
+                     ? "Nobody pays anyone back, like when the company’s buying. You can change this later."
+                     : "Everyone pays back their share once you scan the receipt. You can change this later.")
+            }
+            if !orderCovered { Section {
                 HStack {
                     Text("Venmo").foregroundStyle(Theme.text)
                     TextField("@username", text: $venmoHandle)
@@ -265,7 +280,6 @@ struct CreateGroupView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
-                TextField("Note (optional)", text: $note, axis: .vertical)
             } header: {
                 Text("Getting paid back")
             } footer: {
@@ -276,13 +290,17 @@ struct CreateGroupView: View {
                 } else {
                     Text("Optional. Once you scan the receipt, friends see what they owe with a button to pay you.")
                 }
+            } }
+            Section {
+                TextField("Note (optional)", text: $note, axis: .vertical)
             }
         }
         .listRowBackground(Theme.surface)
     }
 
     private var badHandle: Bool {
-        (!venmoHandle.isEmpty && PayLinks.cleanHandle(venmoHandle, prefix: "@") == nil)
+        guard !orderCovered else { return false }
+        return (!venmoHandle.isEmpty && PayLinks.cleanHandle(venmoHandle, prefix: "@") == nil)
             || (!cashAppHandle.isEmpty && PayLinks.cleanHandle(cashAppHandle, prefix: "$") == nil)
     }
 
@@ -599,7 +617,8 @@ struct CreateGroupView: View {
             do {
                 let session = try await GroupService.shared.createOrder(
                     title: groupTitle, place: place, orderBy: hasOrderBy ? orderBy : nil, meetTime: nil,
-                    kind: pickupKind, venmo: venmoHandle, cashApp: cashAppHandle, note: note, displayName: displayName)
+                    kind: pickupKind, covered: orderCovered, venmo: venmoHandle, cashApp: cashAppHandle,
+                    note: note, displayName: displayName)
                 // Share the link first; onCreated runs when the sheet closes.
                 sessionBeingShared = session
                 createdPlan = session
