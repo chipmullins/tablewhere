@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
@@ -107,12 +109,13 @@ fun OnboardingScreen(model: AppViewModel) {
         }
         Spacer(Modifier.height(24.dp))
         AnimatedContent(step, Modifier.weight(1f), label = "tour") { s ->
-            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            // Scrolls when a page is taller than a small phone (or with large text).
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 when (s) {
-                    0 -> Page("Let’s eat", "Spin when you can’t decide where to eat out, or what to cook in. Then pick with friends.") { SpinMock() }
+                    0 -> Page("Let’s eat", "Spin when you can’t decide where to eat out, or what to cook in. Filter by cuisine, diet, or local spots only, and turn on bars if you want them.") { SpinMock() }
                     1 -> Page("Keep your places", "Find what’s around, then save it: favorites you love, places to try, meals you make at home, and a blacklist the spin always skips.") { ListsMock() }
-                    2 -> Page("Then make it a plan", "Send it to the group chat. No app needed: they vote or add a pick in any browser. You see “3 of 6 picks in,” and hear when everyone’s in.") { GroupMock() }
-                    3 -> Page("Find food near you", "It picks from places near you. Tablewhere uses your location only to search, and it stays on this phone.") {
+                    2 -> Page("Plan it with friends", "Send a link to the group chat. No app needed: friends can vote, add a pick, put in an order, or claim a potluck dish in any browser. Then see who’s coming and when to leave.") { GroupMock() }
+                    3 -> Page("Find food near you", "Tablewhere uses your location to find places around you and work out when to leave for group plans. Searches go to Apple Maps. If you tap On my way, your group sees when you’ll arrive, never where you are.") {
                         Big(Icons.Rounded.LocationOn)
                     }
                     4 -> Page("Know when it’s decided", "Get a ping when friends vote, when it’s decided, and when it’s time to leave.") { Big(Icons.Rounded.Notifications) }
