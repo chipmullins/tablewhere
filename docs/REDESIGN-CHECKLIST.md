@@ -6,8 +6,10 @@ I ticked an item only after it was in the new layout on the `redesign` branch,
 and noted where it lives now. Nothing ships unticked.
 
 ## How to revert
-- Nothing to undo while it's only on `redesign`: `main` is untouched. Build from `main` or `pre-redesign`.
-- If it was merged and you want it gone: `git checkout main && git reset --hard pre-redesign` then force push, or just build from `pre-redesign`.
+- The redesign is on `main` (merged Dec 30, 2026). New work goes on `redesign` first, then moves to `main`.
+- To see the old app, build from `pre-redesign`. Nothing on `main` has to change.
+- To put `main` back to the old app: `git checkout main && git reset --hard pre-redesign`, then force push. This also drops everything added since, including Android, potlucks and Order together, so keep `redesign` as the copy of that work.
+- To undo only the Dec 30 merge, reset `main` to `8d66af8` instead.
 
 ## Status
 Everything is carried over and ticked. A code review found eight behavior issues, all fixed in "Review fixes". The first device test found the lobby's bottom button sitting under the floating tab bar, because a NavigationStack doesn't pass its inset to pushed screens. Each screen now keeps itself clear of the tab bar, and the lobby's bottom bar sits above it.
