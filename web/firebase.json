@@ -9,6 +9,10 @@
     ],
     "rewrites": [
       {
+        "source": "/fsq/v1/chains.json",
+        "destination": "/big-chains.json"
+      },
+      {
         "source": "/v/**",
         "destination": "/plan.html"
       },

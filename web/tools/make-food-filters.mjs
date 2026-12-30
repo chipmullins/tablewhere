@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const core = join(root, "Packages/PickerCore/Sources/PickerCore");
 const out = join(root, "web/public/food-filters.js");
+const chainsOut = join(root, "web/public/big-chains.json");
 const ktOut = join(root, "android/core/src/main/kotlin/com/chipmullins/tablewhere/core/FoodFilterLists.kt");
 
 const read = (file) => readFileSync(join(core, file), "utf8")
@@ -98,6 +99,19 @@ ${rules}
     )
 }
 `;
+}
+
+/**
+ * The built-in chains as a chains.json. firebase.json serves it at
+ * /fsq/v1/chains.json until tools/fsq publishes the full list, for 1.5 apps,
+ * which only have fast food built in. 1.5 doesn't skip a leading "The" or
+ * accents, so those spellings are listed too.
+ */
+export function generateBigChains() {
+  const data = lists();
+  const names = [...new Set([...data.fastFoodChains, ...data.sweetsChains, ...data.sitDownChains])];
+  const all = [...names, ...names.filter((n) => !n.startsWith("the ")).map((n) => `the ${n}`), "fogo de chão"];
+  return JSON.stringify({ v: 1, names: all.sort() }) + "\n";
 }
 
 export function generate() {
@@ -189,10 +203,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.error("android FoodFilterLists.kt is out of date. Run: node web/tools/make-food-filters.mjs");
       process.exit(1);
     }
+    if (readFileSync(chainsOut, "utf8") !== generateBigChains()) {
+      console.error("web/public/big-chains.json is out of date. Run: node web/tools/make-food-filters.mjs");
+      process.exit(1);
+    }
     console.log("food-filters.js and FoodFilterLists.kt match the Swift lists.");
   } else {
     writeFileSync(out, text);
     writeFileSync(ktOut, kotlin);
+    writeFileSync(chainsOut, generateBigChains());
     console.log("Wrote web/public/food-filters.js and android/core/.../FoodFilterLists.kt");
+    console.log("Wrote web/public/big-chains.json");
   }
 }
