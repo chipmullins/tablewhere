@@ -29,16 +29,20 @@ function fail(message, canRetry = false) {
   show("error");
 }
 
-// Same palette as the app's monogram tiles, chosen by a stable hash of the name.
-const TILES = [
-  ["#3A2914", "#FFB23F"], ["#3A1A1A", "#FF8A7A"], ["#3A1620", "#FF7A93"],
-  ["#1D2A1A", "#9BE08A"], ["#332A10", "#FFD25E"], ["#2A2233", "#D7B8FF"], ["#1B2433", "#8FB4FF"]
-];
-function tileColors(name) {
+// Which of the app's 7 monogram tile colors a name gets (a stable hash, same as
+// the app). The colors for light and dark are in app.css.
+function tileTone(name) {
   let h = 0;
   for (const ch of name) h = ((h * 31) + ch.codePointAt(0)) & 0x7fffffff;
-  return TILES[h % TILES.length];
+  return String(h % 7);
 }
+
+const isLight = () => document.documentElement.dataset.theme === "light";
+const mapScheme = (mk) => (isLight() ? mk.Map.ColorSchemes.Light : mk.Map.ColorSchemes.Dark);
+// Maps already on screen follow the sun/moon button too.
+window.addEventListener("themechange", () => {
+  for (const map of [winnerMap, pickMap]) if (map) map.colorScheme = mapScheme(window.mapkit);
+});
 
 function formatCode(code) {
   return code && code.length === 6 ? `${code.slice(0, 3)}·${code.slice(3)}` : code || "";
@@ -745,11 +749,9 @@ function renderVote() {
 
     const row = document.createElement("div");
     row.className = "row";
-    const [bg, ink] = tileColors(option.name);
     const tile = document.createElement("div");
     tile.className = "tile";
-    tile.style.background = bg;
-    tile.style.color = ink;
+    tile.dataset.tone = tileTone(option.name);
     tile.textContent = option.name.charAt(0).toUpperCase();
     const text = document.createElement("div");
     const nameEl = document.createElement("div");
@@ -843,11 +845,9 @@ function renderSpin() {
     card.setAttribute("role", "listitem");
     const row = document.createElement("div");
     row.className = "row";
-    const [bg, ink] = tileColors(option.name);
     const tile = document.createElement("div");
     tile.className = "tile";
-    tile.style.background = bg;
-    tile.style.color = ink;
+    tile.dataset.tone = tileTone(option.name);
     tile.textContent = option.name.charAt(0).toUpperCase();
     const text = document.createElement("div");
     const nameEl = document.createElement("div");
@@ -925,7 +925,7 @@ async function showWinnerMap(winner) {
   if (!winnerMap) {
     winnerMap = new mk.Map(box, {
       region,
-      colorScheme: mk.Map.ColorSchemes.Dark,
+      colorScheme: mapScheme(mk),
       isZoomEnabled: false,
       isScrollEnabled: false,
       isRotationEnabled: false,
@@ -1089,7 +1089,7 @@ async function openPlaceCard() {
     $("place-card-title").textContent = "From Apple Maps";
     setCardAction(null);
     if (typeof dialog.showModal === "function") dialog.showModal(); else dialog.setAttribute("open", "");
-    placeDetail = showPlaceDetail(mk, $("place-card-body"), applePlace, { dark: true });
+    placeDetail = showPlaceDetail(mk, $("place-card-body"), applePlace, { dark: !isLight() });
     btn.disabled = false;
     btn.textContent = PLACE_CARD_LABEL;
   } catch {
@@ -1169,7 +1169,7 @@ async function openPlaceCardFor(option, action) {
     if (seq !== cardSeq || !dialog.open) return;   // closed, or another card opened
     if (!applePlace || !ready) { body.replaceChildren(basicCard(option, applePlace ? "" : "Apple Maps doesn’t have more about this place.")); return; }
     body.replaceChildren();
-    placeDetail = showPlaceDetail(mk, body, applePlace, { dark: true });
+    placeDetail = showPlaceDetail(mk, body, applePlace, { dark: !isLight() });
   } catch {
     if (seq === cardSeq && dialog.open) body.replaceChildren(basicCard(option));
   }
@@ -1571,11 +1571,9 @@ function renderBreakdown(winnerId) {
   for (const { o, n } of options) {
     const item = document.createElement("div");
     item.className = "item" + (o.id === winnerId ? " won" : "");
-    const [bg, ink] = tileColors(o.name);
     const tile = document.createElement("div");
     tile.className = "tile";
-    tile.style.background = bg;
-    tile.style.color = ink;
+    tile.dataset.tone = tileTone(o.name);
     tile.textContent = o.name.charAt(0).toUpperCase();
     const text = document.createElement("div");
     const name = document.createElement("div");
@@ -2130,7 +2128,7 @@ function showPickMap(mk, center) {
   if (!pickMap) {
     pickMap = new mk.Map(box, {
       region,
-      colorScheme: mk.Map.ColorSchemes.Dark,
+      colorScheme: mapScheme(mk),
       isRotationEnabled: false,
       showsCompass: mk.FeatureVisibility.Hidden,
       showsMapTypeControl: false,
@@ -2291,11 +2289,9 @@ async function renderResults(places, query, loading = false) {
     main.className = "result-main";
     main.setAttribute("aria-label", `${option.name}: see details`);
 
-    const [bg, ink] = tileColors(option.name);
     const tile = document.createElement("div");
     tile.className = "tile";
-    tile.style.background = bg;
-    tile.style.color = ink;
+    tile.dataset.tone = tileTone(option.name);
     tile.textContent = option.name.charAt(0).toUpperCase();
     const text = document.createElement("div");
     const name = document.createElement("div");
@@ -3809,6 +3805,8 @@ function renderOrder() {
   steps.forEach((id, i) => {
     $(id).className = i < at || (stage === "arrived" && i === 2) ? "done" : i === at ? "now" : "";
   });
+  $("od-l1").classList.toggle("filled", at >= 1);
+  $("od-l2").classList.toggle("filled", at >= 2);
   const count = Object.values(orderInfo().ordered || {}).filter((v) => v === true).length;
   let line;
   if (stage === "collecting") {
