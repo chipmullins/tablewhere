@@ -85,6 +85,48 @@ class OrderTogetherTests {
         assertFalse(r.addsUp)
     }
 
+    @Test fun foodThatSoundsLikeAPayment() {
+        val r = ReceiptParser.parse("Cashew Chicken 13.50\nTri Tip Sandwich 14.00\nBag of Chips 2.00\nDelivery Special Pizza 9.00\nKick Off Platter 20.00\nTax 1.00\nTotal 59.50")
+        assertEquals(listOf(1350L, 1400L, 200L, 900L, 2000L), r.lines.map { it.cents })
+        assertEquals(listOf(100L, 0L, 0L, 0L, 5950L), listOf(r.tax, r.tip, r.fees, r.discount, r.total))
+    }
+
+    @Test fun realPaymentLinesStillSkipped() {
+        val r = ReceiptParser.parse("Burger 10.00\nTax 0.60\nTotal 10.60\nCash 20.00\nVISA1234 10.60\nChange 9.40")
+        assertEquals(listOf(1000L), r.lines.map { it.cents })
+        assertEquals(listOf(60L, 0L, 0L, 0L, 1060L), listOf(r.tax, r.tip, r.fees, r.discount, r.total))
+    }
+
+    @Test fun bagFeeAndDiscountBetweenItems() {
+        val r = ReceiptParser.parse("Paper Bag 0.10\nBurger 10.00\n20% off 2.00\nFries 3.00\nTotal 11.10")
+        assertEquals(listOf(1000L, 300L), r.lines.map { it.cents })
+        assertEquals(listOf(0L, 0L, 10L, 200L, 1110L), listOf(r.tax, r.tip, r.fees, r.discount, r.total))
+    }
+
+    @Test fun suggestedTipsArentAdded() {
+        val r = ReceiptParser.parse("Burger 10.00\nTax 0.60\nTotal 10.60\n18% Tip 1.80\n20% Tip 2.00\n22% Tip 2.20")
+        assertEquals(listOf(1000L), r.lines.map { it.cents })
+        assertEquals(listOf(60L, 0L, 0L, 0L, 1060L), listOf(r.tax, r.tip, r.fees, r.discount, r.total))
+    }
+
+    @Test fun onePercentageTipCounts() {
+        val r = ReceiptParser.parse("Burger 10.00\nGratuity (18%) 1.80\nTotal 11.80")
+        assertEquals(listOf(1000L), r.lines.map { it.cents })
+        assertEquals(listOf(0L, 180L, 0L, 0L, 1180L), listOf(r.tax, r.tip, r.fees, r.discount, r.total))
+    }
+
+    @Test fun totalAfterTheTip() {
+        val r = ReceiptParser.parse("Burger 10.00\nTotal before tax 10.00\nTax 0.60\nTotal 10.60\nTip 2.00\nTotal 12.60")
+        assertEquals(listOf(1000L), r.lines.map { it.cents })
+        assertEquals(listOf(60L, 200L, 0L, 0L, 1260L), listOf(r.tax, r.tip, r.fees, r.discount, r.total))
+    }
+
+    @Test fun thousands() {
+        val r = ReceiptParser.parse("Catering 1,150.00\nTax 69.00\nTotal $1,219.00")
+        assertEquals(listOf(115000L), r.lines.map { it.cents })
+        assertEquals(listOf(6900L, 0L, 0L, 0L, 121900L), listOf(r.tax, r.tip, r.fees, r.discount, r.total))
+    }
+
     @Test fun shorthandFits() {
         assertTrue(ReceiptMatcher.fits("chkn", "chicken"))
         assertTrue(ReceiptMatcher.fits("brto", "burrito"))

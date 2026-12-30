@@ -236,20 +236,36 @@ public struct Receipt: Hashable, Sendable {
 /// Reads receipt text (from the camera, a screenshot or an order email) into
 /// lines and amounts. See Kotlin `ReceiptParser` for the rules; keep them in step.
 public enum ReceiptParser {
-    private static let skip = ["visa", "mastercard", "amex", "discover card", "debit", "credit", "card #", "change due", "change",
-                               "cash", "tendered", "auth", "approval", "approved", "payment", "paid", "acct", "account", "ref #", "transaction"]
+    // Whole words, so "Cashew Chicken" isn't read as cash.
+    private static let skip = ["visa", "mastercard", "amex", "discover card", "debit", "credit", "credits", "card #", "change due", "change",
+                               "cash", "cashier", "tendered", "auth", "authorization", "authorized", "approval", "approved", "payment", "payments", "paid",
+                               "acct", "account", "ref #", "transaction"]
     private static let modifierStart = ["+", "add ", "extra ", "no ", "sub ", "w/ ", "with ", "side of ", "- ", "* ", "~ "]
 
     private enum Kind { case subtotal, tax, tip, fee, discount, total }
 
-    private static func kind(of label: String) -> Kind? {
+    // Above the subtotal, "tip", "bag" and the like only count when the whole line
+    // is made of these words, so "Tri Tip Sandwich" and "Bag of Chips" stay food.
+    private static let tipWords: Set<String> = ["tip", "tips", "gratuity", "driver", "dasher", "courier", "shopper", "server", "staff", "crew", "team", "kitchen", "delivery", "service",
+                               "auto", "automatic", "added", "add", "additional", "optional", "your", "my", "for", "the", "to", "of", "party", "large", "group", "amount", "total"]
+    private static let feeWords: Set<String> = ["delivery", "service", "bag", "bags", "small", "order", "charge", "charges", "paper", "plastic", "reusable", "carryout", "carry",
+                               "out", "takeout", "to", "go", "express", "priority", "standard"]
+
+    private static func kind(of label: String, cents: Int, inSummary: Bool) -> Kind? {
         let l = label.lowercased()
         func has(_ pattern: String) -> Bool { l.range(of: pattern, options: .regularExpression) != nil }
+        func only(_ words: Set<String>) -> Bool {
+            inSummary || l.split { !("a"..."z").contains($0) }.allSatisfy { words.contains(String($0)) }
+        }
         if has(#"\bsub\s*-?\s*total\b"#) { return .subtotal }
+        if has(#"\btotal\b.*\b(before|without|excl\w*|pre)\b.*\btax|\bpre-?\s?tax\b.*\btotal\b"#) { return .subtotal }
+        if has(#"\btotal\b.*\b(incl\w*|with|after)\b.*\btax"#) { return .total }
         if has(#"\b(tax|taxes|sales tax|hst|gst|vat)\b"#) { return .tax }
-        if has(#"\b(tip|tips|gratuity)\b"#) { return .tip }
-        if has(#"\b(discount|promo|coupon|savings|off)\b"#) { return .discount }
-        if has(#"\b(fee|fees|delivery|service|bag|bags|small order|surcharge)\b"#) { return .fee }
+        if has(#"\b(tip|tips|gratuity)\b"#), only(tipWords) { return .tip }
+        if has(#"\b(discount|promo|coupon|savings)\b"#) { return .discount }
+        if has(#"\boff\b"#), inSummary || cents < 0 || has(#"\d\s*%?\s*off\b"#) { return .discount }
+        if has(#"\b(fee|fees|surcharge)\b"#) { return .fee }
+        if has(#"\b(delivery|service|bag|bags|small order)\b"#), only(feeWords) { return .fee }
         if has(#"\b(total|amount due|balance due|grand total|order total)\b"#) { return .total }
         return nil
     }
@@ -257,8 +273,10 @@ public enum ReceiptParser {
     public static func parse(_ text: String) -> Receipt {
         var receipt = Receipt()
         var inSummary = false
+        var tips: [(cents: Int, percent: Bool)] = []
+        var totals: [Int] = []
         // A price at the end, maybe with a tax flag after it ("10.75 T").
-        let price = #"(-?)\$?\s?(\d{1,4}[.,]\d{2})\s*(?:[A-Z]{1,2})?\s*$"#
+        let price = #"(-?)\$?\s?(\d{1,3}(?:[.,]\d{3}){1,2}[.,]\d{2}|\d{1,5}[.,]\d{2})\s*(?:[A-Z]{1,2})?\s*$"#
         let qtyPattern = #"^(\d{1,2})\s*(?:x|×|@)?\s+(?=\D)"#
         for raw in text.components(separatedBy: .newlines) {
             if raw.trimmingCharacters(in: .whitespaces).isEmpty { continue }
@@ -268,19 +286,22 @@ public enum ReceiptParser {
             var label = match.map { String(line[..<$0.range.lowerBound]) } ?? line
             label = label.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: ".: "))
             let lower = label.lowercased()
-            if skip.contains(where: { lower.hasPrefix($0) || lower == $0.trimmingCharacters(in: .whitespaces) }) { continue }
-            let kind = kind(of: label)
-            guard let match, let amount = match.groups[1], var cents = Money.parse(amount) else { continue }
+            if skip.contains(where: { word in
+                lower.hasPrefix(word) && !(lower.dropFirst(word.count).first.map { ("a"..."z").contains($0) } ?? false)
+            }) { continue }
+            // Always two decimals, so the digits are the cents ("1,150.00").
+            guard let match, let amount = match.groups[1], var cents = Int(amount.filter(\.isNumber)) else { continue }
             if match.groups[0] == "-" { cents = -cents }
-            if let kind {
-                inSummary = true
+            if let kind = kind(of: label, cents: cents, inSummary: inSummary) {
+                // A bag fee or a discount can sit between items; these end them.
+                if kind == .subtotal || kind == .tax || kind == .total { inSummary = true }
                 switch kind {
                 case .subtotal: receipt.subtotal = cents
                 case .tax: receipt.tax += cents
-                case .tip: receipt.tip += cents
+                case .tip: if !lower.contains("suggest") { tips.append((cents, label.contains("%"))) }
                 case .fee: receipt.fees += cents
                 case .discount: receipt.discount += abs(cents)
-                case .total: if receipt.total == nil { receipt.total = cents }
+                case .total: totals.append(cents)
                 }
                 continue
             }
@@ -295,6 +316,11 @@ public enum ReceiptParser {
             let quantity = qty.flatMap { $0.groups[0] }.flatMap { Int($0) }.map { min(max($0, 1), 99) } ?? 1
             receipt.lines.append(ReceiptLine(text: name, cents: cents, quantity: quantity, isModifier: isModifier))
         }
+        // "18% … 20% … 22%" is a list of suggestions, not three tips.
+        let suggested = tips.filter(\.percent).count > 1
+        receipt.tip = tips.filter { !(suggested && $0.percent) }.reduce(0) { $0 + $1.cents }
+        // Some print one total before the tip and one after: take the one that fits.
+        receipt.total = totals.first { $0 == receipt.expectedTotal } ?? totals.first
         return receipt
     }
 }

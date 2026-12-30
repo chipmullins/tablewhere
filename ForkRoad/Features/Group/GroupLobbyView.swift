@@ -911,6 +911,8 @@ struct GroupLobbyView: View {
               session.status == .open, live.isOwner else { return }
         let wait = closesAt.timeIntervalSinceNow
         if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+        // Opened after time ran out: the votes arrive a moment after the plan does.
+        while !live.canPickWinner, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
         guard !Task.isCancelled, let current = live.session, current.status == .open else { return }
         if current.mode == .spin { heldByThisView = true }
         _ = try? await GroupService.shared.decide(session: current, votes: live.votes, ruledOut: live.ruledOutIDs,

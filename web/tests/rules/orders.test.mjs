@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
-import { doc, setDoc, updateDoc, getDoc, getDocs, collection, deleteField, Timestamp } from "firebase/firestore";
+import { doc, setDoc, updateDoc, getDoc, getDocs, deleteDoc, collection, deleteField, Timestamp } from "firebase/firestore";
 
 const env = await initializeTestEnvironment({
   projectId: "tablewhere-rules-test",
@@ -87,6 +87,27 @@ await check("only the organizer marks it covered or saves the receipt", async ()
     "order.totalCents": 2400, "order.receipt": { tax: 0, fees: 0, tip: 300, discount: 0, lines: [] } }));
   await assertFails(updateDoc(doc(as("chip"), "sessions/s1"), { "order.receipt": { secret: 1 } }));
 });
+
+// Every step the 1.5 apps take, in order: they list orders even when there can't be any.
+for (const mode of ["vote", "spin", "plan", "potluck", "order"]) {
+  await check(`the organizer can end a ${mode} group for everyone`, async () => {
+    const { order, ...rest } = session({ mode });
+    await seed(mode === "order" ? { ...rest, order } : rest);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const at = (path, data) => setDoc(doc(ctx.firestore(), `sessions/s1/${path}`), data);
+      await at("members/chip", { name: "Chip" });
+      await at("members/sam", { name: "Sam" });
+      if (mode === "vote") await at("votes/sam", { voterID: "sam", optionID: "p1" });
+      if (mode === "order") await at("orders/sam", sam);
+    });
+    await assertFails(getDocs(collection(as("sam"), "sessions/s1/orders")));
+    for (const name of ["votes", "rsvps", "eta", "items", "orders", "members"]) {
+      const found = await assertSucceeds(getDocs(collection(as("chip"), `sessions/s1/${name}`)));
+      for (const d of found.docs) await assertSucceeds(deleteDoc(d.ref));
+    }
+    await assertSucceeds(deleteDoc(doc(as("chip"), "sessions/s1")));
+  });
+}
 
 await env.cleanup();
 assert.ok(passed > 0);
