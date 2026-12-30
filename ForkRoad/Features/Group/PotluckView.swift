@@ -867,7 +867,10 @@ struct PotluckView: View {
             Button("Edit name", systemImage: "pencil") { startRename(item) }
             Button(item.isCategory ? "Change how many" : "Let several people bring one",
                    systemImage: "person.3") { spotsItem = item }
-            Button("Not needed anymore", systemImage: "minus.circle") { notNeededItem = item }
+            // A category comes off whole (with its spots), so it's Remove only, like Android and the web.
+            if !item.isCategory {
+                Button("Not needed anymore", systemImage: "minus.circle") { notNeededItem = item }
+            }
             Button("Remove from the list", systemImage: "trash", role: .destructive) { remove(item) }
         } label: {
             Image(systemName: "ellipsis")
