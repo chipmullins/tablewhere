@@ -75,6 +75,8 @@ export function gridIndex(places, cellDegrees = 0.005) {
     cells.get(k).push(p);
   }
   return {
+    /** Every place's name, for checking a misspelling (name-search.js). */
+    get names() { return places.map((p) => p.name); },
     near(lat, lon) {
       const r = Math.floor(lat / cellDegrees), c = Math.floor(lon / cellDegrees);
       const out = [];
