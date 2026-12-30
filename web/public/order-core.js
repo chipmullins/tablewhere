@@ -42,19 +42,33 @@ export const expectedTotal = (r) => itemsCents(r) + extrasCents(r);
 /** The receipt's total, if it printed one, matches what was read. */
 export const addsUp = (r) => r.total === null || r.total === undefined || r.total === expectedTotal(r);
 
-const PRICE = /(-?)\$?\s?(\d{1,4}[.,]\d{2})\s*(?:[A-Z]{1,2})?\s*$/;
+const PRICE = /(-?)\$?\s?(\d{1,3}(?:[.,]\d{3}){1,2}[.,]\d{2}|\d{1,5}[.,]\d{2})\s*(?:[A-Z]{1,2})?\s*$/;
 const QTY = /^(\d{1,2})\s*(?:x|×|@)?\s+(?=\D)/i;
-const SKIP = ["visa", "mastercard", "amex", "discover card", "debit", "credit", "card #", "change due", "change",
-  "cash", "tendered", "auth", "approval", "approved", "payment", "paid", "acct", "account", "ref #", "transaction"];
+// Whole words, so "Cashew Chicken" isn't read as cash.
+const SKIP = ["visa", "mastercard", "amex", "discover card", "debit", "credit", "credits", "card #", "change due", "change",
+  "cash", "cashier", "tendered", "auth", "authorization", "authorized", "approval", "approved", "payment", "payments", "paid",
+  "acct", "account", "ref #", "transaction"];
 const MODIFIER_START = ["+", "add ", "extra ", "no ", "sub ", "w/ ", "with ", "side of ", "- ", "* ", "~ "];
 
-function kindOf(label) {
+// Above the subtotal, "tip", "bag" and the like only count when the whole line
+// is made of these words, so "Tri Tip Sandwich" and "Bag of Chips" stay food.
+const TIP_WORDS = new Set(["tip", "tips", "gratuity", "driver", "dasher", "courier", "shopper", "server", "staff", "crew", "team", "kitchen", "delivery", "service",
+  "auto", "automatic", "added", "add", "additional", "optional", "your", "my", "for", "the", "to", "of", "party", "large", "group", "amount", "total"]);
+const FEE_WORDS = new Set(["delivery", "service", "bag", "bags", "small", "order", "charge", "charges", "paper", "plastic", "reusable", "carryout", "carry",
+  "out", "takeout", "to", "go", "express", "priority", "standard"]);
+
+function kindOf(label, cents, inSummary) {
   const l = label.toLowerCase();
+  const only = (set) => inSummary || (l.match(/[a-z]+/g) || []).every((w) => set.has(w));
   if (/\bsub\s*-?\s*total\b/.test(l)) return "subtotal";
+  if (/\btotal\b.*\b(before|without|excl\w*|pre)\b.*\btax|\bpre-?\s?tax\b.*\btotal\b/.test(l)) return "subtotal";
+  if (/\btotal\b.*\b(incl\w*|with|after)\b.*\btax/.test(l)) return "total";
   if (/\b(tax|taxes|sales tax|hst|gst|vat)\b/.test(l)) return "tax";
-  if (/\b(tip|tips|gratuity)\b/.test(l)) return "tip";
-  if (/\b(discount|promo|coupon|savings|off)\b/.test(l)) return "discount";
-  if (/\b(fee|fees|delivery|service|bag|bags|small order|surcharge)\b/.test(l)) return "fee";
+  if (/\b(tip|tips|gratuity)\b/.test(l) && only(TIP_WORDS)) return "tip";
+  if (/\b(discount|promo|coupon|savings)\b/.test(l)) return "discount";
+  if (/\boff\b/.test(l) && (inSummary || cents < 0 || /\d\s*%?\s*off\b/.test(l))) return "discount";
+  if (/\b(fee|fees|surcharge)\b/.test(l)) return "fee";
+  if (/\b(delivery|service|bag|bags|small order)\b/.test(l) && only(FEE_WORDS)) return "fee";
   if (/\b(total|amount due|balance due|grand total|order total)\b/.test(l)) return "total";
   return null;
 }
@@ -68,7 +82,8 @@ const trimStartChars = (s, chars) => { let b = 0; while (b < s.length && chars.i
  */
 export function parseReceipt(text) {
   const lines = [];
-  let subtotal = null, tax = 0, fees = 0, tip = 0, discount = 0, total = null;
+  let subtotal = null, tax = 0, fees = 0, discount = 0;
+  const tips = [], totals = [];
   let inSummary = false;
   for (const raw of String(text ?? "").split(/\r?\n/)) {
     if (!raw.trim()) continue;
@@ -77,20 +92,20 @@ export function parseReceipt(text) {
     const pm = ln.match(PRICE);
     const label = trimEndChars((pm ? ln.slice(0, pm.index) : ln).trim(), ".: ").trim();
     const lower = label.toLowerCase();
-    if (SKIP.some((s) => lower.startsWith(s) || lower === s.trim())) continue;
-    const kind = kindOf(label);
+    if (SKIP.some((s) => lower.startsWith(s) && !/[a-z]/.test(lower[s.length] || ""))) continue;
     if (!pm) continue;
-    let cents = parseMoney(pm[2]);
-    if (cents === null) continue;
+    let cents = Number(pm[2].replace(/\D/g, ""));   // always two decimals
     if (pm[1] === "-") cents = -cents;
+    const kind = kindOf(label, cents, inSummary);
     if (kind) {
-      inSummary = true;
+      // A bag fee or a discount can sit between items; these end them.
+      if (kind === "subtotal" || kind === "tax" || kind === "total") inSummary = true;
       if (kind === "subtotal") subtotal = cents;
       else if (kind === "tax") tax += cents;
-      else if (kind === "tip") tip += cents;
+      else if (kind === "tip") { if (!lower.includes("suggest")) tips.push({ cents, percent: label.includes("%") }); }
       else if (kind === "fee") fees += cents;
       else if (kind === "discount") discount += Math.abs(cents);
-      else if (kind === "total" && total === null) total = cents;
+      else if (kind === "total") totals.push(cents);
       continue;
     }
     if (inSummary || !label) continue;
@@ -102,7 +117,13 @@ export function parseReceipt(text) {
     const quantity = qty ? Math.min(Math.max(Number(qty[1]), 1), 99) : 1;
     lines.push(line(name, cents, quantity, isModifier));
   }
-  return receipt({ lines, subtotal, tax, fees, tip, discount, total });
+  // "18% … 20% … 22%" is a list of suggestions, not three tips.
+  const suggested = tips.filter((t) => t.percent).length > 1;
+  const tip = tips.reduce((a, t) => a + (suggested && t.percent ? 0 : t.cents), 0);
+  const r = receipt({ lines, subtotal, tax, fees, tip, discount });
+  // Some print one total before the tip and one after: take the one that fits.
+  r.total = totals.find((t) => t === expectedTotal(r)) ?? totals[0] ?? null;
+  return r;
 }
 
 /** Lowercase, "&" → "and", no apostrophes, other punctuation → spaces (Text.normalize). */

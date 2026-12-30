@@ -142,9 +142,11 @@ class OnMyWayService : Service() {
         jobs[sessionId]?.cancel()
         jobs[sessionId] = scope.launch {
             val location = LocationProvider.get(this@OnMyWayService)
-            // Until you arrive, or 45 minutes after the meet time.
-            while (isActive && System.currentTimeMillis() < meet + 45 * 60_000) {
-                delay(60_000)
+            // Until you arrive, or 30 minutes after the meet time (same as iOS, and what the privacy policy says).
+            val stopAt = meet + 30 * 60_000
+            while (isActive && System.currentTimeMillis() < stopAt) {
+                delay(minOf(60_000L, maxOf(0L, stopAt - System.currentTimeMillis())))
+                if (System.currentTimeMillis() >= stopAt) break
                 // Driving: a location under 30 s old, and up to 15 s for a new one.
                 val here = location.current(maxAgeMs = 30_000, timeoutMs = 15_000) ?: continue
                 if (Geo.meters(here.first, here.second, lat, lon) <= OnMyWay.ARRIVAL_METERS) {

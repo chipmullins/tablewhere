@@ -100,19 +100,19 @@ struct OnboardingView: View {
             )
         case .spin:
             stepPage(art: AnyView(TourSpinMock()), title: "Tap to spin",
-                     text: "It picks from places near you. Switch to eating in to spin your own home meals, and use filters for a cuisine, a diet, or no fast food.",
+                     text: "It picks from places near you. Switch to eating in to spin your own home meals, and use filters for a cuisine, a diet, no fast food, or local spots only. Bars stay out unless you turn them on.",
                      primary: ("Next", next))
         case .lists:
             stepPage(art: AnyView(TourListsMock()), title: "Keep your places",
                      text: "Find what’s around, then save it: favorites you love, places to try, meals you make at home, and a blacklist the spin always skips.",
                      primary: ("Next", next))
         case .groupWays:
-            stepPage(art: AnyView(TourGroupWaysMock()), title: "Four ways to decide together",
-                     text: "Vote on a few places, spin everyone’s picks, let the wheel surprise you, or just pick and send the plan.",
+            stepPage(art: AnyView(TourGroupWaysMock()), title: "Six ways to plan together",
+                     text: "Vote on a place, spin for one, or just pick it yourself. You can also order together or plan a potluck.",
                      primary: ("Next", next))
         case .groupJoin:
             stepPage(art: AnyView(TourJoinMock()), title: "Friends join from a link",
-                     text: "Send it to the group chat. No app needed: they vote or add a pick in any browser. You see “3 of 6 picks in,” and hear when everyone’s in.",
+                     text: "Send it to the group chat. No app needed: they can vote, add a pick, put in an order, or claim a potluck dish in any browser. You’ll hear when everyone’s picks are in.",
                      primary: ("Next", next))
         case .plans:
             stepPage(art: AnyView(TourPlanMock()), title: "Then make it a plan",

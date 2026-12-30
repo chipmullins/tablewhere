@@ -206,30 +206,83 @@ struct MapKitPlaceSearch: PlaceSearching {
         return merged
     }
 
+    /// How close the second look for a craving is.
+    private static let closeUpMeters = 3 * Place.metersPerMile
+    /// Apple's lists stop at about 25, so one this long is probably cut short.
+    private static let fullList = 20
+    /// How far around the center a misspelling looks for restaurant names.
+    private static let spellingMeters = 10 * Place.metersPerMile
+
+    /// The name you typed comes first (`NameSearch`). A craving ("tacos") also
+    /// gets a search close by, since one wide search can skip the nearest
+    /// ones. When nothing found is what you typed, it's searched once more
+    /// with the spelling of a restaurant around here, and those go on top.
     func search(text: String,
                 near center: CLLocationCoordinate2D,
                 radiusMeters: Double) async throws -> [Place] {
-        // A name search shouldn't miss a place just outside the circle,
-        // so results aren't trimmed to the radius (MapKit still favors the area).
-        let region = MKCoordinateRegion(center: center,
-                                        latitudinalMeters: radiusMeters * 2,
-                                        longitudinalMeters: radiusMeters * 2)
-        let job = Job(query: text, region: region, cuisine: .all, diet: .none, trim: false)
+        let wide = try await mainTextSearch(text, near: center, radiusMeters: radiusMeters)
+        try Task.checkCancellation()
+        var found = wide
+        if radiusMeters > Self.closeUpMeters * 1.3, NameSearch.isCraving(text) || wide.count >= Self.fullList {
+            let close = await extraTextSearch(text, near: center, spanMeters: Self.closeUpMeters)
+            found = Self.merge([wide, close])
+        }
+        found = NameSearch.rank(NameSearch.dropFarOff(found), query: text)
+        if NameSearch.needsSpelling(found, query: text) {
+            try Task.checkCancellation()
+            let better = await respelled(text, near: center, radiusMeters: radiusMeters)
+            let ids = Set(better.map(\.id))
+            found = better + found.filter { !ids.contains($0.id) }
+        }
+        try Task.checkCancellation()
+        return LabelMemory.shared.apply(await Self.foursquareLabels(found))
+    }
+
+    /// A name search shouldn't miss a place just outside the circle, so
+    /// results aren't trimmed to the radius (MapKit still favors the area).
+    private static func textJob(_ text: String, near center: CLLocationCoordinate2D, spanMeters: Double) -> Job {
+        Job(query: text,
+            region: MKCoordinateRegion(center: center, latitudinalMeters: spanMeters * 2, longitudinalMeters: spanMeters * 2),
+            cuisine: .all, diet: .none, trim: false)
+    }
+
+    private func mainTextSearch(_ text: String, near center: CLLocationCoordinate2D, radiusMeters: Double) async throws -> [Place] {
+        let job = Self.textJob(text, near: center, spanMeters: radiusMeters)
         // Wait for room under Apple's per-minute limit instead of firing a
         // search MapKit will refuse.
         await SearchCache.shared.waitForSlot()
         do {
-            return LabelMemory.shared.apply(await Self.foursquareLabels(try await run(job, center: center, radiusMeters: radiusMeters)))
+            return try await run(job, center: center, radiusMeters: radiusMeters)
         } catch let error as NSError where error.domain == MKErrorDomain && error.code == Int(MKError.loadingThrottled.rawValue) {
             // Throttled anyway (other searches got there first): one more try in a few seconds.
             try await Task.sleep(for: .seconds(4))
             await SearchCache.shared.waitForSlot()
             do {
-                return LabelMemory.shared.apply(await Self.foursquareLabels(try await run(job, center: center, radiusMeters: radiusMeters)))
+                return try await run(job, center: center, radiusMeters: radiusMeters)
             } catch let again as NSError where again.domain == MKErrorDomain && again.code == Int(MKError.loadingThrottled.rawValue) {
                 throw SearchBusyError()
             }
         }
+    }
+
+    /// A search that only adds to what's there: skipped when there's no room
+    /// under Apple's limit, and empty if it fails.
+    private func extraTextSearch(_ text: String, near center: CLLocationCoordinate2D, spanMeters: Double) async -> [Place] {
+        guard await SearchCache.shared.reserve(1, minimum: 0) == 1 else { return [] }
+        let job = Self.textJob(text, near: center, spanMeters: spanMeters)
+        return (try? await run(job, center: center, radiusMeters: spanMeters)) ?? []
+    }
+
+    /// What Apple has for the right spelling of `text`, or nothing. Names come
+    /// from the Foursquare tiles around here, then the chains; Apple still has
+    /// to have the place nearby, so a closed one never shows.
+    private func respelled(_ text: String, near center: CLLocationCoordinate2D, radiusMeters: Double) async -> [Place] {
+        let tiles = Task { await CuisineTiles.shared.near(center, radiusMeters: Self.spellingMeters) }
+        let local = await CuisineTiles.value(of: tiles, waitingAtMost: 2.5).grid?.names ?? []
+        guard let fix = NameSearch.respell(text, names: local + FastFood.chains + Chains.names.sorted()) else { return [] }
+        let places = await extraTextSearch(fix.query, near: center, spanMeters: radiusMeters)
+            .filter { $0.distanceMiles <= 25 && (!fix.isName || NameSearch.matches($0.name, query: fix.query)) }
+        return NameSearch.rank(places, query: fix.query)
     }
 
     // MARK: Pieces

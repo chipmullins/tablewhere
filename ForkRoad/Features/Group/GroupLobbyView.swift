@@ -30,7 +30,6 @@ struct GroupLobbyView: View {
     @State private var isWorking = false
     @State private var showTimePicker = false
     @State private var noteDraft = ""
-    @State private var removing: GroupOption?
     /// Bumped when a vote's timer runs out, so the screen switches to "closed".
     @State private var timeUpTick = 0
     @State private var reveal: GroupOption?
@@ -140,6 +139,17 @@ struct GroupLobbyView: View {
                         Image(systemName: "ellipsis.circle")
                     }
                     .accessibilityLabel("Group options")
+                    // On the menu, not the screen: iOS 26 points the card at whatever it's attached to.
+                    .confirmationDialog("End this group plan?", isPresented: $confirmEnd, titleVisibility: .visible) {
+                        Button("End for everyone", role: .destructive) { endGroup() }
+                    } message: {
+                        Text("Votes and the join code are deleted, and everyone’s told it has ended.")
+                    }
+                    .confirmationDialog("Leave this group plan?", isPresented: $confirmLeave, titleVisibility: .visible) {
+                        Button("Leave", role: .destructive) { leaveGroup() }
+                    } message: {
+                        Text("Your vote is removed. You can rejoin with the code.")
+                    }
                 }
             }
         }
@@ -152,22 +162,8 @@ struct GroupLobbyView: View {
         Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
     }
 
-    private var removingBinding: Binding<Bool> {
-        Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })
-    }
-
     private func withDialogs<V: View>(_ view: V) -> some View {
         view
-        .confirmationDialog("End this group plan?", isPresented: $confirmEnd, titleVisibility: .visible) {
-            Button("End for everyone", role: .destructive) { endGroup() }
-        } message: {
-            Text("Votes and the join code are deleted, and everyone’s told it has ended.")
-        }
-        .confirmationDialog("Leave this group plan?", isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("Leave", role: .destructive) { leaveGroup() }
-        } message: {
-            Text("Your vote is removed. You can rejoin with the code.")
-        }
         .confirmationDialog(lockInWarning.title, isPresented: $confirmLockIn, titleVisibility: .visible) {
             if let session = live.session {
                 Button(session.mode == .vote ? "Lock it in anyway" : "Spin anyway") { lockIn(session) }
@@ -193,13 +189,6 @@ struct GroupLobbyView: View {
             } }
         }
         .sheet(item: $browserURL) { SafariView(url: $0).ignoresSafeArea() }
-        .confirmationDialog("Remove \(removing?.name ?? "this place")?",
-                            isPresented: removingBinding,
-                            titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { removePlace() }
-        } message: {
-            Text("Its votes are cleared, and whoever added it can add a different place.")
-        }
     }
 
     private func namePromptDismissed() {
@@ -416,7 +405,7 @@ struct GroupLobbyView: View {
         if live.isOwner {
             OwnerGroupTools(session: session,
                             nudge: Nudge.text(session: session, members: live.members, votes: live.votes),
-                            onRemove: { removing = $0 })
+                            onRemove: { removePlace($0) })
         }
 
         if session.mode == .vote {
@@ -886,9 +875,8 @@ struct GroupLobbyView: View {
         }
     }
 
-    private func removePlace() {
-        guard let option = removing, let session = live.session else { return }
-        removing = nil
+    private func removePlace(_ option: GroupOption) {
+        guard let session = live.session else { return }
         removeTaps += 1
         Task {
             do { try await GroupService.shared.removeOption(option.id, from: session) }
@@ -911,6 +899,8 @@ struct GroupLobbyView: View {
               session.status == .open, live.isOwner else { return }
         let wait = closesAt.timeIntervalSinceNow
         if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+        // Opened after time ran out: the votes arrive a moment after the plan does.
+        while !live.canPickWinner, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
         guard !Task.isCancelled, let current = live.session, current.status == .open else { return }
         if current.mode == .spin { heldByThisView = true }
         _ = try? await GroupService.shared.decide(session: current, votes: live.votes, ruledOut: live.ruledOutIDs,

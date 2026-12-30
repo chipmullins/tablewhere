@@ -418,7 +418,6 @@ struct MessageVoteView: View {
     @State private var confirmEnd = false
     @State private var confirmLeave = false
     @State private var confirmLockIn = false
-    @State private var removing: GroupOption?
     /// Bumped when a vote's timer runs out, so the view switches to "closed".
     @State private var timeUpTick = 0
     /// Bumped after posting a bubble, so "Post the plan" hides right away.
@@ -503,6 +502,17 @@ struct MessageVoteView: View {
                         }
                         .font(Theme.body(13, .semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        // On the button, not the screen: iOS 26 points the card at whatever it's attached to.
+                        .confirmationDialog("End this group plan?", isPresented: $confirmEnd, titleVisibility: .visible) {
+                            Button("End for everyone", role: .destructive) { end() }
+                        } message: {
+                            Text("Votes and the join code are deleted, and everyone’s told it has ended.")
+                        }
+                        .confirmationDialog("Leave this group plan?", isPresented: $confirmLeave, titleVisibility: .visible) {
+                            Button("Leave", role: .destructive) { leave() }
+                        } message: {
+                            Text("Your vote is removed. You can rejoin anytime by voting again.")
+                        }
                     }
                     if let errorMessage {
                         Text(errorMessage).font(Theme.body(13)).foregroundStyle(Theme.danger)
@@ -699,7 +709,7 @@ struct MessageVoteView: View {
             OwnerGroupTools(session: session,
                             nudge: Nudge.text(session: session, members: live.members, votes: live.votes),
                             sendNudge: { state.insertText($0) },
-                            onRemove: { removing = $0 })
+                            onRemove: { removePlace($0) })
         }
         if live.isOwner {
             Button {
@@ -780,19 +790,8 @@ struct MessageVoteView: View {
         return "\(count) · \(line)"
     }
 
-    private var removingBinding: Binding<Bool> {
-        Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })
-    }
-
     private func withDialogs<V: View>(_ view: V) -> some View {
         view
-        .confirmationDialog("Remove \(removing?.name ?? "this place")?",
-                            isPresented: removingBinding,
-                            titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { removePlace() }
-        } message: {
-            Text("Its votes are cleared, and whoever added it can add a different place.")
-        }
         .sheet(isPresented: $showAdd) {
             if let session = live.session {
                 MessageAddPlaceView(session: session, groupBlockedHashes: live.groupBlockedHashes) { option, swapped in
@@ -801,16 +800,6 @@ struct MessageVoteView: View {
                                          isVote: session.mode == .vote)
                 }
             }
-        }
-        .confirmationDialog("End this group plan?", isPresented: $confirmEnd, titleVisibility: .visible) {
-            Button("End for everyone", role: .destructive) { end() }
-        } message: {
-            Text("Votes and the join code are deleted, and everyone’s told it has ended.")
-        }
-        .confirmationDialog("Leave this group plan?", isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("Leave", role: .destructive) { leave() }
-        } message: {
-            Text("Your vote is removed. You can rejoin anytime by voting again.")
         }
         .confirmationDialog(lockInWarning.title, isPresented: $confirmLockIn, titleVisibility: .visible) {
             if let session = live.session {
@@ -927,6 +916,8 @@ struct MessageVoteView: View {
               session.status == .open, live.isOwner else { return }
         let wait = closesAt.timeIntervalSinceNow
         if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+        // Opened after time ran out: the votes arrive a moment after the plan does.
+        while !live.canPickWinner, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
         guard !Task.isCancelled, let current = live.session, current.status == .open else { return }
         // Like Lock in: the creator is here, and sends it with the time and note.
         _ = try? await GroupService.shared.decide(session: current, votes: live.votes, ruledOut: live.ruledOutIDs,
@@ -934,9 +925,8 @@ struct MessageVoteView: View {
         state.expand()
     }
 
-    private func removePlace() {
-        guard let option = removing, let session = live.session else { return }
-        removing = nil
+    private func removePlace(_ option: GroupOption) {
+        guard let session = live.session else { return }
         removeTaps += 1
         Task {
             do { try await GroupService.shared.removeOption(option.id, from: session) }

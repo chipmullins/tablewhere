@@ -41,6 +41,41 @@ test("tax flags and lowercase", () => {
   assert.equal(O.itemsCents(r), 1275); assert.equal(r.tax, 77); assert.ok(O.addsUp(r));
 });
 test("doesn't add up", () => { assert.ok(!O.addsUp(O.parseReceipt("BURGER 10.00\nTOTAL 12.00"))); });
+test("food that sounds like a payment", () => {
+  const r = O.parseReceipt("Cashew Chicken 13.50\nTri Tip Sandwich 14.00\nBag of Chips 2.00\nDelivery Special Pizza 9.00\nKick Off Platter 20.00\nTax 1.00\nTotal 59.50");
+  assert.deepEqual(r.lines.map((l) => l.cents), [1350, 1400, 200, 900, 2000]);
+  assert.deepEqual([r.tax, r.tip, r.fees, r.discount, r.total], [100, 0, 0, 0, 5950]); assert.ok(O.addsUp(r));
+});
+test("real payment lines still skipped", () => {
+  const r = O.parseReceipt("Burger 10.00\nTax 0.60\nTotal 10.60\nCash 20.00\nVISA1234 10.60\nChange 9.40");
+  assert.deepEqual(r.lines.map((l) => l.cents), [1000]);
+  assert.deepEqual([r.tax, r.tip, r.fees, r.discount, r.total], [60, 0, 0, 0, 1060]); assert.ok(O.addsUp(r));
+});
+test("bag fee and discount between items", () => {
+  const r = O.parseReceipt("Paper Bag 0.10\nBurger 10.00\n20% off 2.00\nFries 3.00\nTotal 11.10");
+  assert.deepEqual(r.lines.map((l) => l.cents), [1000, 300]);
+  assert.deepEqual([r.tax, r.tip, r.fees, r.discount, r.total], [0, 0, 10, 200, 1110]); assert.ok(O.addsUp(r));
+});
+test("suggested tips aren't added", () => {
+  const r = O.parseReceipt("Burger 10.00\nTax 0.60\nTotal 10.60\n18% Tip 1.80\n20% Tip 2.00\n22% Tip 2.20");
+  assert.deepEqual(r.lines.map((l) => l.cents), [1000]);
+  assert.deepEqual([r.tax, r.tip, r.fees, r.discount, r.total], [60, 0, 0, 0, 1060]); assert.ok(O.addsUp(r));
+});
+test("one percentage tip counts", () => {
+  const r = O.parseReceipt("Burger 10.00\nGratuity (18%) 1.80\nTotal 11.80");
+  assert.deepEqual(r.lines.map((l) => l.cents), [1000]);
+  assert.deepEqual([r.tax, r.tip, r.fees, r.discount, r.total], [0, 180, 0, 0, 1180]); assert.ok(O.addsUp(r));
+});
+test("total after the tip", () => {
+  const r = O.parseReceipt("Burger 10.00\nTotal before tax 10.00\nTax 0.60\nTotal 10.60\nTip 2.00\nTotal 12.60");
+  assert.deepEqual(r.lines.map((l) => l.cents), [1000]);
+  assert.deepEqual([r.tax, r.tip, r.fees, r.discount, r.total], [60, 200, 0, 0, 1260]); assert.ok(O.addsUp(r));
+});
+test("thousands", () => {
+  const r = O.parseReceipt("Catering 1,150.00\nTax 69.00\nTotal $1,219.00");
+  assert.deepEqual(r.lines.map((l) => l.cents), [115000]);
+  assert.deepEqual([r.tax, r.tip, r.fees, r.discount, r.total], [6900, 0, 0, 0, 121900]); assert.ok(O.addsUp(r));
+});
 test("shorthand fits", () => {
   for (const [a, b] of [["chkn", "chicken"], ["brto", "burrito"], ["bwl", "bowl"], ["veg", "veggie"], ["stk", "steak"]]) assert.ok(O.fits(a, b), a);
   assert.ok(!O.fits("taco", "tamale")); assert.ok(!O.fits("bwl", "bagel"));

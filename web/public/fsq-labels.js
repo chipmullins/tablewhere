@@ -6,7 +6,7 @@
 //
 // Tiles are fetched once per visit and only where the index says they exist,
 // so outside the covered area this costs one small request and does nothing.
-import { tilesFor, bestMatch, gridIndex, relabel, FAST_FOOD } from "./fsq-match.js?v=4";
+import { tilesFor, bestMatch, gridIndex, relabel, FAST_FOOD } from "./fsq-match.js?v=5";
 import { chainKey, isBuiltInChain } from "./food-filters.js?v=48";
 
 // Its own site first; then the copy on this site (until that one exists).
@@ -55,6 +55,15 @@ export async function foursquareNear(lat, lon, radiusM) {
   if (!keys.length) return null;
   const places = (await Promise.all(keys.map((k) => loadTile(k, idx.labels)))).flat();
   return places.length ? gridIndex(places) : null;
+}
+
+/**
+ * Restaurant names to check a misspelling against (name-search.js `respell`):
+ * the ones around a point first, then the chains.
+ */
+export async function namesNear(lat, lon, radiusM) {
+  const [lookup] = await Promise.all([foursquareNear(lat, lon, radiusM), loadChains()]);
+  return [...new Set(lookup ? lookup.names : [])].sort().concat([...chainNames].sort());
 }
 
 /** Relabels `places` ({ name, latitude, longitude, category }) in place. Returns how many changed. */

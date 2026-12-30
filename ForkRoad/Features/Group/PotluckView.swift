@@ -867,7 +867,10 @@ struct PotluckView: View {
             Button("Edit name", systemImage: "pencil") { startRename(item) }
             Button(item.isCategory ? "Change how many" : "Let several people bring one",
                    systemImage: "person.3") { spotsItem = item }
-            Button("Not needed anymore", systemImage: "minus.circle") { notNeededItem = item }
+            // A category comes off whole (with its spots), so it's Remove only, like Android and the web.
+            if !item.isCategory {
+                Button("Not needed anymore", systemImage: "minus.circle") { notNeededItem = item }
+            }
             Button("Remove from the list", systemImage: "trash", role: .destructive) { remove(item) }
         } label: {
             Image(systemName: "ellipsis")
@@ -877,6 +880,16 @@ struct PotluckView: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Options for \(item.name)")
+        // On this dish's menu, so the choices open from it.
+        .confirmationDialog("How many people bring \(item.name)?",
+                            isPresented: Binding(get: { spotsItem?.id == item.id }, set: { if !$0 { spotsItem = nil } }),
+                            titleVisibility: .visible) {
+            ForEach([1, 2, 3, 4, 5, 6, 8, 10], id: \.self) { count in
+                Button(count == 1 ? "Just one" : "\(count) people") { setSpots(item, to: count) }
+            }
+        } message: {
+            Text("With more than one, each person takes a spot and says what they’re bringing, like “Desserts × 3”.")
+        }
     }
 
     // MARK: Toolbar and bottom bar
@@ -904,6 +917,17 @@ struct PotluckView: View {
                     Image(systemName: "ellipsis.circle")
                 }
                 .accessibilityLabel("Potluck options")
+                // On the menu, not the screen: iOS 26 points the card at whatever it's attached to.
+                .confirmationDialog("End this potluck?", isPresented: $confirmEnd, titleVisibility: .visible) {
+                    Button("End for everyone", role: .destructive) { endPotluck() }
+                } message: {
+                    Text("The list and the join code are deleted for everyone.")
+                }
+                .confirmationDialog("Leave this potluck?", isPresented: $confirmLeave, titleVisibility: .visible) {
+                    Button("Leave", role: .destructive) { leavePotluck() }
+                } message: {
+                    Text("What you’re bringing goes back on the list. You can rejoin with the code.")
+                }
             }
         }
     }
@@ -1250,17 +1274,6 @@ struct PotluckView: View {
                 } message: {
                     Text(spotMessage)
                 }
-                .confirmationDialog(view.spotsItem.map { "How many people bring \($0.name)?" } ?? "",
-                                    isPresented: Binding(get: { view.spotsItem != nil }, set: { if !$0 { view.spotsItem = nil } }),
-                                    titleVisibility: .visible) {
-                    if let item = view.spotsItem {
-                        ForEach([1, 2, 3, 4, 5, 6, 8, 10], id: \.self) { count in
-                            Button(count == 1 ? "Just one" : "\(count) people") { view.setSpots(item, to: count) }
-                        }
-                    }
-                } message: {
-                    Text("With more than one, each person takes a spot and says what they’re bringing, like “Desserts × 3”.")
-                }
                 .sheet(item: Binding(get: { view.personalLink.map(LinkBox.init) }, set: { if $0 == nil { view.personalLink = nil } })) { box in
                     PersonalLinkSheet(url: box.url)
                 }
@@ -1272,20 +1285,6 @@ struct PotluckView: View {
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text("Everyone in the potluck can claim it.")
-                }
-                .confirmationDialog("End this potluck?", isPresented: Binding(get: { view.confirmEnd },
-                                                                                set: { view.confirmEnd = $0 }),
-                                    titleVisibility: .visible) {
-                    Button("End for everyone", role: .destructive) { view.endPotluck() }
-                } message: {
-                    Text("The list and the join code are deleted for everyone.")
-                }
-                .confirmationDialog("Leave this potluck?", isPresented: Binding(get: { view.confirmLeave },
-                                                                                  set: { view.confirmLeave = $0 }),
-                                    titleVisibility: .visible) {
-                    Button("Leave", role: .destructive) { view.leavePotluck() }
-                } message: {
-                    Text("What you’re bringing goes back on the list. You can rejoin with the code.")
                 }
                 .sheet(isPresented: Binding(get: { view.showNamePrompt }, set: { view.showNamePrompt = $0 }),
                        onDismiss: { view.namePromptDismissed() }) {

@@ -4,8 +4,11 @@ import android.content.Context
 import com.chipmullins.tablewhere.core.CuisineFilter
 import com.chipmullins.tablewhere.core.CuisineLabel
 import com.chipmullins.tablewhere.core.DietFilter
+import com.chipmullins.tablewhere.core.FastFood
+import com.chipmullins.tablewhere.core.NameSearch
 import com.chipmullins.tablewhere.core.NotARestaurant
 import com.chipmullins.tablewhere.core.Bars
+import com.chipmullins.tablewhere.core.Chains
 import com.chipmullins.tablewhere.core.Place
 import com.chipmullins.tablewhere.data.Geo
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.IOException
@@ -101,11 +105,37 @@ class PlaceSearch(private val context: Context) {
         return merged
     }
 
-    /** Free text ("Sora Ramen", "tacos") around a point; not trimmed to the radius. */
+    /**
+     * Free text ("Sora Ramen", "tacos") around a point; not trimmed to the radius.
+     * The name you typed comes first (NameSearch). A craving also gets a search
+     * close by, since one wide search can skip the nearest ones. When nothing
+     * found is what you typed, it's searched once more with the spelling of a
+     * restaurant around here, and those go on top.
+     */
     suspend fun text(text: String, lat: Double, lon: Double, radiusMeters: Double): List<Place> {
-        val job = Job(text, lat, lon, radiusMeters * 2, radiusMeters * 2, trim = false)
+        val wide = mainText(text, lat, lon, radiusMeters)
+        var found = wide
+        if (radiusMeters > CLOSE_UP_METERS * 1.3 && (NameSearch.isCraving(text) || wide.size >= FULL_LIST)) {
+            found = merge(listOf(wide, extraText(text, lat, lon, CLOSE_UP_METERS)))
+        }
+        found = NameSearch.rank(NameSearch.dropFarOff(found), text)
+        if (NameSearch.needsSpelling(found, text)) {
+            val better = respelled(text, lat, lon, radiusMeters)
+            val ids = better.map { it.id }.toSet()
+            found = better + found.filter { it.id !in ids }
+        }
+        // Foursquare cuisines (CuisineTiles); the tiles are usually already loaded by the nearby search.
+        val grid = withTimeoutOrNull(2_500) { CuisineTiles.around(found) }
+        return labels.apply(CuisineTiles.apply(found, grid))
+    }
+
+    private fun textJob(text: String, lat: Double, lon: Double, span: Double) =
+        Job(text, lat, lon, span * 2, span * 2, trim = false)
+
+    private suspend fun mainText(text: String, lat: Double, lon: Double, radiusMeters: Double): List<Place> {
+        val job = textJob(text, lat, lon, radiusMeters)
         SearchCache.waitForSlot()
-        val found = try {
+        return try {
             run(job, lat, lon, radiusMeters)
         } catch (busy: SearchBusyError) {
             // Throttled anyway: one more try in a few seconds, then say so.
@@ -113,10 +143,29 @@ class PlaceSearch(private val context: Context) {
             SearchCache.waitForSlot()
             run(job, lat, lon, radiusMeters)
         }
-        // Foursquare cuisines (CuisineTiles); the tiles are usually already loaded by the nearby search.
-        val kept = dropFarOff(found)
-        val grid = withTimeoutOrNull(2_500) { CuisineTiles.around(kept) }
-        return labels.apply(CuisineTiles.apply(kept, grid))
+    }
+
+    /** A search that only adds to what's there: skipped when there's no room under the limit, empty if it fails. */
+    private suspend fun extraText(text: String, lat: Double, lon: Double, span: Double): List<Place> {
+        if (SearchCache.reserve(1, minimum = 0) < 1) return emptyList()
+        val places = runCatching { run(textJob(text, lat, lon, span), lat, lon, span) }.getOrDefault(emptyList())
+        coroutineContext.ensureActive()   // typing on cancels this search; don't go on without it
+        return places
+    }
+
+    /**
+     * What Apple has for the right spelling of [text], or nothing. Names come
+     * from the Foursquare tiles around here, then the chains; Apple still has
+     * to have the place nearby, so a closed one never shows.
+     */
+    private suspend fun respelled(text: String, lat: Double, lon: Double, radiusMeters: Double): List<Place> {
+        val local = withTimeoutOrNull(2_500) { CuisineTiles.near(lat, lon, SPELLING_METERS) }?.names ?: emptyList()
+        val fix = withContext(Dispatchers.Default) {
+            NameSearch.respell(text, local + FastFood.chains + Chains.names.sorted())
+        } ?: return emptyList()
+        val places = extraText(fix.query, lat, lon, radiusMeters)
+            .filter { it.distanceMiles <= 25 && (!fix.isName || NameSearch.matches(it.name, fix.query)) }
+        return NameSearch.rank(places, fix.query)
     }
 
     private suspend fun run(job: Job, cLat: Double, cLon: Double, radiusMeters: Double): List<Place> {
@@ -151,6 +200,13 @@ class PlaceSearch(private val context: Context) {
         )
 
         private val GENERIC = setOf("Restaurant")
+
+        /** How close the second look for a craving is. */
+        private const val CLOSE_UP_METERS = 3 * Place.METERS_PER_MILE
+        /** Apple's lists stop at about 25, so one this long is probably cut short. */
+        private const val FULL_LIST = 20
+        /** How far around the center a misspelling looks for restaurant names. */
+        private const val SPELLING_METERS = 10 * Place.METERS_PER_MILE
 
         /** The whole circle first, then smaller boxes: none under 3 mi, 2×2 to 8 mi, 3×3 beyond (minus the middle). */
         fun boxes(lat: Double, lon: Double, radiusMeters: Double): List<Job> {
@@ -207,15 +263,6 @@ class PlaceSearch(private val context: Context) {
                 }
             }
             return byId.values.sortedBy { it.distanceMeters }
-        }
-
-        /**
-         * Drops places over 40 mi when any are within 25 mi (part of the Dec 2
-         * fix: an open search can wander to another city).
-         */
-        fun dropFarOff(places: List<Place>): List<Place> {
-            val near = places.any { it.distanceMiles <= 25 }
-            return if (near) places.filter { it.distanceMiles <= 40 } else places
         }
     }
 }

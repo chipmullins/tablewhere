@@ -6,7 +6,7 @@ import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/1
 import { getFirestore, doc, getDoc, setDoc, serverTimestamp, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { inputDate, inputTime } from "./meet-label.js?v=1";
 import { guessCuisine } from "./food-filters.js?v=48";
-import { cleanHandle } from "./order-core.js?v=1";
+import { cleanHandle } from "./order-core.js?v=2";
 
 const $ = (id) => document.getElementById(id);
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";

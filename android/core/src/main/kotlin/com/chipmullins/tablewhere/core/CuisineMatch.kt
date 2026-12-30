@@ -139,6 +139,9 @@ class FoursquareGrid(places: List<FoursquarePlace>) {
 
     val isEmpty: Boolean get() = cells.isEmpty()
 
+    /** Every place's name, once each (for NameSearch.respell). */
+    val names: List<String> get() = cells.values.flatten().map { it.name }.distinct().sorted()
+
     fun near(latitude: Double, longitude: Double): List<FoursquarePlace> {
         val r = floor(latitude / CELL).toInt()
         val c = floor(longitude / CELL).toInt()

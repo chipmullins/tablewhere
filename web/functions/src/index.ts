@@ -956,6 +956,15 @@ export const onPotluckItemWritten = onDocumentWritten(
       }
       if (after.status !== "needed") return;
 
+      // 1a. Put back on the list: whoever was told not to bring it hears they're still on it.
+      if (before && before.status === "notNeeded") {
+        if (claimer && claimer === oldClaimer && claimer !== changer) {
+          const to = await recipients(sessionId, { only: [claimer] });
+          await send(sessionId, to, title, `${name} is needed after all. You're still down to bring it.`);
+        }
+        return;
+      }
+
       // 1b. A host renamed what you're bringing.
       const oldName = str(before?.name);
       if (before && oldName && oldName !== name && claimer && claimer === oldClaimer && changer && changer !== claimer) {

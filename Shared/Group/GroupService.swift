@@ -723,7 +723,8 @@ final class GroupService {
         // Your own devices doc; everyone else's are private (no listing),
         // so the server ends their countdowns and deletes them (onSessionDeleted).
         try? await ref.collection("devices").document(uid).delete()
-        for name in ["votes", "rsvps", "eta", "items", "orders", "members"] {
+        // Orders can only be listed in an order (and the server clears them anyway).
+        for name in ["votes", "rsvps", "eta", "items", "orders", "members"] where name != "orders" || session.mode == .order {
             let docs = try await ref.collection(name).getDocuments().documents
             for doc in docs { try await doc.reference.delete() }
         }

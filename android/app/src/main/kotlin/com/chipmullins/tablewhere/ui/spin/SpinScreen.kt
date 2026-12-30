@@ -425,7 +425,7 @@ private fun countLine(model: AppViewModel, count: Int): String = when {
 private fun footnote(model: AppViewModel, count: Int): String {
     if (model.eatIn) {
         val skipped = model.skippedForNowIds.count { it.startsWith(HomeRecipe.ID_PREFIX) }
-        return if (skipped > 0) "$skipped not tonight · picks any of your meals" else "Picks any of your home meals"
+        return if (skipped > 0) "$skipped not tonight · Picks any of your meals" else "Picks any of your home meals"
     }
     if (model.spinSource == SpinSource.PICKED) return if (count < 2) "Add at least 2 to spin" else "Spins exactly what’s on your wheel"
     val parts = mutableListOf<String>()
@@ -433,7 +433,7 @@ private fun footnote(model: AppViewModel, count: Int): String {
     if (model.localOnly) parts += "Local spots only"
     val skipped = model.skippedForNowIds.size
     if (skipped > 0) parts += "$skipped left out"
-    parts += "skips places you’ve had lately"
+    parts += "Skips places you’ve had lately"
     return parts.joinToString(" · ")
 }
 

@@ -9,9 +9,10 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine, normalize } from "./food-filters.js?v=48";
 import { findApplePlace, ensurePlaceDetail, showPlaceDetail } from "./place-card.js?v=1";
-import { foursquareNear, applyFoursquare, loadChains, isChain } from "./fsq-labels.js?v=5";
+import { foursquareNear, applyFoursquare, loadChains, isChain, namesNear } from "./fsq-labels.js?v=6";
+import { rankByName, needsSpelling, respell, nameMatches } from "./name-search.js?v=1";
 import { meetTimeLabel, inputDate, inputTime } from "./meet-label.js?v=1";
-import * as OC from "./order-core.js?v=1";
+import * as OC from "./order-core.js?v=2";
 
 const $ = (id) => document.getElementById(id);
 const sections = ["loading", "error", "name-step", "vote-step", "decided-step", "potluck-step", "order-step"];
@@ -29,16 +30,20 @@ function fail(message, canRetry = false) {
   show("error");
 }
 
-// Same palette as the app's monogram tiles, chosen by a stable hash of the name.
-const TILES = [
-  ["#3A2914", "#FFB23F"], ["#3A1A1A", "#FF8A7A"], ["#3A1620", "#FF7A93"],
-  ["#1D2A1A", "#9BE08A"], ["#332A10", "#FFD25E"], ["#2A2233", "#D7B8FF"], ["#1B2433", "#8FB4FF"]
-];
-function tileColors(name) {
+// Which of the app's 7 monogram tile colors a name gets (a stable hash, same as
+// the app). The colors for light and dark are in app.css.
+function tileTone(name) {
   let h = 0;
   for (const ch of name) h = ((h * 31) + ch.codePointAt(0)) & 0x7fffffff;
-  return TILES[h % TILES.length];
+  return String(h % 7);
 }
+
+const isLight = () => document.documentElement.dataset.theme === "light";
+const mapScheme = (mk) => (isLight() ? mk.Map.ColorSchemes.Light : mk.Map.ColorSchemes.Dark);
+// Maps already on screen follow the sun/moon button too.
+window.addEventListener("themechange", () => {
+  for (const map of [winnerMap, pickMap]) if (map) map.colorScheme = mapScheme(window.mapkit);
+});
 
 function formatCode(code) {
   return code && code.length === 6 ? `${code.slice(0, 3)}·${code.slice(3)}` : code || "";
@@ -745,11 +750,9 @@ function renderVote() {
 
     const row = document.createElement("div");
     row.className = "row";
-    const [bg, ink] = tileColors(option.name);
     const tile = document.createElement("div");
     tile.className = "tile";
-    tile.style.background = bg;
-    tile.style.color = ink;
+    tile.dataset.tone = tileTone(option.name);
     tile.textContent = option.name.charAt(0).toUpperCase();
     const text = document.createElement("div");
     const nameEl = document.createElement("div");
@@ -843,11 +846,9 @@ function renderSpin() {
     card.setAttribute("role", "listitem");
     const row = document.createElement("div");
     row.className = "row";
-    const [bg, ink] = tileColors(option.name);
     const tile = document.createElement("div");
     tile.className = "tile";
-    tile.style.background = bg;
-    tile.style.color = ink;
+    tile.dataset.tone = tileTone(option.name);
     tile.textContent = option.name.charAt(0).toUpperCase();
     const text = document.createElement("div");
     const nameEl = document.createElement("div");
@@ -925,7 +926,7 @@ async function showWinnerMap(winner) {
   if (!winnerMap) {
     winnerMap = new mk.Map(box, {
       region,
-      colorScheme: mk.Map.ColorSchemes.Dark,
+      colorScheme: mapScheme(mk),
       isZoomEnabled: false,
       isScrollEnabled: false,
       isRotationEnabled: false,
@@ -1089,7 +1090,7 @@ async function openPlaceCard() {
     $("place-card-title").textContent = "From Apple Maps";
     setCardAction(null);
     if (typeof dialog.showModal === "function") dialog.showModal(); else dialog.setAttribute("open", "");
-    placeDetail = showPlaceDetail(mk, $("place-card-body"), applePlace, { dark: true });
+    placeDetail = showPlaceDetail(mk, $("place-card-body"), applePlace, { dark: !isLight() });
     btn.disabled = false;
     btn.textContent = PLACE_CARD_LABEL;
   } catch {
@@ -1169,7 +1170,7 @@ async function openPlaceCardFor(option, action) {
     if (seq !== cardSeq || !dialog.open) return;   // closed, or another card opened
     if (!applePlace || !ready) { body.replaceChildren(basicCard(option, applePlace ? "" : "Apple Maps doesn’t have more about this place.")); return; }
     body.replaceChildren();
-    placeDetail = showPlaceDetail(mk, body, applePlace, { dark: true });
+    placeDetail = showPlaceDetail(mk, body, applePlace, { dark: !isLight() });
   } catch {
     if (seq === cardSeq && dialog.open) body.replaceChildren(basicCard(option));
   }
@@ -1571,11 +1572,9 @@ function renderBreakdown(winnerId) {
   for (const { o, n } of options) {
     const item = document.createElement("div");
     item.className = "item" + (o.id === winnerId ? " won" : "");
-    const [bg, ink] = tileColors(o.name);
     const tile = document.createElement("div");
     tile.className = "tile";
-    tile.style.background = bg;
-    tile.style.color = ink;
+    tile.dataset.tone = tileTone(o.name);
     tile.textContent = o.name.charAt(0).toUpperCase();
     const text = document.createElement("div");
     const name = document.createElement("div");
@@ -1835,25 +1834,44 @@ async function runSearch() {
       [C.Restaurant, C.Cafe, C.Bakery, C.Brewery, C.Winery, C.Nightlife].filter(Boolean));
   } catch { /* older MapKit JS: search everything */ }
 
-  const searchOnce = (region, useFilter) => new Promise((resolve) => {
+  const searchOnce = (text, region, useFilter) => new Promise((resolve) => {
     const options = { region, includeAddresses: false, includeQueries: false, includePointsOfInterest: true };
     if (useFilter && filter) options.pointOfInterestFilter = filter;
     try {
-      new mk.Search(options).search(query, (error, data) => resolve(placesOrNull(error, data)), { region });
+      new mk.Search(options).search(text, (error, data) => resolve(placesOrNull(error, data)), { region });
     } catch { resolve(null); }
   });
-  const searchIn = (region) => withCategoryFallback(() => searchOnce(region, true), () => searchOnce(region, false), !!filter);
+  const searchIn = (text, region) => withCategoryFallback(() => searchOnce(text, region, true), () => searchOnce(text, region, false), !!filter);
   // Nearest first. When there are matches around the group, ones in another
   // city (a P.F. Chang's 60 miles away) are dropped: the group's eating here.
   const toPlaces = (bs) => {
     const all = mergePlaces(bs.filter(Array.isArray).map((b) => b.map((p) => fromMapKit(p, null)).filter(Boolean)), center);
     const local = all.some((p) => p.miles <= 25) ? all.filter((p) => p.miles <= 40) : all;
-    return local.slice(0, 20);
+    return local;
   };
-  const batches = await Promise.all(regions.map(searchIn));
+  const batches = await Promise.all(regions.map((r) => searchIn(query, r)));
   if (seq !== searchSeq) return;  // a newer search took over
   if (batches.every((b) => b === null)) { showSearchError(runSearch); return; }
-  renderResults(toPlaces(batches), query);
+  // The name you typed first (name-search.js), then nearest first.
+  let found = rankByName(toPlaces(batches), query);
+  if (needsSpelling(found, query)) {
+    // Nothing here is what was typed: try the spelling of a restaurant around
+    // here. Apple still has to have it nearby, so a closed place never shows.
+    const names = await Promise.race([namesNear(center.lat, center.lon, 16093).catch(() => []),
+      new Promise((resolve) => setTimeout(resolve, 2500, []))]);
+    if (seq !== searchSeq) return;
+    const fix = respell(query, names);
+    if (fix) {
+      // A place's name needs one search; a food gets the close one too.
+      const again = await Promise.all((fix.isName ? regions.slice(1) : regions).map((r) => searchIn(fix.query, r)));
+      if (seq !== searchSeq) return;
+      const better = rankByName(toPlaces(again)
+        .filter((p) => p.miles <= 25 && (!fix.isName || nameMatches(p.name, fix.query))), fix.query);
+      const ids = new Set(better.map((p) => toOption(p).id));
+      found = [...better, ...found.filter((p) => !ids.has(toOption(p).id))];
+    }
+  }
+  renderResults(found.slice(0, 20), query);
 }
 
 // ---------------------------------------------------------------------------
@@ -2130,7 +2148,7 @@ function showPickMap(mk, center) {
   if (!pickMap) {
     pickMap = new mk.Map(box, {
       region,
-      colorScheme: mk.Map.ColorSchemes.Dark,
+      colorScheme: mapScheme(mk),
       isRotationEnabled: false,
       showsCompass: mk.FeatureVisibility.Hidden,
       showsMapTypeControl: false,
@@ -2291,11 +2309,9 @@ async function renderResults(places, query, loading = false) {
     main.className = "result-main";
     main.setAttribute("aria-label", `${option.name}: see details`);
 
-    const [bg, ink] = tileColors(option.name);
     const tile = document.createElement("div");
     tile.className = "tile";
-    tile.style.background = bg;
-    tile.style.color = ink;
+    tile.dataset.tone = tileTone(option.name);
     tile.textContent = option.name.charAt(0).toUpperCase();
     const text = document.createElement("div");
     const name = document.createElement("div");
@@ -3809,6 +3825,8 @@ function renderOrder() {
   steps.forEach((id, i) => {
     $(id).className = i < at || (stage === "arrived" && i === 2) ? "done" : i === at ? "now" : "";
   });
+  $("od-l1").classList.toggle("filled", at >= 1);
+  $("od-l2").classList.toggle("filled", at >= 2);
   const count = Object.values(orderInfo().ordered || {}).filter((v) => v === true).length;
   let line;
   if (stage === "collecting") {
