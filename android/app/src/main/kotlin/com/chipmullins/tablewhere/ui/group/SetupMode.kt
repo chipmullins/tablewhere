@@ -2,7 +2,7 @@ package com.chipmullins.tablewhere.ui.group
 
 import com.chipmullins.tablewhere.core.GroupMode
 
-/** The four ways to decide (SetupMode.swift). */
+/** The six ways to plan (SetupMode.swift). */
 enum class SetupMode(val title: String, val subtitle: String, val mode: GroupMode, val surprise: Boolean = false) {
     VOTE("Vote", "Everyone votes on a few places", GroupMode.VOTE),
     SPIN("Spin our picks", "Everyone adds one place, then the wheel picks", GroupMode.SPIN),

@@ -33,6 +33,8 @@ import androidx.compose.material.icons.rounded.HowToVote
 import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.Icon
@@ -199,7 +201,7 @@ private fun SpinMock() {
                     Icon(Icons.Rounded.AutoAwesome, null, tint = p.onSaffron); Text("  Tap to spin", style = display(20), color = p.onSaffron)
                 }
             }
-            Text("No fast food · skips places you’ve had lately", style = body(12), color = p.muted)
+            Text("No fast food · Skips places you’ve had lately", style = body(12), color = p.muted)
         }
     }
 }
@@ -234,14 +236,17 @@ private fun GroupMock() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Card(radius = Radius.hero) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Four ways to decide together", style = body(15, FontWeight.Bold), color = p.text)
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    listOf(Icons.Rounded.HowToVote to "Vote", Icons.Rounded.Group to "Spin our picks", Icons.Rounded.Shuffle to "Surprise us", Icons.Rounded.TaskAlt to "I’ll pick").forEach { (i, t) ->
+                Text("Six ways to plan together", style = body(15, FontWeight.Bold), color = p.text)
+                listOf(
+                    listOf(Icons.Rounded.HowToVote to "Vote", Icons.Rounded.Group to "Spin our picks", Icons.Rounded.Shuffle to "Surprise us"),
+                    listOf(Icons.Rounded.TaskAlt to "I’ll pick", Icons.Rounded.ShoppingBag to "Order together", Icons.Rounded.Restaurant to "Potluck"),
+                ).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    row.forEach { (i, t) ->
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                             Icon(i, null, tint = p.accentText); Text(t, style = body(11, FontWeight.SemiBold), color = p.muted)
                         }
                     }
-                }
+                } }
             }
         }
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.hero)).background(p.ink).padding(18.dp)) {

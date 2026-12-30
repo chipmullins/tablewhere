@@ -149,7 +149,7 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
         .padding(horizontal = 24.dp).padding(top = 8.dp, bottom = TabBarClearance + 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         RoundIconButton("Back to Group", Icons.AutoMirrored.Rounded.ArrowBack) { nav.pop() }
         ScreenTitle("New group plan", eyebrow = "How do you want to decide?")
-        // Five ways to plan: chips that wrap (a segmented control can't fit them).
+        // Six ways to plan: chips that wrap (a segmented control can't fit them).
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SetupMode.entries.forEach { m ->
                 Chip(m.title, mode == m) {

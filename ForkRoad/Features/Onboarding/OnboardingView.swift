@@ -107,8 +107,8 @@ struct OnboardingView: View {
                      text: "Find what’s around, then save it: favorites you love, places to try, meals you make at home, and a blacklist the spin always skips.",
                      primary: ("Next", next))
         case .groupWays:
-            stepPage(art: AnyView(TourGroupWaysMock()), title: "Four ways to decide together",
-                     text: "Vote on a few places, spin everyone’s picks, let the wheel surprise you, or just pick and send the plan.",
+            stepPage(art: AnyView(TourGroupWaysMock()), title: "Six ways to plan together",
+                     text: "Vote on a place, spin for one, or just pick it yourself. You can also order together or plan a potluck.",
                      primary: ("Next", next))
         case .groupJoin:
             stepPage(art: AnyView(TourJoinMock()), title: "Friends join from a link",
