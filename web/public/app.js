@@ -12,7 +12,7 @@ import { findApplePlace, ensurePlaceDetail, showPlaceDetail } from "./place-card
 import { foursquareNear, applyFoursquare, loadChains, isChain, namesNear } from "./fsq-labels.js?v=6";
 import { rankByName, needsSpelling, respell, nameMatches } from "./name-search.js?v=1";
 import { meetTimeLabel, inputDate, inputTime } from "./meet-label.js?v=1";
-import * as OC from "./order-core.js?v=1";
+import * as OC from "./order-core.js?v=2";
 
 const $ = (id) => document.getElementById(id);
 const sections = ["loading", "error", "name-step", "vote-step", "decided-step", "potluck-step", "order-step"];
