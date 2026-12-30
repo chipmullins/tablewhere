@@ -19,7 +19,7 @@ export async function loadPlaywright() {
 }
 
 export function serve() {
-  const types = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".json": "application/json", ".css": "text/css" };
+  const types = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".json": "application/json", ".css": "text/css", ".svg": "image/svg+xml" };
   const server = http.createServer((req, res) => {
     let path = decodeURIComponent(new URL(req.url, "http://x").pathname);
     if (path.startsWith("/v/")) path = "/plan.html";
