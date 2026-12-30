@@ -30,10 +30,10 @@
 <main>
   <div class="brand">Table<span class="where">where</span></div>
   <h1>Privacy Policy</h1>
-  <p class="muted">Effective December 18, 2026</p>
+  <p class="muted">Effective December 30, 2026</p>
 
   <div class="card">
-    <strong>The short version:</strong> Tablewhere doesn’t show ads, doesn’t track you across apps or websites, and doesn’t sell anything about you. Your location stays on your phone. Group plans share only what the group needs: the first name you choose and the places and votes you add.
+    <strong>The short version:</strong> Tablewhere doesn’t show ads, doesn’t track you across apps or websites, and doesn’t sell anything about you. Your location stays on your phone. Group plans share only what the group needs: the first name you choose and the places and votes you add. In a group order, only you and the organizer can see what you ordered.
   </div>
 
   <h2>Your location</h2>
@@ -52,7 +52,17 @@
     <li>a scrambled form of your blacklisted places, so the group can avoid them without seeing your list</li>
     <li>if you allow notifications, a device token so the group can alert you</li>
   </ul>
-  <p>Anyone with a group’s link or code can see that group. When its creator ends a group, its votes, members, and details are deleted.</p>
+  <p>Anyone with a group’s link or code can see that group, except for what each person ordered (see below). When its creator ends a group, its votes, members, and details are deleted.</p>
+
+  <h2>Group orders</h2>
+  <p>Order together keeps everyone’s order in Google Firebase, along with the group details above.</p>
+  <ul>
+    <li><strong>Only you and the organizer can see</strong> your order, any price or note you add, the receipt items matched to you, your share, and whether you’ve paid.</li>
+    <li><strong>Anyone with the link or code can see</strong> the restaurant, the times, whether it’s pickup or delivery, who has ordered, the organizer’s notes, and their Venmo or Cash App username if they add one. Once the organizer sends the totals, that also includes the bill’s total, tax, fees, tip and discounts, and any items that aren’t on someone’s own order, like an appetizer everyone shared.</li>
+  </ul>
+  <p><strong>Receipt photos.</strong> The organizer’s phone reads the photo, or their browser does on the web. Tablewhere never uploads or keeps the photo, only the items and amounts the organizer sends.</p>
+  <p><strong>Paying someone back.</strong> The Venmo and Cash App buttons open those services with the amount filled in. Tablewhere doesn’t handle the payment or see your account.</p>
+  <p>You can change your order or take it back until the organizer places it or the order-by time passes. After that, it stays until the organizer ends the order, which deletes everyone’s orders and shares.</p>
 
   <h2>Usage counts</h2>
   <p>Tablewhere counts anonymous daily totals, like how many spins or groups happened today, to understand how the app is used. These are only numbers; they include no names, places, locations, or IDs and can’t be linked to you. Turn this off in Tablewhere → Settings → “Share anonymous usage counts.”</p>
@@ -61,19 +71,20 @@
   <p>If you tap Add to Calendar, Tablewhere adds that one event; it can’t read your calendar. Reminders like “Time to head out” are scheduled on your phone.</p>
 
   <h2>The web vote page</h2>
-  <p>The vote page stores the name you enter in your browser so you don’t have to type it again. It loads fonts from Google Fonts and uses Apple Maps search, so those services receive standard web request information such as your IP address.</p>
+  <p>The vote page stores the name you enter in your browser so you don’t have to type it again. If you start a group order there, it remembers your Venmo or Cash App username the same way. It loads fonts from Google Fonts and uses Apple Maps search, so those services receive standard web request information such as your IP address. If you add a receipt photo, the page also downloads the tool that reads it from jsDelivr, which receives the same kind of information but not your photo.</p>
 
   <h2>Services Tablewhere uses</h2>
   <ul>
     <li>Apple: Maps and MapKit (restaurant search and maps), iCloud (your lists on iPhone)</li>
-    <li>Google Firebase: anonymous sign-in, group data, usage counts, web hosting</li>
+    <li>Google Firebase: anonymous sign-in, group data, group orders, usage counts, web hosting</li>
+    <li>Google ML Kit: reads receipt photos on Android phones. The photo stays on the phone, but Google may receive information about the device and how well the tool is working</li>
   </ul>
 
   <h2>Children</h2>
   <p>Tablewhere isn’t directed at children under 13 and doesn’t knowingly collect their information.</p>
 
   <h2>Changes and questions</h2>
-  <p>If this policy changes, the new version will be posted here with a new date. For questions, visit <a href="/support.html">forkroad-app.web.app/support.html</a>.</p>
+  <p>If this policy changes, the new version will be posted here with a new date. For questions, visit the <a href="/support">support page</a>.</p>
 </main>
 </body>
 </html>
