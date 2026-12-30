@@ -24,6 +24,8 @@ object UsageStats {
         GROUPS_SPIN("groupsSpin"), GROUPS_PLAN("groupsPlan"), GROUPS_POTLUCK("groupsPotluck"), GROUPS_ORDER("groupsOrder"), RSVPS("rsvps"), GROUP_PICKS("groupPicks"),
         CUSTOM_PLACES("customPlaces"), EAT_IN_SPINS("eatInSpins"), ON_MY_WAY("onMyWay"), RUNNING_LATE("runningLate"),
         TOUR_FINISHED("tourFinished"), TOUR_SKIPPED("tourSkipped"),
+        // 1.5: which platform, and whether new devices come back (day 1, 7 and 30).
+        ACTIVE_ANDROID("activeAndroid"), NEW_ANDROID("newAndroid"), RETURN_D1("returnD1"), RETURN_D7("returnD7"), RETURN_D30("returnD30"),
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -49,9 +51,22 @@ object UsageStats {
         if (!prefs.shareStats.value || prefs.statsLastActive.value == day) return
         prefs.statsLastActive.value = day
         record(context, Stat.ACTIVE_DEVICES)
+        record(context, Stat.ACTIVE_ANDROID)
         if (!prefs.statsEverActive.value) {
             prefs.statsEverActive.value = true
+            prefs.statsFirstDay.value = day
             record(context, Stat.NEW_DEVICES)
+            record(context, Stat.NEW_ANDROID)
+        } else {
+            // Came back exactly 1, 7 or 30 days after first use (only devices new since 1.5 know their first day).
+            val first = prefs.statsFirstDay.value ?: return
+            val days = runCatching { java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(first), LocalDate.parse(day)) }.getOrNull()
+            when (days) {
+                1L -> record(context, Stat.RETURN_D1)
+                7L -> record(context, Stat.RETURN_D7)
+                30L -> record(context, Stat.RETURN_D30)
+                else -> {}
+            }
         }
     }
 }

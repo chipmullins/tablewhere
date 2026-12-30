@@ -49,6 +49,13 @@ const FIELDS = [
   ["everyoneHere", "Everyone’s here"],
   ["tourFinished", "Tour finished"],
   ["tourSkipped", "Tour skipped"],
+  ["activeIos", "Active iPhones"],
+  ["activeAndroid", "Active Androids"],
+  ["newIos", "New iPhones"],
+  ["newAndroid", "New Androids"],
+  ["returnD1", "Back after 1 day"],
+  ["returnD7", "Back after 7 days"],
+  ["returnD30", "Back after 30 days"],
   ["webVisitors", "Web visitors"],
   ["webVotes", "Web votes"],
   ["webPicks", "Web picks"],
@@ -56,6 +63,8 @@ const FIELDS = [
 
 let days = 30;
 let rows = [];  // [{ day: "2026-10-31", activeDevices: 3, ... }], oldest first
+let allDays = new Map();   // day → counts, including the 30 days before the range (for returns)
+let groups = [];           // statsGroups/{day} in the range (the server's group funnel)
 
 // ---------------------------------------------------------------- auth
 
@@ -116,8 +125,15 @@ async function load() {
   $("updated").textContent = "Loading…";
   const range = lastDays(days);
   try {
-    const snap = await getDocs(query(collection(db, "stats"), where(documentId(), ">=", range[0])));
+    // 30 extra days back: "back after 30 days" divides by devices that were new then.
+    const from = lastDays(days + 30)[0];
+    const [snap, groupSnap] = await Promise.all([
+      getDocs(query(collection(db, "stats"), where(documentId(), ">=", from))),
+      getDocs(query(collection(db, "statsGroups"), where(documentId(), ">=", range[0]))).catch(() => null),
+    ]);
     const byDay = new Map(snap.docs.map((d) => [d.id, d.data()]));
+    allDays = byDay;
+    groups = groupSnap ? groupSnap.docs.map((d) => d.data()) : [];
     rows = range.map((day) => {
       const data = byDay.get(day) || {};
       const row = { day };
@@ -153,7 +169,125 @@ const shortDate = (day) => new Date(day + "T12:00:00Z").toLocaleDateString([], {
 function render() {
   renderTiles();
   renderCharts();
+  renderPlatforms();
+  renderRetention();
+  renderFunnel();
+  renderOrders();
   renderTable();
+}
+
+const avgOf = (key) => (rows.length ? sum(key) / rows.length : 0);
+const oneDecimal = (n) => (n < 10 ? n.toFixed(1) : fmt(Math.round(n)));
+const dayBefore = (day, n) => isoDay(new Date(Date.parse(day + "T00:00:00Z") - n * 86400000));
+const countOn = (day, key) => Number(allDays.get(day)?.[key] || 0);
+
+function renderPlatforms() {
+  const ios = avgOf("activeIos"), android = avgOf("activeAndroid");
+  const both = ios + android;
+  $("platforms").replaceChildren(
+    tile("iPhone", oneDecimal(ios), `a day · ${pct(ios, both)} of app devices · ${plural(sum("newIos"), "new one")}`),
+    tile("Android", oneDecimal(android), `a day · ${pct(android, both)} of app devices · ${plural(sum("newAndroid"), "new one")}`),
+    tile("Web page", fmt(sum("webVisitors")), `${plural(sum("webVotes"), "vote")} · ${plural(sum("webPicks"), "pick")} without the app`),
+  );
+}
+
+function cell(tr, text, tag = "td") {
+  const c = document.createElement(tag);
+  c.textContent = text;
+  tr.append(c);
+  return c;
+}
+
+function meterCell(tr, part, whole) {
+  const c = cell(tr, pct(part, whole));
+  if (whole) {
+    const m = document.createElement("span"); m.className = "meter";
+    const f = document.createElement("span"); f.style.width = `${Math.min(100, Math.round((part / whole) * 100))}%`;
+    m.append(f); c.append(m);
+  }
+  return c;
+}
+
+function miniTable(id, headers, body) {
+  const table = $(id);
+  table.replaceChildren();
+  const head = document.createElement("tr");
+  headers.forEach((h) => cell(head, h, "th"));
+  const thead = document.createElement("thead"); thead.append(head);
+  const tbody = document.createElement("tbody");
+  body(tbody);
+  table.append(thead, tbody);
+}
+
+function renderRetention() {
+  miniTable("retention", ["", "Came back", "Of new devices", "Rate"], (tbody) => {
+    for (const n of [1, 7, 30]) {
+      let back = 0, cohort = 0;
+      for (const r of rows) {
+        back += countOn(r.day, `returnD${n}`);
+        const then = dayBefore(r.day, n);
+        cohort += countOn(then, "newIos") + countOn(then, "newAndroid");
+      }
+      const tr = document.createElement("tr");
+      cell(tr, n === 1 ? "Next day" : `After ${n} days`);
+      cell(tr, fmt(back));
+      cell(tr, fmt(cohort));
+      if (cohort) meterCell(tr, back, cohort); else cell(tr, "Not enough yet");
+      tbody.append(tr);
+    }
+  });
+}
+
+const MODE_LABELS = [["vote", "Vote"], ["spin", "Spin"], ["plan", "I’ll pick"], ["potluck", "Potluck"], ["order", "Order together"]];
+
+function renderFunnel() {
+  const total = (mode, key) => groups.reduce((a, g) => a + Number(g.funnel?.[mode]?.[key] || 0), 0);
+  miniTable("funnel", ["Kind", "Started", "With friends", "Decided", "People each"], (tbody) => {
+    let any = false;
+    for (const [mode, label] of MODE_LABELS) {
+      const started = total(mode, "started");
+      if (!started) continue;
+      any = true;
+      const tr = document.createElement("tr");
+      cell(tr, label);
+      cell(tr, fmt(started));
+      meterCell(tr, total(mode, "withFriends"), started);
+      meterCell(tr, total(mode, "decided"), started);
+      cell(tr, (total(mode, "people") / started).toFixed(1));
+      tbody.append(tr);
+    }
+    if (!any) {
+      const tr = document.createElement("tr");
+      const c = cell(tr, groups.length ? "No groups started in this range." : "Counted from 1.5 on, every 15 minutes once it’s deployed.");
+      c.colSpan = 5; c.className = "empty";
+      tbody.append(tr);
+    }
+  });
+  const f = (key) => groups.reduce((a, g) => a + Number(g.filters?.[key] || 0), 0);
+  const pickGroups = total("vote", "started") + total("spin", "started");
+  miniTable("filters", ["Group filter", "Groups", "Of votes & spins"], (tbody) => {
+    for (const [key, label] of [["any", "Any filter"], ["noFastFood", "No fast food"], ["localOnly", "Local spots only"],
+      ["noCoffeeSweets", "No coffee & sweets"], ["bars", "Show bars"], ["maxMiles", "Distance limit"]]) {
+      const tr = document.createElement("tr");
+      cell(tr, label);
+      cell(tr, fmt(f(key)));
+      meterCell(tr, f(key), pickGroups);
+      tbody.append(tr);
+    }
+  });
+}
+
+function renderOrders() {
+  const o = (key) => groups.reduce((a, g) => a + Number(g.orders?.[key] || 0), 0);
+  const groupsN = o("groups");
+  const money = (cents) => `$${(cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  $("orders").replaceChildren(
+    tile("Group orders", fmt(groupsN), `${plural(o("orders"), "order")} added · ${groupsN ? (o("orders") / groupsN).toFixed(1) : "—"} each`),
+    tile("Placed", pct(o("placed"), groupsN), `${fmt(o("placed"))} of ${fmt(groupsN)} were ordered`),
+    tile("Receipt scanned", pct(o("receipts"), o("placed")), `of placed orders · ${o("receipts") ? money(o("totalCents") / o("receipts")) : "—"} average`),
+    tile("Food’s here sent", pct(o("arrived"), o("placed")), "of placed orders"),
+    tile("Shares paid back", pct(o("paid"), o("shares")), `${fmt(o("paid"))} of ${plural(o("shares"), "share")} marked paid`),
+  );
 }
 
 function tile(label, value, sub) {

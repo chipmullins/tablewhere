@@ -53,6 +53,16 @@
     .chart .bar { fill: var(--saffron); }
     .chart .hit { fill: transparent; cursor: default; }
     .chart .bar.on { fill: #FFC86E; }
+    .section-title { font: 700 20px Outfit, sans-serif; margin: 28px 0 4px; }
+    .section-sub { font-size: 13px; color: var(--muted); margin: 0 0 10px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+    .mini { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+    .mini th, .mini td { padding: 8px 6px; border-bottom: 1px solid var(--hairline); text-align: right; white-space: nowrap; }
+    .mini th:first-child, .mini td:first-child { text-align: left; }
+    .mini th { font-size: 12px; font-weight: 700; color: var(--muted); }
+    .mini .meter { display: inline-block; vertical-align: middle; width: 56px; height: 6px; border-radius: 3px; background: var(--surface-high); margin-left: 8px; overflow: hidden; }
+    .mini .meter span { display: block; height: 100%; background: var(--saffron); border-radius: 3px; }
+    .empty { font-size: 13px; color: var(--muted); }
     .tip { position: fixed; pointer-events: none; background: var(--surface-high); border: 1px solid var(--hairline); border-radius: 10px; padding: 6px 10px; font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.4); z-index: 10; white-space: nowrap; }
     .tip b { font: 700 14px Outfit, sans-serif; display: block; }
 
@@ -124,6 +134,25 @@
       <div class="tiles" id="tiles"></div>
       <div class="charts" id="charts"></div>
 
+      <h2 class="section-title">Who’s using it</h2>
+      <p class="section-sub">Average devices a day by platform, and friends who used the web page instead of the app. Counted from 1.5 on.</p>
+      <div class="tiles" id="platforms"></div>
+
+      <h2 class="section-title">Do people come back?</h2>
+      <p class="section-sub">Of devices that first opened Tablewhere on a day, how many opened it again exactly 1, 7 and 30 days later. Devices new since 1.5 only.</p>
+      <div class="card"><table class="mini" id="retention"></table></div>
+
+      <h2 class="section-title">How far groups get</h2>
+      <p class="section-sub">Groups started in this range, by kind. “Decided” means locked in or spun; a potluck with a dish claimed; an order that was placed.</p>
+      <div class="grid-2">
+        <div class="card"><table class="mini" id="funnel"></table></div>
+        <div class="card"><table class="mini" id="filters"></table></div>
+      </div>
+
+      <h2 class="section-title">Order together</h2>
+      <p class="section-sub">Group orders started in this range.</p>
+      <div class="tiles" id="orders"></div>
+
       <details>
         <summary>All the numbers, by day</summary>
         <div class="table-wrap"><table id="table"></table></div>
@@ -131,7 +160,7 @@
 
       <footer>
         Days are in UTC (a new day starts around 7–8 PM Eastern). Downloads, retention, and crashes:
-        <a href="https://appstoreconnect.apple.com/analytics" target="_blank" rel="noopener">App Store Connect → Analytics</a>.
+        <a href="https://appstoreconnect.apple.com/analytics" target="_blank" rel="noopener">App Store Connect → Analytics</a> and <a href="https://play.google.com/console" target="_blank" rel="noopener">Play Console → Statistics</a>.
       </footer>
     </section>
   </main>

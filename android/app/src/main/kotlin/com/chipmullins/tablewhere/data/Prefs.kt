@@ -55,6 +55,8 @@ class Prefs(context: Context) {
     val fcmToken = string("fcmToken", null)
     val statsLastActive = string("stats.lastActiveDay", null)
     val statsEverActive = bool("stats.everActive", false)
+    /** The UTC day this device was first counted (devices new since 1.5), for day 1/7/30 returns. */
+    val statsFirstDay = string("stats.firstDay", null)
 
     /** Hints dismissed ("spinFirst", "myWheel", "eatIn", "discoverMap"). */
     fun hintDismissed(id: String) = sp.getBoolean("hint.$id", false)

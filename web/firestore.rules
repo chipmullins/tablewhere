@@ -547,7 +547,8 @@ service cloud.firestore {
     function statFields() {
       return ['activeDevices', 'newDevices', 'spins', 'groupsVote', 'groupsSpin', 'groupsPlan', 'groupsPotluck', 'groupsOrder', 'rsvps',
               'groupPicks', 'customPlaces', 'webVisitors', 'webVotes', 'webPicks',
-              'eatInSpins', 'onMyWay', 'runningLate', 'tourFinished', 'tourSkipped'];
+              'eatInSpins', 'onMyWay', 'runningLate', 'tourFinished', 'tourSkipped',
+              'activeIos', 'activeAndroid', 'newIos', 'newAndroid', 'returnD1', 'returnD7', 'returnD30'];
       // (countdownsStarted, everyoneHere, plansWithTime and mapsTokens are counted by
       // Cloud Functions, which don't go through these rules.)
     }
@@ -581,6 +582,8 @@ service cloud.firestore {
         && sameOrPlusOne('activeDevices') && sameOrPlusOne('newDevices') && sameOrPlusOne('spins')
         && sameOrPlusOne('groupsVote') && sameOrPlusOne('groupsSpin') && sameOrPlusOne('groupsPlan')
         && sameOrPlusOne('groupsPotluck') && sameOrPlusOne('groupsOrder')
+        && sameOrPlusOne('activeIos') && sameOrPlusOne('activeAndroid') && sameOrPlusOne('newIos') && sameOrPlusOne('newAndroid')
+        && sameOrPlusOne('returnD1') && sameOrPlusOne('returnD7') && sameOrPlusOne('returnD30')
         && sameOrPlusOne('rsvps') && sameOrPlusOne('groupPicks') && sameOrPlusOne('customPlaces')
         && sameOrPlusOne('webVisitors') && sameOrPlusOne('webVotes') && sameOrPlusOne('webPicks')
         && sameOrPlusOne('eatInSpins') && sameOrPlusOne('onMyWay') && sameOrPlusOne('runningLate')
@@ -595,6 +598,12 @@ service cloud.firestore {
 
     // Admins list: you can check whether you're one; nobody can write it from
     // an app (add yourself in the Firebase console).
+    // The group funnel (1.5): daily counts the server rolls up. Admins read; nobody writes.
+    match /statsGroups/{day} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     match /admins/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
       allow list, write: if false;

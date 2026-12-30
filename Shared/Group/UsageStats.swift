@@ -6,6 +6,8 @@ import FirebaseFirestore
 enum UsageStat: String {
     case activeDevices, newDevices, spins, groupsVote, groupsSpin, groupsPlan, groupsPotluck, groupsOrder, rsvps, groupPicks, customPlaces
     case eatInSpins, onMyWay, runningLate, tourFinished, tourSkipped
+    // 1.5: which platform, and whether new devices come back (day 1, 7 and 30).
+    case activeIos, newIos, returnD1, returnD7, returnD30
 }
 
 /// Anonymous daily usage counts for the private stats page: one number per thing
@@ -17,6 +19,8 @@ enum UsageStats {
     private static let onKey = "stats.on"
     private static let lastActiveKey = "stats.lastActiveDay"
     private static let everActiveKey = "stats.everActive"
+    /// The UTC day this device was first counted (only for devices new since 1.5).
+    private static let firstDayKey = "stats.firstDay"
 
     static var isOn: Bool {
         get { SharedDefaults.store.object(forKey: onKey) as? Bool ?? true }
@@ -53,9 +57,30 @@ enum UsageStats {
         guard isOn, SharedDefaults.store.string(forKey: lastActiveKey) != day else { return }
         SharedDefaults.store.set(day, forKey: lastActiveKey)
         record(.activeDevices)
+        record(.activeIos)
         if !SharedDefaults.store.bool(forKey: everActiveKey) {
             SharedDefaults.store.set(true, forKey: everActiveKey)
+            SharedDefaults.store.set(day, forKey: firstDayKey)
             record(.newDevices)
+            record(.newIos)
+        } else if let first = SharedDefaults.store.string(forKey: firstDayKey), let days = daysBetween(first, day) {
+            // Came back exactly 1, 7 or 30 days after first use (the stats page divides by new devices that day).
+            switch days {
+            case 1: record(.returnD1)
+            case 7: record(.returnD7)
+            case 30: record(.returnD30)
+            default: break
+            }
         }
+    }
+
+    /// Whole days from one "yyyy-MM-dd" (UTC) to another.
+    static func daysBetween(_ from: String, _ to: String) -> Int? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let a = formatter.date(from: from), let b = formatter.date(from: to) else { return nil }
+        return Int((b.timeIntervalSince(a) / 86_400).rounded())
     }
 }

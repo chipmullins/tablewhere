@@ -20,7 +20,7 @@ import { FieldValue, getFirestore, type DocumentData, type DocumentSnapshot } fr
 import { getMessaging, type MulticastMessage } from "firebase-admin/messaging";
 import { logger, setGlobalOptions } from "firebase-functions/v2";
 import { onDocumentCreated, onDocumentDeleted, onDocumentUpdated, onDocumentWritten } from "firebase-functions/v2/firestore";
-import { bumpStat } from "./stats";
+import { bumpStat, rollUpRecentGroups } from "./stats";
 export { personalLink, useLink, mergeMembers } from "./identity";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { Timestamp } from "firebase-admin/firestore";
@@ -778,6 +778,8 @@ export const closeRSVPs = onSchedule("every 15 minutes", async () => {
   } catch (err) {
     logger.error("closeRSVPs failed", { err });
   }
+  // The stats page's group funnel, on this job (Cloud Scheduler charges per job).
+  await rollUpRecentGroups();
 });
 
 // MARK: - Potluck: who's bringing what
