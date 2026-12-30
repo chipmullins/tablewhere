@@ -410,3 +410,29 @@ input[type="date"], input[type="time"] { color-scheme: dark; }
   .od-rc-line { grid-template-columns: 1fr 80px 36px; grid-template-areas: "name price remove" "who who who";
     padding: 8px 0; border-bottom: 1px solid var(--hairline); }
 }
+
+/* Restaurant card from the picker and the vote list (1.5) */
+.place-card { display: none; flex-direction: column; }
+.place-card[open] { display: flex; }
+.place-card .pc-body { height: auto; flex: 1; min-height: 0; }
+.place-card .pc-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 12px; }
+.place-card .pc-foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 8px; }
+.place-card .pc-foot p { margin: 0; font-size: 13px; text-align: center; }
+.place-card .pc-foot p:empty { display: none; }
+.place-card .pc-foot .btn { width: 100%; min-height: 52px; }
+.pc-basic { padding: 8px 20px 20px; }
+.pc-basic h2 { font: 800 26px/1.15 Outfit, sans-serif; margin: 4px 0 6px; overflow-wrap: anywhere; }
+.pc-basic .sub { color: var(--muted); font-size: 14px; }
+.pc-basic .pc-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.pc-basic .pc-note { color: var(--muted); font-size: 13px; margin-top: 16px; }
+.pc-loading { padding: 40px 20px; text-align: center; color: var(--muted); }
+.result-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.result-main .name { overflow-wrap: anywhere; }
+.result button.add { border: 0; background: none; padding: 8px 4px 8px 10px; min-height: 44px; cursor: pointer; font: inherit; font-weight: 700; }
+.result button.add:disabled { cursor: default; color: var(--muted); }
+.result.is-taken .result-main { opacity: .55; }
+.result-main:focus-visible, .result button.add:focus-visible, .option-info:focus-visible { outline: 2px solid var(--saffron); outline-offset: 2px; border-radius: 8px; }
+.option-wrap { position: relative; }
+.option-wrap > .option .row { padding-right: 44px; }
+.option-info { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; border-radius: 12px; border: 0;
+  background: var(--surface-high); color: var(--text); font: 700 15px 'DM Sans', sans-serif; cursor: pointer; display: grid; place-items: center; }

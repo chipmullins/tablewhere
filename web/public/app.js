@@ -727,7 +727,7 @@ function renderVote() {
   if (isTimeUp()) notes.push(`Time’s up! ${session.createdByName || "The organizer"} will lock it in.`);
   if (everythingRuledOut) notes.push("Every place here is ruled out (a blacklist or the group’s filters), so they’re all back in.");
   if (mine && ruledOut.has(mine) && !closed) notes.push("Your vote is on a place someone ruled out, so it can’t win. Tap another place.");
-  if (!closed) notes.push("Tap a place to vote. Tap it again to take your vote back. The winner shows up right here, and ties are broken fairly.");
+  if (!closed) notes.push("Tap a place to vote. Tap it again to take your vote back. Tap ⓘ for hours, photos and directions. The winner shows up right here, and ties are broken fairly.");
   $("vote-help").textContent = notes.join(" ");
 
   const list = $("options");
@@ -779,7 +779,18 @@ function renderVote() {
 
     button.append(row, bar);
     button.addEventListener("click", () => vote(option.id, mine));
-    list.append(button);
+    // The restaurant card, with voting at the bottom.
+    const wrap = document.createElement("div");
+    wrap.className = "option-wrap";
+    wrap.append(button, infoButton(option, () => {
+      const current = votes.find((v) => v.voterID === uid)?.optionID;
+      if (!acceptsChanges()) return null;
+      if (ruledOut.has(option.id) && current !== option.id) return { disabledReason: "Ruled out, so it can’t win" };
+      return current === option.id
+        ? { label: "Take my vote back", run: () => vote(option.id, current) }
+        : { label: current ? "Vote for this instead" : "Vote for this", run: () => vote(option.id, current) };
+    }));
+    list.append(wrap);
   }
   updateSuggest();
   show("vote-step");
@@ -857,7 +868,12 @@ function renderSpin() {
     text.append(nameEl, sub);
     row.append(tile, text);
     card.append(row);
-    list.append(card);
+    const wrap = document.createElement("div");
+    wrap.className = "option-wrap";
+    wrap.setAttribute("role", "listitem");
+    card.removeAttribute("role");
+    wrap.append(card, infoButton(option, () => null));
+    list.append(wrap);
   }
   list.setAttribute("role", "list");
   updateSuggest();
@@ -1070,6 +1086,8 @@ async function openPlaceCard() {
     }
     const dialog = $("place-card");
     $("place-card-body").replaceChildren();
+    $("place-card-title").textContent = "From Apple Maps";
+    setCardAction(null);
     if (typeof dialog.showModal === "function") dialog.showModal(); else dialog.setAttribute("open", "");
     placeDetail = showPlaceDetail(mk, $("place-card-body"), applePlace, { dark: true });
     btn.disabled = false;
@@ -1078,6 +1096,93 @@ async function openPlaceCard() {
     btn.disabled = false;
     btn.textContent = "Couldn’t load it. Tap to try again";
   }
+}
+
+// MARK: The restaurant card from the picker and the vote list (like the app's
+// PlaceDetailView with a pick button): Apple's card when the place is on Apple
+// Maps, else a simple one, plus what you can do with it at the bottom.
+
+let cardSeq = 0;
+let cardAction = null;   // { run } for the footer button
+
+/** action: { label, run, disabledReason } or null for no button. */
+function setCardAction(action) {
+  cardAction = action && !action.disabledReason ? action : null;
+  $("place-card-foot").hidden = !action;
+  $("place-card-note").textContent = action?.disabledReason || "";
+  $("place-card-action").hidden = !action || !!action.disabledReason;
+  $("place-card-action").textContent = action?.label || "";
+  $("place-card-action").disabled = false;
+}
+
+function basicCard(option, note) {
+  const box = document.createElement("div");
+  box.className = "pc-basic";
+  const h = document.createElement("h2");
+  h.textContent = option.name;
+  const sub = document.createElement("div");
+  sub.className = "sub";
+  sub.textContent = [option.category, option.address].filter(Boolean).join(" · ");
+  const links = document.createElement("div");
+  links.className = "pc-links";
+  const link = (label, href) => {
+    const a = document.createElement("a");
+    a.className = "pl-pill";
+    a.textContent = label;
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener";
+    links.append(a);
+  };
+  const lat = Number(option.latitude), lon = Number(option.longitude);
+  if (option.phoneNumber) link("Call", `tel:${String(option.phoneNumber).replace(/[^+\d]/g, "")}`);
+  if (option.websiteURL && /^https?:\/\//i.test(option.websiteURL)) link("Website", option.websiteURL);
+  if (Number.isFinite(lat) && Number.isFinite(lon) && !(lat === 0 && lon === 0)) {
+    link("Apple Maps", `https://maps.apple.com/?daddr=${lat},${lon}&q=${encodeURIComponent(option.name)}`);
+    link("Google Maps", `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`);
+  }
+  box.append(h, sub, links);
+  if (note) { const n = document.createElement("p"); n.className = "pc-note"; n.textContent = note; box.append(n); }
+  return box;
+}
+
+async function openPlaceCardFor(option, action) {
+  const seq = ++cardSeq;
+  const dialog = $("place-card");
+  const body = $("place-card-body");
+  try { placeDetail?.destroy(); } catch { /* already gone */ }
+  placeDetail = null;
+  $("place-card-title").textContent = option.name;
+  setCardAction(action);
+  const loading = document.createElement("div");
+  loading.className = "pc-loading";
+  loading.textContent = "Loading…";
+  body.replaceChildren(loading);
+  if (!dialog.open) { if (typeof dialog.showModal === "function") dialog.showModal(); else dialog.setAttribute("open", ""); }
+  const lat = Number(option.latitude), lon = Number(option.longitude);
+  const onApple = !!mapkitToken && Number.isFinite(lat) && Number.isFinite(lon) && !(lat === 0 && lon === 0)
+    && !String(option.id || "").startsWith("custom|");
+  if (!onApple) { body.replaceChildren(basicCard(option)); return; }
+  try {
+    const mk = await loadMapKit();
+    const [applePlace, ready] = await Promise.all([findApplePlace(mk, option), ensurePlaceDetail(mk)]);
+    if (seq !== cardSeq || !dialog.open) return;   // closed, or another card opened
+    if (!applePlace || !ready) { body.replaceChildren(basicCard(option, applePlace ? "" : "Apple Maps doesn’t have more about this place.")); return; }
+    body.replaceChildren();
+    placeDetail = showPlaceDetail(mk, body, applePlace, { dark: true });
+  } catch {
+    if (seq === cardSeq && dialog.open) body.replaceChildren(basicCard(option));
+  }
+}
+
+function infoButton(option, action) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "option-info";
+  b.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r="0.6" fill="currentColor"/></svg>';
+  b.setAttribute("aria-label", `About ${option.name}`);
+  b.addEventListener("click", (e) => { e.stopPropagation(); openPlaceCardFor(option, action()); });
+  return b;
 }
 
 function closePlaceCard() {
@@ -1089,9 +1194,17 @@ function wirePlaceCard() {
   const dialog = $("place-card");
   $("apple-card").addEventListener("click", openPlaceCard);
   $("place-card-close").addEventListener("click", closePlaceCard);
+  $("place-card-action").addEventListener("click", () => {
+    const action = cardAction;
+    if (!action) return;
+    closePlaceCard();
+    action.run();
+  });
   // Tap the dimmed area to close.
   dialog.addEventListener("click", (e) => { if (e.target === dialog) closePlaceCard(); });
   dialog.addEventListener("close", () => {
+    cardSeq++;
+    cardAction = null;
     try { placeDetail?.destroy(); } catch { /* already gone */ }
     placeDetail = null;
     $("place-card-body").replaceChildren();
@@ -2168,12 +2281,15 @@ async function renderResults(places, query, loading = false) {
   setStatus(isNearby ? (loading ? "Finding more places…" : "Tap one to add it, or search above.") : "");
   for (const { option, miles, out, rule, taken: inIt } of rows) {
     const taken = inIt || out || !!rule;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "result" + (rule ? " not-allowed" : "");
-    button.disabled = taken || adding;
+    // Tap the place for its card (with Add at the bottom); tap Add to add it.
+    const button = document.createElement("div");
+    button.className = "result" + (rule ? " not-allowed" : "") + (taken ? " is-taken" : "");
     button.dataset.taken = taken ? "1" : "0";
     button.dataset.id = option.id;
+    const main = document.createElement("button");
+    main.type = "button";
+    main.className = "result-main";
+    main.setAttribute("aria-label", `${option.name}: see details`);
 
     const [bg, ink] = tileColors(option.name);
     const tile = document.createElement("div");
@@ -2190,14 +2306,24 @@ async function renderResults(places, query, loading = false) {
     sub.textContent = rule ? `Not allowed in this group (${rule})`
       : `${option.category} · ${miles < 0.1 ? "<0.1" : miles < 10 ? miles.toFixed(1) : Math.round(miles)} mi${option.address ? " · " + option.address : ""}`;
     text.append(name, sub);
-    const add = document.createElement("span");
+    const add = document.createElement("button");
+    add.type = "button";
     add.className = "add";
     const mine = myPick();
     add.textContent = rule ? "" : out ? "Ruled out"
       : taken ? (isSpin() ? "In the wheel" : "In the vote")
       : mine ? "Swap" : "Add";
-    button.append(tile, text, add);
-    button.addEventListener("click", () => addOption(option));
+    add.hidden = !!rule;
+    add.disabled = taken || adding;
+    add.setAttribute("aria-label", `${add.textContent} ${option.name}`);
+    add.addEventListener("click", () => addOption(option));
+    main.append(tile, text);
+    main.addEventListener("click", () => openPlaceCardFor(option,
+      rule ? { disabledReason: `Not allowed in this group (${rule})` }
+      : out ? { disabledReason: "Someone in the group ruled it out" }
+      : inIt ? { disabledReason: isSpin() ? "It’s already in the wheel" : "It’s already in the vote" }
+      : { label: mine ? "Swap my pick for this" : isSpin() ? "Add it to the wheel" : "Suggest this place", run: () => addOption(option) }));
+    button.append(main, add);
     list.append(button);
   }
   if (isNearby && loading) {
@@ -2333,7 +2459,7 @@ async function addOption(option) {
   if (adding) return;
   adding = true;
   setStatus(myPick() ? `Swapping your pick for ${option.name}…` : `Adding ${option.name}…`);
-  [...$("suggest-results").children].forEach((b) => { b.disabled = true; });
+  $("suggest-results").querySelectorAll("button.add").forEach((b) => { b.disabled = true; });
   try {
     await ensureJoined();
     await runTransaction(db, async (tx) => {
@@ -2376,7 +2502,10 @@ async function addOption(option) {
     };
     setStatus(messages[error?.message] || "Couldn’t add it. Check your connection and try again.", true);
     // Let them pick something else (places already in the vote stay disabled).
-    [...$("suggest-results").children].forEach((b) => { b.disabled = b.dataset.taken === "1"; });
+    $("suggest-results").querySelectorAll(".result").forEach((r) => {
+      const b = r.querySelector("button.add");
+      if (b) b.disabled = r.dataset.taken === "1";
+    });
   } finally {
     adding = false;
   }

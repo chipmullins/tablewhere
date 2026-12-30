@@ -147,7 +147,7 @@ await test("Adding from the list works; Change my pick reopens instantly", async
   const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places: basePlaces }), storage: named });
   await page.waitForFunction(() => window.__mk.calls.length >= 5);
   await page.click("#suggest-open");
-  await page.click("#suggest-results .result[data-id^=\"sora\"]");
+  await page.click("#suggest-results .result[data-id^=\"sora\"] button.add");
   await page.waitForSelector("#pick-confirm:not([hidden])");
   const opt = await page.evaluate(() => window.__fake.get("sessions/s1").options[0]);
   assert(opt.name === "Sora Ramen" && opt.addedBy === "Sam" && opt.id.startsWith("sora ramen|"), JSON.stringify(opt));
@@ -325,7 +325,7 @@ await test("Group filters: hidden from Nearby, greyed in a name search, line und
   await page.press("#suggest-input", "Enter");
   await page.waitForFunction(() => document.querySelector("#suggest-list-label").textContent === "Results");
   const row = page.locator("#suggest-results .result").first();
-  assert(await row.isDisabled(), "greyed row can't be tapped");
+  assert(await row.locator("button.add").isHidden(), "greyed row can't be added");
   assert((await row.locator(".sub").textContent()) === "Not allowed in this group (no fast food)", await row.locator(".sub").textContent());
   assert(!errors.length, errors.join("; "));
   await context.close();
@@ -367,7 +367,7 @@ await test("Bars: hidden nearby unless the organizer shows them; a name search f
     const row = page.locator("#suggest-results .result").first();
     assert((await row.locator(".name").textContent()) === "West Sixth Taproom", "found by name");
     assert((await row.locator(".sub").textContent()).startsWith("Bar ·"), await row.locator(".sub").textContent());
-    assert(!(await row.isDisabled()), "a bar you searched for can be added");
+    assert(!(await row.locator("button.add").isDisabled()), "a bar you searched for can be added");
     assert(!errors.length, errors.join("; "));
     await context.close();
   }
@@ -405,7 +405,7 @@ await test("Distance limit: far places hidden nearby, greyed by name, line says 
   await page.press("#suggest-input", "Enter");
   await page.waitForFunction(() => document.querySelector("#suggest-list-label").textContent === "Results");
   const row = page.locator("#suggest-results .result").first();
-  assert(await row.isDisabled(), "too far: can't be added");
+  assert(await row.locator("button.add").isHidden(), "too far: can't be added");
   assert((await row.locator(".sub").textContent()) === "Not allowed in this group (over 2 mi away)", await row.locator(".sub").textContent());
   // Places already in the vote aren't ruled out by the limit (the organizer added them).
   assert(!(await page.locator("#options .ruled-out").count()), "nothing ruled out");
@@ -442,7 +442,7 @@ await test("Organizer turns a filter on after the page loaded: the add is refuse
   await page.click("#suggest-open");
   // Sneak the filter in without telling the page (as if the snapshot hadn't landed yet).
   await page.evaluate(() => { window.__fake.docs.get("sessions/s1").groupFilters = { noFastFood: true }; });
-  await page.click("#suggest-results .result[data-id^=\"mcdonald\"]");
+  await page.click("#suggest-results .result[data-id^=\"mcdonald\"] button.add");
   await page.waitForFunction(() => document.querySelector("#suggest-status").textContent.includes("isn’t allowed"));
   assert((await page.evaluate(() => window.__fake.get("sessions/s1").options.length)) === 0, "not added");
   await context.close();
@@ -587,6 +587,52 @@ await test("On my way: everyone's here", async () => {
   await page.waitForFunction(() => window.__fake.get("sessions/s1/eta/web-user"));
   await page.click("#omw-here");
   await page.waitForFunction(() => document.querySelector("#omw-line").textContent.startsWith("Everyone’s here (2)"));
+  await context.close();
+});
+
+// ---------------------------------------------------------------------------
+// The restaurant card from the picker and the vote list
+
+await test("Card: tap a place in Suggest a place for its card, then add it from there", async () => {
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places: basePlaces }), storage: named });
+  await page.waitForFunction(() => window.__mk.calls.length >= 5);
+  await page.click("#suggest-open");
+  await page.waitForSelector('#suggest-results .result[data-id^="sora"]');
+  await page.click('#suggest-results .result[data-id^="sora"] .result-main');
+  await page.waitForSelector("#place-card[open]");
+  assert((await page.textContent("#place-card-title")) === "Sora Ramen", "card title");
+  assert(await page.isVisible("#place-card-action"), "action shows");
+  assert((await page.textContent("#place-card-action")) === "Add it to the wheel", await page.textContent("#place-card-action"));
+  assert((await page.evaluate(() => window.__fake.get("sessions/s1").options.length)) === 0, "opening the card adds nothing");
+  await page.click("#place-card-action");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1").options.length === 1);
+  assert(!(await page.isVisible("#place-card")), "card closes");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Card: a vote's place opens its card with Vote for this", async () => {
+  const opts = [
+    { id: "a", name: "Sora Ramen", category: "Ramen", latitude: LEX.lat, longitude: LEX.lon, addedBy: "Chip", addedByID: "host",
+      phoneNumber: "(859) 555-0100", websiteURL: "https://sora.example" },
+    { id: "b", name: "Corner Grill", category: "American", latitude: LEX.lat + 0.01, longitude: LEX.lon, addedBy: "Chip", addedByID: "host" },
+  ];
+  const { page, context, errors } = await openPlan(browser, base, {
+    setup: setupScript({ session: { mode: "vote", options: opts }, places: basePlaces }), storage: named });
+  await page.waitForSelector("#options .option-wrap");
+  await page.click("#options .option-wrap:first-child .option-info");
+  await page.waitForSelector("#place-card[open]");
+  assert((await page.textContent("#place-card-action")) === "Vote for this", "vote action");
+  await page.click("#place-card-action");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/votes/web-user")?.optionID === "a");
+  await page.click("#options .option-wrap:first-child .option-info");
+  await page.waitForSelector("#place-card[open]");
+  assert((await page.textContent("#place-card-action")) === "Take my vote back", "take back");
+  await page.click("#place-card-close");
+  // Tapping the row itself still votes, as before.
+  await page.click("#options .option-wrap:nth-child(2) .option");
+  await page.waitForFunction(() => window.__fake.get("sessions/s1/votes/web-user")?.optionID === "b");
+  assert(!errors.length, errors.join("; "));
   await context.close();
 });
 
