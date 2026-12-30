@@ -67,6 +67,7 @@ import com.chipmullins.tablewhere.core.Place
 import com.chipmullins.tablewhere.data.Prefs
 import com.chipmullins.tablewhere.data.UndoCenter
 import com.chipmullins.tablewhere.data.Visit
+import com.chipmullins.tablewhere.ui.components.CapTextScale
 import com.chipmullins.tablewhere.ui.components.pressable
 import com.chipmullins.tablewhere.ui.detail.PlaceDetailScreen
 import com.chipmullins.tablewhere.ui.discover.DiscoverScreen
@@ -103,8 +104,13 @@ class Navigator {
     data class Entry(val route: Route, val key: String = UUID.randomUUID().toString())
 
     val stack = mutableStateListOf<Entry>()
-    fun push(r: Route) { stack.add(Entry(r)) }
-    fun pop() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    /** Which way the next change slides: back comes from the left. */
+    var goingBack = false
+        private set
+    fun push(r: Route) { goingBack = false; stack.add(Entry(r)) }
+    fun pop() { goingBack = true; if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    /** Back to the tab itself. */
+    fun clear() { goingBack = true; stack.clear() }
     fun replace(r: Route) { pop(); push(r) }
 
     companion object {
@@ -153,7 +159,7 @@ fun RootScreen(model: AppViewModel) {
 
     // Hand-offs from links, notifications, the widget and spin results.
     LaunchedEffect(model.pendingGroupSessionId) {
-        model.pendingGroupSessionId?.let { nav.stack.clear(); nav.push(Route.Lobby(it)); model.pendingGroupSessionId = null }
+        model.pendingGroupSessionId?.let { nav.clear(); nav.push(Route.Lobby(it)); model.pendingGroupSessionId = null }
     }
     LaunchedEffect(model.pendingPlanPlace) {
         model.pendingPlanPlace?.let { nav.push(Route.CreateGroup(it)); model.pendingPlanPlace = null }
@@ -171,7 +177,8 @@ fun RootScreen(model: AppViewModel) {
     Box(Modifier.fillMaxSize().background(T.night)) {
         val top = nav.stack.lastOrNull()
         AnimatedContent(top, label = "route", transitionSpec = {
-            (slideInHorizontally { it / 6 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 8 } + fadeOut())
+            val way = if (nav.goingBack) -1 else 1
+            (slideInHorizontally { way * it / 6 } + fadeIn()) togetherWith (slideOutHorizontally { -way * it / 8 } + fadeOut())
         }) { entry ->
             if (entry == null) {
                 val tab = model.selectedTab
@@ -200,10 +207,13 @@ fun RootScreen(model: AppViewModel) {
         val showsBar = route == null || route is Route.Detail || route is Route.Lobby
         UndoToastHost(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (showsBar) TabBarClearance + 8.dp else 16.dp))
         AnimatedVisibility(showsBar, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-            FloatingTabBar(model.selectedTab, Modifier.navigationBarsPadding().padding(bottom = 10.dp)) { tab ->
-                UndoCenter.dismiss()
-                nav.stack.clear()
-                model.select(tab)
+            // Capped like the system's own bar: very large text would push it off screen.
+            CapTextScale(1.25f) {
+                FloatingTabBar(model.selectedTab, Modifier.navigationBarsPadding().padding(bottom = 10.dp)) { tab ->
+                    UndoCenter.dismiss()
+                    nav.clear()
+                    model.select(tab)
+                }
             }
         }
 

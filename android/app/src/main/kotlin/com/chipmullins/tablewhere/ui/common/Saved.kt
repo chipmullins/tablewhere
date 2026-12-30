@@ -4,9 +4,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import com.chipmullins.tablewhere.core.GroupArea
 import com.chipmullins.tablewhere.core.Place
 import com.chipmullins.tablewhere.data.Prefs
 import org.json.JSONArray
+import org.json.JSONObject
 
 // How screens keep their state through a rotation, and while another screen is
 // on top (rememberSaveable). Everything is stored as plain text, so state saved
@@ -38,3 +40,9 @@ val DraftItemsSaver: Saver<SnapshotStateList<Pair<String, Int>>, Any> = listSave
     },
 )
 
+
+/** Where a plan looks for places, or null for the usual area. */
+val AreaSaver: Saver<GroupArea?, String> = Saver(
+    save = { a -> a?.let { JSONObject().put("name", it.name).put("lat", it.latitude).put("lon", it.longitude).toString() } },
+    restore = { s -> runCatching { JSONObject(s).let { GroupArea(it.getString("name"), it.getDouble("lat"), it.getDouble("lon")) } }.getOrNull() },
+)

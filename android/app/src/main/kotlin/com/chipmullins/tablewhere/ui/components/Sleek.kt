@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -22,24 +23,32 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -48,7 +57,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,7 +111,7 @@ fun SleekButton(
             .background(bg, shape)
             .then(if (kind == SleekKind.PLAIN) Modifier.border(1.dp, p.hairline, shape) else Modifier)
             .pressable(enabled, onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -109,7 +120,7 @@ fun SleekButton(
             Spacer(Modifier.width(8.dp))
         }
         Text(
-            text, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            text, color = fg, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
             style = if (kind == SleekKind.SAFFRON) display(17) else body(17, FontWeight.Bold),
         )
     }
@@ -176,7 +187,21 @@ fun RoundIconButton(
     }
 }
 
-/** A pill segmented control: soft track, white thumb (Eat out / Eat in, sources, Lists tabs). */
+/** True when the phone's text size is turned well up: rows and labels then wrap instead of cutting off. */
+val largeText: Boolean @Composable get() = LocalDensity.current.fontScale > 1.3f
+
+/** Holds text at [max] times its normal size, for the few spots with no room to grow (the tab bar, the Spin button). */
+@Composable
+fun CapTextScale(max: Float, content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(d.density, minOf(d.fontScale, max)), content = content)
+}
+
+/**
+ * A pill segmented control: soft track, white thumb (Eat out / Eat in,
+ * sources, Lists tabs). Labels shrink a little to fit, like iPhone; at very
+ * large text sizes the control scrolls sideways instead.
+ */
 @Composable
 fun <V> SleekSegmented(
     title: String,
@@ -188,26 +213,30 @@ fun <V> SleekSegmented(
 ) {
     val p = T
     val haptics = LocalHapticFeedback.current
+    val scrolls = largeText && options.size > 2
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.segmentTrack).padding(4.dp)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.segmentTrack)
+            .then(if (scrolls) Modifier.horizontalScroll(rememberScrollState()) else Modifier).padding(4.dp)
             .semantics { contentDescription = title },
     ) {
         options.forEach { (label, value) ->
             val on = value == selection
             val thumb by animateColorAsState(if (on) p.segmentThumb else Color.Transparent, label = "thumb")
             Box(
-                Modifier.weight(1f).heightIn(min = height)
+                (if (scrolls) Modifier else Modifier.weight(1f)).heightIn(min = height)
                     .then(if (on) Modifier.shadow(1.5.dp, RoundedCornerShape(12.dp), clip = false) else Modifier)
                     .clip(RoundedCornerShape(12.dp)).background(thumb)
                     .clickable(role = Role.Tab) {
                         if (!on) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelect(value) }
                     }
                     .semantics { selected = on }
-                    .padding(horizontal = 6.dp),
+                    .padding(horizontal = if (scrolls) 14.dp else 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = body(14, if (on) FontWeight.Bold else FontWeight.SemiBold),
-                    color = if (on) p.text else p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val style = body(14, if (on) FontWeight.Bold else FontWeight.SemiBold).copy(color = if (on) p.text else p.muted)
+                if (scrolls) Text(label, style = style, maxLines = 1)
+                else BasicText(label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 10.5.sp, maxFontSize = 14.sp, stepSize = 0.5.sp))
             }
         }
     }
@@ -340,20 +369,31 @@ fun Card(modifier: Modifier = Modifier, radius: Dp = Radius.card, padding: Paddi
     Box(modifier.fillMaxWidth().clip(shape).background(p.surface).border(BorderStroke(1.dp, p.hairline), shape).padding(padding)) { content() }
 }
 
+/** One row of a grouped card in a list: the first and last round the card's corners, the rest get a hairline above. */
+@Composable
+fun Modifier.groupedRow(first: Boolean, last: Boolean): Modifier {
+    val p = T
+    val r = Radius.card
+    return clip(RoundedCornerShape(topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp,
+        bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp))
+        .background(p.surface)
+        .drawBehind { if (!first) drawRect(p.hairline, Offset(16.dp.toPx(), 0f), Size(size.width - 16.dp.toPx(), 1.dp.toPx())) }
+}
+
 /** A small selectable chip (cuisines, diet, "No fast food"). */
 @Composable
 fun Chip(label: String, selected: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: () -> Unit) {
     val p = T
     val shape = CircleShape
     Row(
-        modifier.heightIn(min = 36.dp).clip(shape).background(if (selected) p.saffron else p.surface)
+        modifier.heightIn(min = 40.dp).clip(shape).background(if (selected) p.saffron else p.surface)
             .border(1.dp, if (selected) Color.Transparent else p.hairline, shape)
             .clickable(role = Role.Checkbox, onClick = onClick).semantics { this.selected = selected }
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, tint = if (selected) p.onSaffron else p.accentText, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)) }
-        Text(label, style = body(14, FontWeight.SemiBold), color = if (selected) p.onSaffron else p.text, maxLines = 1)
+        Text(label, style = body(14, FontWeight.SemiBold), color = if (selected) p.onSaffron else p.text, maxLines = if (largeText) 2 else 1)
     }
 }
 

@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chipmullins.tablewhere.core.GroupArea
@@ -66,6 +67,7 @@ import com.chipmullins.tablewhere.group.GroupService
 import com.chipmullins.tablewhere.ui.AppViewModel
 import com.chipmullins.tablewhere.ui.Navigator
 import com.chipmullins.tablewhere.ui.Route
+import com.chipmullins.tablewhere.ui.common.AreaSaver
 import com.chipmullins.tablewhere.ui.common.DraftItemsSaver
 import com.chipmullins.tablewhere.ui.common.PlaceRow
 import com.chipmullins.tablewhere.ui.common.PlaceStateListSaver
@@ -79,6 +81,7 @@ import com.chipmullins.tablewhere.ui.components.RoundIconButton
 import com.chipmullins.tablewhere.ui.components.ScreenTitle
 import com.chipmullins.tablewhere.ui.components.SectionLabel
 import com.chipmullins.tablewhere.ui.components.SleekRow
+import com.chipmullins.tablewhere.ui.components.largeText
 import com.chipmullins.tablewhere.ui.components.plural
 import com.chipmullins.tablewhere.ui.components.pressable
 import com.chipmullins.tablewhere.ui.theme.T
@@ -146,7 +149,10 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
         val key = com.chipmullins.tablewhere.core.PotluckBoard.matchKey(clean)
         if (potluckItems.none { com.chipmullins.tablewhere.core.PotluckBoard.matchKey(it.first) == key }) potluckItems.add(clean to 1)
     }
-    val area = GroupArea(model.locationName, model.center.first, model.center.second)
+    val usualArea = GroupArea(model.locationName, model.center.first, model.center.second)
+    // An area chosen in the place picker is saved on the plan, so friends' pickers start there too.
+    var pickedArea by rememberSaveable(stateSaver = AreaSaver) { mutableStateOf<GroupArea?>(null) }
+    val area = pickedArea ?: usualArea
 
     // Surprise us: up to 12 random places nearby.
     LaunchedEffect(mode, surprise == null) {
@@ -434,7 +440,8 @@ fun CreateGroupScreen(model: AppViewModel, nav: Navigator, startPlace: Place?) {
     }
 
     if (picking) GroupPlacePicker(model, when (mode) { SetupMode.VOTE -> "Add places"; SetupMode.SPIN -> "Choose your pick"; else -> "Choose the place" },
-        area, filters, taken = emptySet(), maxMiles = filters?.maxMiles?.takeIf { mode == SetupMode.SPIN }, selected = places.map { it.id }.toSet(), multi = mode == SetupMode.VOTE, limit = maxPlaces,
+        // The spin's distance limit is measured from the plan's own area.
+        if (mode == SetupMode.SPIN && maxMiles != null) area else usualArea, filters, taken = emptySet(), startArea = pickedArea, onAreaChange = { pickedArea = it; surprise = null }, maxMiles = filters?.maxMiles?.takeIf { mode == SetupMode.SPIN }, selected = places.map { it.id }.toSet(), multi = mode == SetupMode.VOTE, limit = maxPlaces,
         onPick = { place ->
             if (places.any { it.id == place.id }) places.removeAll { it.id == place.id }
             else if (places.size < maxPlaces) places.add(place) else if (maxPlaces == 1) { places.clear(); places.add(place) }
@@ -481,7 +488,7 @@ private fun StartBar(status: String, title: String, enabled: Boolean, onStart: (
     val p = T
     Column(Modifier.fillMaxWidth().background(p.night).navigationBarsPadding().padding(horizontal = 24.dp).padding(top = 10.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(status, style = body(13, FontWeight.SemiBold), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(status, style = body(13, FontWeight.SemiBold), color = p.muted, textAlign = TextAlign.Center, maxLines = if (largeText) 3 else 1, overflow = TextOverflow.Ellipsis)
         Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(18.dp)).background(if (enabled) p.saffron else p.surfaceHigh)
             .pressable(enabled, onClick = onStart), contentAlignment = Alignment.Center) {
             Text(title, style = display(17), color = if (enabled) p.onSaffron else p.muted)

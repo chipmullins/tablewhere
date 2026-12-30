@@ -60,6 +60,7 @@ import com.chipmullins.tablewhere.data.Prefs
 import com.chipmullins.tablewhere.ui.components.InitialTile
 import com.chipmullins.tablewhere.ui.components.SleekButton
 import com.chipmullins.tablewhere.ui.components.SleekKind
+import com.chipmullins.tablewhere.ui.components.largeText
 import com.chipmullins.tablewhere.ui.components.pressable
 import com.chipmullins.tablewhere.ui.theme.Radius
 import com.chipmullins.tablewhere.ui.theme.T
@@ -78,8 +79,8 @@ fun PlaceRow(place: Place, modifier: Modifier = Modifier, subtitle: String? = nu
         InitialTile(place.name, size = 52.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(place.name, style = body(16, FontWeight.Bold), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle ?: "${place.category} · ${place.distanceLabel}", style = body(13), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(place.name, style = body(16, FontWeight.Bold), color = p.text, maxLines = if (largeText) 3 else 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle ?: "${place.category} · ${place.distanceLabel}", style = body(13), color = p.muted, maxLines = if (largeText) 3 else 1, overflow = TextOverflow.Ellipsis)
         }
         trailing?.invoke()
     }

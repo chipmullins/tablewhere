@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -23,16 +25,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.LocationOff
-import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.rounded.WrongLocation
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -50,9 +55,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.chipmullins.tablewhere.core.CuisineFilter
+import com.chipmullins.tablewhere.core.DietFilter
 import com.chipmullins.tablewhere.core.Place
 import com.chipmullins.tablewhere.core.Randomizer
 import com.chipmullins.tablewhere.data.SavedList
@@ -75,12 +85,16 @@ import com.chipmullins.tablewhere.ui.components.Chip
 import com.chipmullins.tablewhere.ui.components.RoundIconButton
 import com.chipmullins.tablewhere.ui.components.ScreenTitle
 import com.chipmullins.tablewhere.ui.components.SectionLabel
+import com.chipmullins.tablewhere.ui.components.SleekButton
+import com.chipmullins.tablewhere.ui.components.SleekKind
+import com.chipmullins.tablewhere.ui.components.largeText
 import com.chipmullins.tablewhere.ui.components.plural
 import com.chipmullins.tablewhere.ui.components.pressable
 import com.chipmullins.tablewhere.ui.theme.Radius
 import com.chipmullins.tablewhere.ui.theme.T
 import com.chipmullins.tablewhere.ui.theme.TabBarClearance
 import com.chipmullins.tablewhere.ui.theme.body
+import com.chipmullins.tablewhere.ui.theme.display
 import kotlinx.coroutines.delay
 
 /**
@@ -149,13 +163,17 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
                     SleekField(query, { query = it }, "Search by name or craving")
                     if (results == null) {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Pill(if (model.isUsingCurrentLocation) Icons.Rounded.MyLocation else Icons.Rounded.LocationOn,
-                                "${model.locationName} · ${Radii.label(model.radiusMiles)}") { showLocation = true }
-                            Pill(Icons.Rounded.Tune, "Filters") { showFilters = true }
-                            Pill(Icons.Rounded.Map, "Map") { nav.push(Route.FullMap) }
-                        }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             CuisineFilter.specific.forEach { c -> Chip(c.label, c in model.cuisines) { model.toggleCuisine(c) } }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Pill(if (model.isUsingCurrentLocation) Icons.Rounded.MyLocation else Icons.Rounded.LocationOn, model.locationName) { showLocation = true }
+                            // Back to where you are, when you're looking somewhere else.
+                            if (!model.isUsingCurrentLocation && !denied && model.location.hasPermission) Box(
+                                Modifier.size(40.dp).clip(CircleShape).background(p.accentSoft).pressable { model.useCurrentLocation() }, contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.MyLocation, "Use my location", tint = p.accentText, modifier = Modifier.size(17.dp))
+                            }
+                            Pill(Icons.Rounded.Tune, listOfNotNull(Radii.label(model.radiusMiles),
+                                model.diet.label.takeIf { model.diet != DietFilter.NONE }).joinToString(" · "), "Filters") { showFilters = true }
                         }
                         if (model.cuisines.size > 1) Text("Mixing ${model.cuisineSummary}", style = body(13), color = p.muted)
                     }
@@ -193,24 +211,29 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
                         icon = Icons.Rounded.WifiOff, primary = "Try again" to { model.refresh() })
                 }
                 (model.isLoading || !model.hasSearched) && visible.isEmpty() -> items(5) { SkeletonRow() }
-                visible.isEmpty() -> item {
-                    val bigger = Radii.presets.firstOrNull { it > model.radiusMiles }
-                    EmptyState("No places in range", "Nothing matches nearby.",
-                        primary = bigger?.let { "Search ${Radii.label(it)} instead" to { model.setRadius(it) } },
-                        secondary = if (model.cuisines.isNotEmpty() || model.diet != com.chipmullins.tablewhere.core.DietFilter.NONE)
-                            "Clear filters" to { model.setCuisineSet(emptySet()); model.setDietFilter(com.chipmullins.tablewhere.core.DietFilter.NONE) } else null)
-                }
+                visible.isEmpty() -> item { NoResults(model) }
                 else -> {
+                    item { HintCard(Hint.DISCOVER_MAP, Modifier.padding(top = 16.dp)) }
                     item {
-                        SpinForIt(visible.size, model.cuisineSummary, noFast, localOnly) {
+                        SpinForIt(model, visible.size, noFast, localOnly) {
                             model.eatIn = false; model.spinSource = SpinSource.NEARBY; model.pendingSpin = true; model.select(AppTab.SPIN)
                         }
                     }
-                    item { HintCard(Hint.DISCOVER_MAP, Modifier.padding(top = 12.dp, bottom = 8.dp)) }
-                    item { SectionLabel("Nearby", Modifier.padding(top = 8.dp, bottom = 4.dp)) }
+                    item {
+                        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Nearby", style = display(18), color = p.text, modifier = Modifier.semantics { heading() })
+                            if (model.isLoading) CircularProgressIndicator(Modifier.padding(start = 10.dp).size(16.dp), color = p.muted, strokeWidth = 2.dp)
+                            Spacer(Modifier.weight(1f))
+                            Box(Modifier.heightIn(min = 44.dp).pressable { model.prefs.dismissHint(Hint.DISCOVER_MAP.id); nav.push(Route.FullMap) }.padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center) {
+                                Text("Map", style = body(14, FontWeight.SemiBold), color = p.accentText)
+                            }
+                        }
+                    }
                     val rows = visible.take(shown)
                     itemsIndexed(rows, key = { _, it -> it.id }) { index, place ->
                         Column {
+                            if (index > 0) Hairline()
                             PlaceRow(place, onClick = { nav.push(Route.Detail(place)) }) {
                                 HeartButton(place.id in favIds, place.name) { model.actions.toggle(place, SavedList.FAVORITES) }
                             }
@@ -219,8 +242,7 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
                         }
                     }
                     if (visible.size > shown) item {
-                        Text("Show more · ${visible.size - shown} left", style = body(15, FontWeight.SemiBold), color = p.accentText,
-                            modifier = Modifier.fillMaxWidth().clickable { shown += 25 }.padding(16.dp))
+                        SleekButton("Show more · ${visible.size - shown} left", Modifier.padding(top = 12.dp), kind = SleekKind.PLAIN, height = 50.dp) { shown += 25 }
                     }
                 }
             }
@@ -231,9 +253,10 @@ fun DiscoverScreen(model: AppViewModel, nav: Navigator) {
 }
 
 @Composable
-private fun Pill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun Pill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, name: String? = null, onClick: () -> Unit) {
     val p = T
-    Row(Modifier.clip(RoundedCornerShape(50)).background(p.surface).pressable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+    Row(Modifier.heightIn(min = 40.dp).clip(CircleShape).background(p.surface).border(1.dp, p.hairline, CircleShape)
+        .pressable(onClick = onClick).padding(horizontal = 14.dp).then(if (name != null) Modifier.semantics { contentDescription = name } else Modifier),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = p.accentText, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
@@ -241,20 +264,47 @@ private fun Pill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: S
     }
 }
 
+/** "Spin for it", and what the spin will use: "165 places · 2 mi · Mexican · No fast food". */
 @Composable
-private fun SpinForIt(count: Int, cuisines: String, noFast: Boolean, localOnly: Boolean, onClick: () -> Unit) {
+private fun SpinForIt(model: AppViewModel, count: Int, noFast: Boolean, localOnly: Boolean, onClick: () -> Unit) {
     val p = T
-    Row(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(Radius.button)).background(p.accentSoft).pressable(onClick = onClick)
-        .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Rounded.AutoAwesome, null, tint = p.accentText)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Spin for it", style = body(15, FontWeight.Bold), color = p.text)
-            Text("${plural(count, "place")} · ${if (cuisines == "all") "all cuisines" else cuisines}${if (noFast) " · no fast food" else ""}${if (localOnly) " · local spots only" else ""}",
-                style = body(13), color = p.muted)
+    val detail = listOfNotNull(plural(count, "place"), Radii.label(model.radiusMiles), model.cuisineSummary.takeIf { model.cuisines.isNotEmpty() },
+        model.diet.label.takeIf { model.diet != DietFilter.NONE }, "No fast food".takeIf { noFast }, "Local spots only".takeIf { localOnly }).joinToString(" · ")
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(Radius.button + 2.dp)).background(p.accentSoft).pressable(onClick = onClick)
+        .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).clip(CircleShape).background(p.saffron), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.AutoAwesome, null, tint = p.onSaffron, modifier = Modifier.size(21.dp))
         }
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Spin for it", style = body(15, FontWeight.Bold), color = p.text)
+            Text(detail, style = body(13), color = p.muted, maxLines = if (largeText) 3 else 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = p.muted)
     }
 }
+
+/** Nothing to show: say why (blacklist, filters, how far) and offer the fix. */
+@Composable
+private fun NoResults(model: AppViewModel) {
+    val onlyBlacklist = model.rules().copy(excludeFastFood = false, excludeCoffeeAndSweets = false, localOnly = false, includeBars = true)
+    val hidden = model.places.size - Randomizer.eligible(model.places, onlyBlacklist).size
+    val what = listOfNotNull(model.diet.label.lowercase().takeIf { model.diet != DietFilter.NONE }, "local".takeIf { model.localOnly },
+        model.cuisineSummary.takeIf { model.cuisines.isNotEmpty() })
+    val bigger = Radii.presets.firstOrNull { it >= model.radiusMiles * 1.5 } ?: 10.0.takeIf { model.radiusMiles < 10 }
+    val within = Radii.label(model.radiusMiles)
+    val message = (if (what.isEmpty()) "No restaurants within $within." else "Nothing ${what.joinToString(" ")} within $within.") +
+        (if (hidden > 0) " $hidden ${if (hidden == 1) "is" else "are"} on your blacklist." else "") +
+        (if (bigger != null) " Widen the road a little and there’s plenty." else " Try fewer filters.")
+    val clear = ("Clear filters" to {
+        model.setCuisineSet(emptySet()); model.setDietFilter(DietFilter.NONE)
+        model.prefs.excludeFastFood.value = false; model.prefs.localOnly.value = false
+    }).takeIf { what.isNotEmpty() || model.excludeFastFood }
+    val widen = bigger?.let { "Search ${Radii.label(it)} instead" to { model.setRadius(it) } }
+    EmptyState("A dead end, for now", message, icon = Icons.Rounded.WrongLocation, primary = widen ?: clear, secondary = if (widen != null) clear else null)
+}
+
+@Composable
+private fun Hairline() = Box(Modifier.fillMaxWidth().height(1.dp).background(T.hairline))
 
 @Composable
 private fun SkeletonRow() {

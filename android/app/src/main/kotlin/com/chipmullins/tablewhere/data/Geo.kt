@@ -33,9 +33,12 @@ data class Metro(val name: String, val label: String, val latitude: Double, val 
     companion object {
         const val RADIUS_METERS = 25 * 1609.344
 
-        fun group(items: List<SavedPlace>): List<Metro> {
+        fun group(items: List<SavedPlace>): List<Metro> = sections(items).map { it.first }
+
+        /** Each metro with its places, most places first. */
+        fun sections(items: List<SavedPlace>): List<Pair<Metro, List<SavedPlace>>> {
             val left = items.toMutableList()
-            val out = mutableListOf<Metro>()
+            val out = mutableListOf<Pair<Metro, List<SavedPlace>>>()
             while (left.isNotEmpty()) {
                 val seed = left.first()
                 val members = left.filter { Geo.meters(seed.latitude, seed.longitude, it.latitude, it.longitude) <= RADIUS_METERS }
@@ -44,9 +47,9 @@ data class Metro(val name: String, val label: String, val latitude: Double, val 
                     .maxByOrNull { it.value }?.key ?: "Nearby area"
                 val others = members.map { it.city }.filter { it.isNotEmpty() && it != city }.distinct().size
                 out.add(Metro(city, if (others > 0) "$city area" else city,
-                    members.map { it.latitude }.average(), members.map { it.longitude }.average(), members.size))
+                    members.map { it.latitude }.average(), members.map { it.longitude }.average(), members.size) to members)
             }
-            return out.sortedByDescending { it.count }
+            return out.sortedByDescending { it.first.count }
         }
     }
 }

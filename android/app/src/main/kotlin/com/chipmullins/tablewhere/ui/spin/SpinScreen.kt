@@ -79,6 +79,7 @@ import com.chipmullins.tablewhere.ui.common.HintCard
 import com.chipmullins.tablewhere.ui.common.LocationPickerSheet
 import com.chipmullins.tablewhere.ui.common.SearchFiltersSheet
 import com.chipmullins.tablewhere.ui.components.Badge
+import com.chipmullins.tablewhere.ui.components.CapTextScale
 import com.chipmullins.tablewhere.ui.components.Chip
 import com.chipmullins.tablewhere.ui.components.FloatingPill
 import com.chipmullins.tablewhere.ui.components.SheetGrabber
@@ -370,7 +371,7 @@ private fun SpinSheet(
             }
         }
 
-        SpinButton(enabled = pool.size >= minimum && !spinning, spinning = spinning, reelName = reelName, onClick = onSpin)
+        CapTextScale(1.3f) { SpinButton(enabled = pool.size >= minimum && !spinning, spinning = spinning, reelName = reelName, onClick = onSpin) }
         Text(message ?: if (pool.size < minimum) emptyText(model) else footnote(model, pool.size),
             style = body(13), color = p.muted, modifier = Modifier.align(Alignment.CenterHorizontally))
         if (!model.eatIn) { HintCard(Hint.SPIN_FIRST); HintCard(Hint.MY_WHEEL); HintCard(Hint.EAT_IN) }

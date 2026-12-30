@@ -1,26 +1,48 @@
 package com.chipmullins.tablewhere.ui.group
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.NearMe
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.SelectableDates
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.chipmullins.tablewhere.core.CuisineFilter
 import com.chipmullins.tablewhere.core.DietFilter
+import com.chipmullins.tablewhere.data.ChosenLocation
+import com.chipmullins.tablewhere.data.SavedList
+import com.chipmullins.tablewhere.maps.Geocoding
+import com.chipmullins.tablewhere.ui.common.Radii
+import com.chipmullins.tablewhere.ui.common.RadiusSlider
 import com.chipmullins.tablewhere.ui.common.ToggleRow
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
@@ -63,23 +85,33 @@ import com.chipmullins.tablewhere.ui.common.PlaceRow
 import com.chipmullins.tablewhere.ui.common.Sheet
 import com.chipmullins.tablewhere.ui.common.SleekField
 import com.chipmullins.tablewhere.ui.components.Chip
+import com.chipmullins.tablewhere.ui.components.RoundIconButton
 import com.chipmullins.tablewhere.ui.components.SectionLabel
 import com.chipmullins.tablewhere.ui.components.SleekButton
 import com.chipmullins.tablewhere.ui.components.SleekKind
+import com.chipmullins.tablewhere.ui.components.SleekRow
+import com.chipmullins.tablewhere.ui.components.SleekSegmented
+import com.chipmullins.tablewhere.ui.components.groupedRow
+import com.chipmullins.tablewhere.ui.components.pressable
 import com.chipmullins.tablewhere.ui.detail.DetailPick
 import com.chipmullins.tablewhere.ui.detail.PlaceDetailDialog
+import com.chipmullins.tablewhere.ui.theme.DialogSystemBars
+import com.chipmullins.tablewhere.ui.theme.Radius
 import com.chipmullins.tablewhere.ui.theme.T
 import com.chipmullins.tablewhere.ui.theme.body
+import com.chipmullins.tablewhere.ui.theme.display
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.launch
 
 /**
  * Picks places for a group (GroupPlacePicker.swift): search by name or
- * craving, or Nearby the group area (with a map; tap a pin, then Add). Places
+ * craving, Nearby (with a map; tap a pin, then Add), or your Favorites and To
+ * try. Where to look starts at the group area and can be any city or map spot. Places
  * that break the group's filters, or are already in, can't be added. Tap a
  * place to open it; the plus or check on the right picks it in one tap.
  * [pickTitle] is the restaurant screen's button for a one-pick picker.
@@ -97,6 +129,9 @@ fun GroupPlacePicker(
     pickTitle: String = "Choose this place",
     /** The organizer's "Keep picks within" (miles from [area]), when it applies to you. */
     maxMiles: Int? = null,
+    /** Somewhere else you chose to look, and what to do when you choose (null: back to [area]). */
+    startArea: GroupArea? = null,
+    onAreaChange: (GroupArea?) -> Unit = {},
     onPick: (Place) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -113,8 +148,16 @@ fun GroupPlacePicker(
     var radiusMiles by remember { mutableStateOf(maxOf(model.radiusMiles, 3.0)) }
     var showFilters by remember { mutableStateOf(false) }
     var showWhere by remember { mutableStateOf(false) }
-    val lat = area?.latitude ?: model.center.first
-    val lon = area?.longitude ?: model.center.second
+    var showAreaSearch by remember { mutableStateOf(false) }
+    var showAreaMap by remember { mutableStateOf(false) }
+    var pickedArea by remember { mutableStateOf(startArea) }
+    fun look(at: GroupArea?) { pickedArea = at; onAreaChange(at) }
+    val sourceId by model.prefs.pickerSource.state.collectAsState()
+    val source = PickerSource.entries.firstOrNull { it.id == sourceId } ?: PickerSource.NEARBY
+    // A distance limit is measured from the group area, so that's where you look.
+    val lookAt = if (maxMiles == null) pickedArea ?: area else area
+    val lat = lookAt?.latitude ?: model.center.first
+    val lon = lookAt?.longitude ?: model.center.second
     // With a distance limit, search exactly that far.
     val miles = maxMiles?.toDouble() ?: radiusMiles
     val nearbyMeters = miles * Place.METERS_PER_MILE
@@ -124,7 +167,7 @@ fun GroupPlacePicker(
         nearby = runCatching { model.search.nearby(lat, lon, nearbyMeters, cuisines, diet) }
             .getOrElse { failed = true; emptyList() }
     }
-    LaunchedEffect(query) {
+    LaunchedEffect(query, lat, lon) {
         if (query.trim().length < 2) { results = emptyList(); return@LaunchedEffect }
         delay(350)
         // A name search looks 15 mi out (or just past the limit, so a place over it shows greyed).
@@ -137,50 +180,67 @@ fun GroupPlacePicker(
     // Group filters, then the distance limit.
     fun ruleFor(place: Place): String? = filters?.rule(place.name, place.category)
         ?: maxMiles?.let { GroupFilters(maxMiles = it).distanceRule(place.latitude, place.longitude, area0) }
-    val savedPlaces = saved.filter { it.isShareable }.map { it.asPlace(lat, lon) }.filter { it.distanceMiles < 25 }
-    val list = (if (query.trim().length >= 2) results else (savedPlaces + Randomizer.eligible(nearby ?: emptyList(), rules)).distinctBy { it.id })
-        .filter { it.id !in taken }.take(30)
+    val searching = query.trim().length >= 2
+    // Your own lists: a coffee shop or a bar is there on purpose.
+    val chosenRules = rules.copy(excludeCoffeeAndSweets = false, includeBars = true)
+    val yours = saved.filter { it.list == source.list && it.isShareable }.map { it.asPlace(lat, lon) }
+    val list = when {
+        searching -> results
+        source == PickerSource.NEARBY -> Randomizer.eligible(nearby ?: emptyList(), rules)
+        else -> Randomizer.eligible(yours, chosenRules).filter { ruleFor(it) == null }.sortedBy { it.distanceMeters }
+    }.distinctBy { it.id }.filter { it.id !in taken }.take(40)
 
     Sheet(title, onDismiss, full = true) {
         filters?.summary?.let { Text(it, style = body(13), color = p.muted) }
         SleekField(query, { query = it }, "Search restaurants or cravings")
-        // Where and how far, in one row (it opens Where to look).
-        Row(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-            .clickable(role = Role.Button) { showWhere = true }.padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.NearMe, null, tint = p.accentText, modifier = Modifier.padding(end = 10.dp))
-            Text(buildString {
-                append(area?.name ?: "Near you")
-                append(" · within ${miles.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }} mi")
-            }, style = body(15, androidx.compose.ui.text.font.FontWeight.SemiBold), color = p.text, modifier = Modifier.weight(1f))
-            Icon(Icons.Rounded.ChevronRight, "Where to look", tint = p.muted)
-        }
-        // One row of chips: Filters (diet, leave out, bars), then cuisines.
-        val noFast by model.prefs.excludeFastFood.state.collectAsState()
-        val noSweets by model.prefs.excludeCoffeeAndSweets.state.collectAsState()
-        val localOnly by model.prefs.localOnly.state.collectAsState()
-        val bars by model.prefs.includeBars.state.collectAsState()
-        val on = listOf(diet != DietFilter.NONE, noFast, noSweets, localOnly, bars).count { it }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip(if (on > 0) "Filters · $on" else "Filters", on > 0, icon = Icons.Rounded.Tune) { showFilters = true }
-            Chip("All", cuisines.isEmpty()) { cuisines = emptySet() }
-            CuisineFilter.specific.forEach { c ->
-                Chip(c.label, c in cuisines) {
-                    cuisines = if (c in cuisines) cuisines - c else if (cuisines.size < CuisineFilter.MAX_SELECTION) cuisines + c else cuisines
+        if (!searching) SleekSegmented("Show", PickerSource.entries.map { it.label to it }, source) { model.prefs.pickerSource.value = it.id }
+        if (!searching && source == PickerSource.NEARBY) {
+            // Where and how far, in one row (it opens Where to look).
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp)).background(p.surface)
+                .clickable(role = Role.Button) { showWhere = true }.padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (pickedArea != null && maxMiles == null) Icons.Rounded.Place else Icons.Rounded.NearMe, null, tint = p.accentText, modifier = Modifier.padding(end = 10.dp))
+                Text("${lookAt?.name ?: "Near you"} · within ${Radii.label(miles)}",
+                    style = body(15, FontWeight.SemiBold), color = p.text, modifier = Modifier.weight(1f))
+                Icon(Icons.Rounded.ChevronRight, "Where to look", tint = p.muted)
+            }
+            // One row of chips: Filters (diet, leave out, bars), then cuisines.
+            val noFast by model.prefs.excludeFastFood.state.collectAsState()
+            val noSweets by model.prefs.excludeCoffeeAndSweets.state.collectAsState()
+            val localOnly by model.prefs.localOnly.state.collectAsState()
+            val bars by model.prefs.includeBars.state.collectAsState()
+            val on = listOf(diet != DietFilter.NONE, noFast, noSweets, localOnly, bars).count { it }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip(if (on > 0) "Filters · $on" else "Filters", on > 0, icon = Icons.Rounded.Tune) { showFilters = true }
+                Chip("All", cuisines.isEmpty()) { cuisines = emptySet() }
+                CuisineFilter.specific.forEach { c ->
+                    Chip(c.label, c in cuisines) {
+                        cuisines = if (c in cuisines) cuisines - c else if (cuisines.size < CuisineFilter.MAX_SELECTION) cuisines + c else cuisines
+                    }
                 }
             }
         }
         if (multi) Text("${selected.size} of $limit", style = body(13), color = p.muted)
-        if (query.trim().length < 2 && list.isNotEmpty()) {
+        if (!searching && source == PickerSource.NEARBY && list.isNotEmpty()) {
             MapKitMap(Modifier.fillMaxWidth().height(200.dp), MapRegion(lat, lon, 3.0),
                 list.filter { ruleFor(it) == null }.take(15).map { MapPin(it.id, it.name, it.latitude, it.longitude,
                     "${it.category} · ${String.format(java.util.Locale.US, "%.1f", Geo.miles(lat, lon, it.latitude, it.longitude))} mi",
                     action = if (it.id in selected) "Remove" else "Add") },
-                fitKey = list.size,
+                fitKey = listOf(list.size, lat, lon),
                 onPinAction = { id -> list.firstOrNull { it.id == id }?.let(onPick) })
-            SectionLabel(if (nearby == null) "Finding places nearby…" else area?.name?.let { "Near $it" } ?: "Nearby")
+            SectionLabel("Within ${Radii.label(miles)} of ${lookAt?.name ?: "you"}")
         }
-        if (failed && list.isEmpty()) Text("Couldn’t load places nearby. Search by name above.", style = body(14), color = p.muted)
+        when {
+            searching || list.isNotEmpty() -> {}
+            source != PickerSource.NEARBY -> Text(when {
+                yours.isNotEmpty() -> if (source == PickerSource.FAVORITES) "None of your favorites can be added here." else "None of your places to try can be added here."
+                source == PickerSource.FAVORITES -> "Tap the heart on a restaurant to see it here."
+                else -> "Curious about a place? Bookmark it and it shows up here."
+            }, style = body(14), color = p.muted)
+            nearby == null -> Text("Finding places nearby…", style = body(14), color = p.muted)
+            failed -> Text("Couldn’t load places nearby. Search by name above.", style = body(14), color = p.muted)
+            else -> Text("Nothing matches. Try a bigger radius, fewer filters, or search above.", style = body(14), color = p.muted)
+        }
         list.forEach { place ->
             val rule = ruleFor(place)
             val miles = Geo.miles(lat, lon, place.latitude, place.longitude)
@@ -219,18 +279,25 @@ fun GroupPlacePicker(
         SleekButton("Done") { showFilters = false }
     }
     if (showWhere) Sheet("Where to look", { showWhere = false }) {
-        Text(area?.name ?: "Near you", style = body(17, androidx.compose.ui.text.font.FontWeight.Bold), color = p.text)
+        SectionLabel("Area")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (pickedArea != null && maxMiles == null) Icons.Rounded.Place else Icons.Rounded.NearMe, null, tint = p.accentText, modifier = Modifier.padding(end = 10.dp))
+            Text(lookAt?.name ?: "Near you", style = body(17, FontWeight.Bold), color = p.text)
+        }
         if (maxMiles != null) {
             Text("The organizer kept picks within $maxMiles mi of ${area?.name ?: "the group area"}.", style = body(14), color = p.muted)
         } else {
-            SectionLabel("How far")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1.0, 2.0, 3.0, 5.0, 10.0, 25.0).forEach { m -> Chip("${m.toInt()} mi", radiusMiles == m) { radiusMiles = m } }
+            Column(Modifier.clip(RoundedCornerShape(Radius.card))) {
+                AreaRow(Icons.Rounded.Search, "Search another city or neighborhood", first = true, last = false) { showAreaSearch = true }
+                AreaRow(Icons.Rounded.Map, "Choose on map", first = false, last = pickedArea == null) { showAreaMap = true }
+                if (pickedArea != null) AreaRow(Icons.AutoMirrored.Rounded.Undo, "Back to ${area?.name ?: "near you"}", first = false, last = true) { look(null) }
             }
-            Text("Everyone’s picker starts at the group area.", style = body(13), color = p.muted)
+            RadiusSlider(radiusMiles) { radiusMiles = it }
         }
         SleekButton("Done") { showWhere = false }
     }
+    if (showAreaSearch) AreaSearchSheet(lat, lon, onPick = { look(it); showAreaSearch = false; showWhere = false }) { showAreaSearch = false }
+    if (showAreaMap) AreaMapDialog(model, lat, lon, miles, onPick = { look(it); showAreaMap = false; showWhere = false }) { showAreaMap = false }
     detail?.let { place ->
         val isOn = place.id in selected
         PlaceDetailDialog(model, place, DetailPick(
@@ -239,6 +306,88 @@ fun GroupPlacePicker(
             enabled = isOn || !multi || selected.size < limit,
             onPick = { onPick(place) },
         ), onClose = { detail = null })
+    }
+}
+
+/** Where the picker's list comes from (PickerSource). */
+private enum class PickerSource(val id: String, val label: String, val list: SavedList?) {
+    NEARBY("nearby", "Nearby", null), FAVORITES("favorites", "Favorites", SavedList.FAVORITES), INTERESTED("interested", "To try", SavedList.INTERESTED)
+}
+
+@Composable
+private fun AreaRow(icon: ImageVector, title: String, first: Boolean, last: Boolean, onClick: () -> Unit) {
+    val p = T
+    Row(Modifier.fillMaxWidth().groupedRow(first, last).pressable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = p.accentText, modifier = Modifier.size(20.dp))
+        Text(title, style = body(16, FontWeight.SemiBold), color = p.text, modifier = Modifier.padding(start = 12.dp))
+    }
+}
+
+/** Another city, neighborhood or address to look around (PickerAreaSheet.swift). */
+@Composable
+private fun AreaSearchSheet(lat: Double, lon: Double, onPick: (GroupArea) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val p = T
+    var query by rememberSaveable { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<ChosenLocation>?>(null) }
+    LaunchedEffect(query) {
+        if (query.trim().length < 2) { results = null; return@LaunchedEffect }
+        delay(350)
+        results = runCatching { Geocoding.searchCities(context, query.trim(), lat to lon) }.getOrDefault(emptyList())
+    }
+    Sheet("Search near", onDismiss, full = true) {
+        SleekField(query, { query = it }, "City, neighborhood, or address")
+        results?.let { found ->
+            if (found.isEmpty()) Text("Couldn’t find that place.", style = body(14), color = p.muted)
+            found.forEach { loc ->
+                SleekRow(Icons.Rounded.Place, loc.name, subtitle = loc.subtitle.ifEmpty { null }, showsChevron = false) { onPick(GroupArea(loc.name, loc.latitude, loc.longitude)) }
+            }
+        }
+    }
+}
+
+/** Full-screen map: tap a spot, then "Search here" (PickerMapView). The circle shows how far it will look. */
+@Composable
+private fun AreaMapDialog(model: AppViewModel, lat: Double, lon: Double, miles: Double, onPick: (GroupArea) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val p = T
+    var spot by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var naming by remember { mutableStateOf(false) }
+    // Restaurants around the spot you tapped, so you can see what's there first.
+    var around by remember { mutableStateOf<List<Place>>(emptyList()) }
+    LaunchedEffect(spot) {
+        around = emptyList()
+        val (la, lo) = spot ?: return@LaunchedEffect
+        delay(600)
+        around = runCatching { model.search.nearby(la, lo, miles * Place.METERS_PER_MILE, emptySet(), DietFilter.NONE) }.getOrDefault(emptyList())
+    }
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        DialogSystemBars()
+        Column(Modifier.fillMaxSize().background(p.night).statusBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundIconButton("Cancel", Icons.Rounded.Close, onClick = onDismiss)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text("Choose on map", style = display(20), color = p.text)
+                    Text("Tap the spot to search around", style = body(13), color = p.muted)
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                MapKitMap(Modifier.fillMaxSize(), spot?.let { MapRegion(it.first, it.second, miles * 2.4) } ?: MapRegion(lat, lon, maxOf(5.0, miles * 2.4)),
+                    pins = spot?.let { (la, lo) ->
+                        around.take(40).map { MapPin.of(it).copy(color = "#8E8B94", priority = 500) } + MapPin("spot", "Search here", la, lo, glyph = "📍")
+                    } ?: emptyList(),
+                    radiusMeters = if (spot != null) miles * Place.METERS_PER_MILE else null,
+                    onMapTap = { la, lo -> if (!naming) spot = la to lo })
+                spot?.let { (la, lo) ->
+                    SleekButton("Search here", Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp), kind = SleekKind.SAFFRON, height = 54.dp, enabled = !naming) {
+                        naming = true
+                        scope.launch { onPick(GroupArea(runCatching { Geocoding.spotName(context, la, lo) }.getOrNull() ?: "Pinned spot", la, lo)) }
+                    }
+                }
+            }
+        }
     }
 }
 

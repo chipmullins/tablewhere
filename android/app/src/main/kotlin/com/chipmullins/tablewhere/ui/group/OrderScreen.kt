@@ -41,8 +41,11 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -250,11 +253,12 @@ fun OrderScreen(model: AppViewModel, nav: Navigator, state: LiveSession.State, s
                             style = body(13), color = p.muted)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             place.phoneNumber?.let { phone ->
-                                Chip("Call", false) {
+                                Chip("Call", false, icon = Icons.Rounded.Phone) {
                                     PlaceLinks.dial(context, phone)
                                 }
                             }
-                            place.websiteUrl?.let { url -> Chip(if (isOwner) "Order online" else "Menu", false) { PlaceLinks.open(context, url) } }
+                            place.websiteUrl?.let { url -> Chip(if (isOwner) "Order online" else "Menu", false, icon = Icons.Rounded.Language) { PlaceLinks.open(context, url) } }
+                            if (s.order?.kind != PickupKind.DELIVERY) Chip("Directions", false, icon = Icons.Rounded.Navigation) { PlaceLinks.directions(context, place.place) }
                         }
                     }
                 }

@@ -35,6 +35,8 @@ class Prefs(context: Context) {
     val orderVenmo = string("orderVenmo", null)
     val orderCashApp = string("orderCashApp", null)
     val lastTab = string("lastTab", "discover")
+    /** The group place picker's tab: nearby, favorites or interested. */
+    val pickerSource = string("placePickerSource", "nearby")
     val radiusMiles = float("radiusMiles", 2f)
     val diet = string("diet", DietFilter.NONE.id)
     val excludeFastFood = bool("excludeFastFood", false)
