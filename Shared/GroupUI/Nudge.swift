@@ -50,7 +50,9 @@ struct OwnerGroupTools: View {
     let nudge: String?
     /// The app shares the nudge; iMessage drops it into the chat.
     var sendNudge: ((String) -> Void)? = nil
+    /// Called once the removal is confirmed.
     let onRemove: (GroupOption) -> Void
+    @State private var removing: GroupOption?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -66,11 +68,19 @@ struct OwnerGroupTools: View {
                 Menu {
                     Section("Remove a place") {
                         ForEach(session.options) { option in
-                            Button(option.name, role: .destructive) { onRemove(option) }
+                            Button(option.name, role: .destructive) { removing = option }
                         }
                     }
                 } label: {
                     toolLabel("Remove", systemImage: "minus.circle")
+                }
+                // On the menu, so the confirmation opens from it.
+                .confirmationDialog("Remove \(removing?.name ?? "this place")?",
+                                    isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                                    titleVisibility: .visible, presenting: removing) { option in
+                    Button("Remove", role: .destructive) { onRemove(option) }
+                } message: { _ in
+                    Text("Its votes are cleared, and whoever added it can add a different place.")
                 }
             }
         }

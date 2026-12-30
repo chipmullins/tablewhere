@@ -603,6 +603,22 @@ struct OrderView: View {
                     Image(systemName: "ellipsis.circle")
                 }
                 .accessibilityLabel("Order options")
+                // On the menu, not the screen: iOS 26 points the card at whatever it's attached to.
+                .confirmationDialog("Take orders again?", isPresented: $confirmReopen, titleVisibility: .visible) {
+                    Button("Take orders again") { reopenOrders() }
+                } message: {
+                    Text("Friends can add and change orders until you place it.")
+                }
+                .confirmationDialog("End this order?", isPresented: $confirmEnd, titleVisibility: .visible) {
+                    Button("End for everyone", role: .destructive) { endOrder() }
+                } message: {
+                    Text("Everyone’s orders and shares are deleted. This can’t be undone.")
+                }
+                .confirmationDialog("Leave this order?", isPresented: $confirmLeave, titleVisibility: .visible) {
+                    Button("Leave", role: .destructive) { leave() }
+                } message: {
+                    Text("If it’s still taking orders, yours comes off. You can rejoin with the code.")
+                }
             }
         }
     }
@@ -737,24 +753,6 @@ struct OrderView: View {
                     Button("Yes, I placed it") { view.placeOrder() }
                 } message: {
                     Text("Nobody can add or change an order after this. Everyone who ordered hears it’s placed.")
-                }
-                .confirmationDialog("Take orders again?", isPresented: Binding(get: { view.confirmReopen }, set: { view.confirmReopen = $0 }),
-                                    titleVisibility: .visible) {
-                    Button("Take orders again") { view.reopenOrders() }
-                } message: {
-                    Text("Friends can add and change orders until you place it.")
-                }
-                .confirmationDialog("End this order?", isPresented: Binding(get: { view.confirmEnd }, set: { view.confirmEnd = $0 }),
-                                    titleVisibility: .visible) {
-                    Button("End for everyone", role: .destructive) { view.endOrder() }
-                } message: {
-                    Text("Everyone’s orders and shares are deleted. This can’t be undone.")
-                }
-                .confirmationDialog("Leave this order?", isPresented: Binding(get: { view.confirmLeave }, set: { view.confirmLeave = $0 }),
-                                    titleVisibility: .visible) {
-                    Button("Leave", role: .destructive) { view.leave() }
-                } message: {
-                    Text("If it’s still taking orders, yours comes off. You can rejoin with the code.")
                 }
                 .confirmationDialog("Take your order back?", isPresented: Binding(get: { view.confirmRemove }, set: { view.confirmRemove = $0 }),
                                     titleVisibility: .visible) {

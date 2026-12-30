@@ -387,17 +387,6 @@ struct PotluckPeopleSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.bold() }
             }
-            .confirmationDialog(merging.map { "\($0.name) is the same person as…" } ?? "",
-                                isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } }),
-                                titleVisibility: .visible) {
-                if let duplicate = merging {
-                    ForEach(members.filter { $0.id != duplicate.id }) { keep in
-                        Button(keep.name) { onMerge(duplicate.id, keep.id) }
-                    }
-                }
-            } message: {
-                Text("For someone who joined twice, like on their phone and their laptop. What they’re bringing moves over, and the extra name comes off the list.")
-            }
         }
         .presentationBackground(Theme.night)
     }
@@ -442,6 +431,16 @@ struct PotluckPeopleSheet: View {
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Options for \(member.name)")
+                // On this person's menu, so the choices open from it.
+                .confirmationDialog("\(member.name) is the same person as…",
+                                    isPresented: Binding(get: { merging?.id == member.id }, set: { if !$0 { merging = nil } }),
+                                    titleVisibility: .visible) {
+                    ForEach(members.filter { $0.id != member.id }) { keep in
+                        Button(keep.name) { onMerge(member.id, keep.id) }
+                    }
+                } message: {
+                    Text("For someone who joined twice, like on their phone and their laptop. What they’re bringing moves over, and the extra name comes off the list.")
+                }
             }
         }
         .padding(.vertical, 4)
