@@ -6,6 +6,8 @@ package com.chipmullins.tablewhere.core
  * The list itself is generated from PickerCore (see FoodFilterLists).
  */
 object FastFood {
+    /** The chain names (Swift `FastFood.chains`). */
+    val chains: List<String> get() = FoodFilterLists.fastFoodChains
     private val normalizedChains = FoodFilterLists.fastFoodChains.map(Text::normalize)
 
     /**

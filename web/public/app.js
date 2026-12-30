@@ -9,7 +9,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { isFastFood, isCoffeeOrSweets, isNotARestaurant, guessCuisine, normalize } from "./food-filters.js?v=48";
 import { findApplePlace, ensurePlaceDetail, showPlaceDetail } from "./place-card.js?v=1";
-import { foursquareNear, applyFoursquare, loadChains, isChain } from "./fsq-labels.js?v=5";
+import { foursquareNear, applyFoursquare, loadChains, isChain, namesNear } from "./fsq-labels.js?v=6";
+import { rankByName, needsSpelling, respell, nameMatches } from "./name-search.js?v=1";
 import { meetTimeLabel, inputDate, inputTime } from "./meet-label.js?v=1";
 import * as OC from "./order-core.js?v=1";
 
@@ -1833,25 +1834,44 @@ async function runSearch() {
       [C.Restaurant, C.Cafe, C.Bakery, C.Brewery, C.Winery, C.Nightlife].filter(Boolean));
   } catch { /* older MapKit JS: search everything */ }
 
-  const searchOnce = (region, useFilter) => new Promise((resolve) => {
+  const searchOnce = (text, region, useFilter) => new Promise((resolve) => {
     const options = { region, includeAddresses: false, includeQueries: false, includePointsOfInterest: true };
     if (useFilter && filter) options.pointOfInterestFilter = filter;
     try {
-      new mk.Search(options).search(query, (error, data) => resolve(placesOrNull(error, data)), { region });
+      new mk.Search(options).search(text, (error, data) => resolve(placesOrNull(error, data)), { region });
     } catch { resolve(null); }
   });
-  const searchIn = (region) => withCategoryFallback(() => searchOnce(region, true), () => searchOnce(region, false), !!filter);
+  const searchIn = (text, region) => withCategoryFallback(() => searchOnce(text, region, true), () => searchOnce(text, region, false), !!filter);
   // Nearest first. When there are matches around the group, ones in another
   // city (a P.F. Chang's 60 miles away) are dropped: the group's eating here.
   const toPlaces = (bs) => {
     const all = mergePlaces(bs.filter(Array.isArray).map((b) => b.map((p) => fromMapKit(p, null)).filter(Boolean)), center);
     const local = all.some((p) => p.miles <= 25) ? all.filter((p) => p.miles <= 40) : all;
-    return local.slice(0, 20);
+    return local;
   };
-  const batches = await Promise.all(regions.map(searchIn));
+  const batches = await Promise.all(regions.map((r) => searchIn(query, r)));
   if (seq !== searchSeq) return;  // a newer search took over
   if (batches.every((b) => b === null)) { showSearchError(runSearch); return; }
-  renderResults(toPlaces(batches), query);
+  // The name you typed first (name-search.js), then nearest first.
+  let found = rankByName(toPlaces(batches), query);
+  if (needsSpelling(found, query)) {
+    // Nothing here is what was typed: try the spelling of a restaurant around
+    // here. Apple still has to have it nearby, so a closed place never shows.
+    const names = await Promise.race([namesNear(center.lat, center.lon, 16093).catch(() => []),
+      new Promise((resolve) => setTimeout(resolve, 2500, []))]);
+    if (seq !== searchSeq) return;
+    const fix = respell(query, names);
+    if (fix) {
+      // A place's name needs one search; a food gets the close one too.
+      const again = await Promise.all((fix.isName ? regions.slice(1) : regions).map((r) => searchIn(fix.query, r)));
+      if (seq !== searchSeq) return;
+      const better = rankByName(toPlaces(again)
+        .filter((p) => p.miles <= 25 && (!fix.isName || nameMatches(p.name, fix.query))), fix.query);
+      const ids = new Set(better.map((p) => toOption(p).id));
+      found = [...better, ...found.filter((p) => !ids.has(toOption(p).id))];
+    }
+  }
+  renderResults(found.slice(0, 20), query);
 }
 
 // ---------------------------------------------------------------------------

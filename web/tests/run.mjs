@@ -222,6 +222,57 @@ await test("Search: nearest first, every result gets a pin, the map fits the nea
   await context.close();
 });
 
+/** Opens Suggest a place, searches, and returns the result names in order. */
+async function searchFor(page, query) {
+  await page.click("#suggest-open");
+  await page.fill("#suggest-input", query);
+  await page.press("#suggest-input", "Enter");
+  await page.waitForFunction(() => document.querySelector("#suggest-list-label").textContent === "Results"
+    && !document.querySelector("#suggest-status").textContent.includes("Searching"));
+  return page.$$eval("#suggest-results .result .name", (els) => els.map((e) => e.textContent));
+}
+/** A context whose Foursquare tiles hold these names around the group. */
+async function withTileNames(names) {
+  const context = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  const key = `${Math.floor(LEX.lat * 10)}_${Math.floor(LEX.lon * 10)}`;
+  await context.route(/\/fsq\/v1\/index\.json/, (r) => r.fulfill({ contentType: "application/json",
+    body: JSON.stringify({ v: 1, labels: ["Italian"], tiles: [key] }) }));
+  await context.route(/\/fsq\/v1\/-?\d+_-?\d+\.json/, (r) => r.fulfill({ contentType: "application/json",
+    body: JSON.stringify({ v: 1, p: names.map((n) => [n, LEX.lat, LEX.lon, 0, 0]) }) }));
+  return context;
+}
+
+await test("Search: the name you typed comes before closer places", async () => {
+  const places = { ...basePlaces, malones: [P("Steak Corner", near(0.001, 0)), P("Malone's", near(0.05, 0))] };
+  const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });
+  const names = await searchFor(page, "malones");
+  assert(names.join() === "Malone's,Steak Corner", names.join());
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Search: a misspelling finds the restaurant, above what Apple guessed", async () => {
+  const context = await withTileNames(["Carrabba's Italian Grill", "Sora Ramen"]);
+  const places = { ...basePlaces, carabas: [P("Car Bar", near(0.001, 0))],
+    carrabbas: [P("Carrabba's Italian Grill", near(0.04, 0)), P("Pasta Place", near(0.002, 0))] };
+  const { page, errors } = await openPlan(browser, base, { context, setup: setupScript({ places }), storage: named });
+  const names = await searchFor(page, "carabas");
+  assert(names.join() === "Carrabba's Italian Grill,Car Bar", names.join());
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
+await test("Search: a real match is never swapped for another spelling", async () => {
+  const context = await withTileNames(["Tony's", "Toni's"]);
+  const places = { ...basePlaces, tonis: [P("Toni's", near(0.01, 0))], tonys: [P("Tony's", near(0.001, 0))] };
+  const { page, errors } = await openPlan(browser, base, { context, setup: setupScript({ places }), storage: named });
+  const names = await searchFor(page, "tonis");
+  assert(names.join() === "Toni's", names.join());
+  assert(!(await page.evaluate(() => window.__mk.calls.includes("tonys"))), "searched another spelling");
+  assert(!errors.length, errors.join("; "));
+  await context.close();
+});
+
 await test("Map leaves far-off results out of the fit; the pin bubble shows the name and Add", async () => {
   const places = { ...basePlaces, "pf chang": [P("P.F. Chang's", near(0.03, 0.01)), P("P.F. Chang's", near(0.031, 0.012)), P("P.F. Chang's", near(0.9, -0.5))] };
   const { page, context, errors } = await openPlan(browser, base, { setup: setupScript({ places }), storage: named });

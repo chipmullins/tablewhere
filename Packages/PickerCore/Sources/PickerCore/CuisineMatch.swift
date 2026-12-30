@@ -134,6 +134,9 @@ public struct FoursquareGrid: Sendable {
 
     public var isEmpty: Bool { cells.isEmpty }
 
+    /// Every place's name, once each (for `NameSearch.respell`).
+    public var names: [String] { Set(cells.values.joined().map(\.name)).sorted() }
+
     static func key(_ lat: Double, _ lon: Double) -> String {
         "\(Int((lat / cell).rounded(.down))):\(Int((lon / cell).rounded(.down)))"
     }
