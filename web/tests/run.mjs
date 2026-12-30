@@ -1507,6 +1507,46 @@ await test("Place card: hidden for your own places", async () => {
   await context.close();
 });
 
+// ---------------------------------------------------------------------------
+// Light and dark (theme.js), and the lines between an order's steps
+
+await test("Light mode: follows the device, the button switches it, and it's remembered", async () => {
+  for (const device of ["light", "dark"]) {
+    const other = device === "light" ? "dark" : "light";
+    const context = await browser.newContext({ colorScheme: device });
+    const { page, errors } = await openPlan(browser, base, { context, storage: named,
+      setup: setupScript({ session: { mode: "vote", status: "decided", winnerID: "w",
+        options: [{ id: "w", name: "Sora Ramen", category: "Ramen", latitude: LEX.lat, longitude: LEX.lon }] } }) });
+    await page.waitForFunction(() => window.__mk.map);
+    const look = () => page.evaluate(() => ({ theme: document.documentElement.dataset.theme, map: window.__mk.map?.colorScheme,
+      bg: getComputedStyle(document.body).backgroundColor, bar: document.querySelector('meta[name="theme-color"]').content,
+      label: document.getElementById("theme-toggle").getAttribute("aria-label") }));
+    const want = { light: ["rgb(247, 244, 238)", "#F7F4EE", "Switch to dark mode"], dark: ["rgb(11, 11, 15)", "#0B0B0F", "Switch to light mode"] };
+    const check = (l, t) => assert(l.theme === t && l.map === t && [l.bg, l.bar, l.label].join() === want[t].join(), `${device} device, want ${t}: ${JSON.stringify(l)}`);
+    check(await look(), device);
+    await page.click("#theme-toggle");
+    check(await look(), other);
+    // Remembered on the setup pages too, before anything else runs.
+    for (const path of ["/order", "/potluck"]) {
+      await page.goto(base + path);
+      assert(await page.evaluate(() => document.documentElement.dataset.theme) === other, `${path} remembers ${other}`);
+    }
+    assert(!errors.length, errors.join("; "));
+    await context.close();
+  }
+});
+
+await test("Order: the lines between steps fill as it moves along", async () => {
+  for (const [stage, filled] of [["collecting", 0], ["placed", 1], ["arrived", 2]]) {
+    const { page, context, errors } = await openPlan(browser, base, { setup: setupScript(orderSeed({ order: { stage } })), storage: named });
+    await page.waitForSelector("#order-step:not([hidden])");
+    assert(await page.$$eval(".od-line", (l) => l.length) === 2, "two lines");
+    assert(await page.$$eval(".od-line.filled", (l) => l.length) === filled, `${stage}: ${filled} filled`);
+    assert(!errors.length, errors.join("; "));
+    await context.close();
+  }
+});
+
 export { browser, base, setupScript, basePlaces, named, P, near, LEX, HOUR };
 if (!process.env.MORE_TESTS) {
   const failed = summary();
