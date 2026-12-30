@@ -454,7 +454,7 @@ struct SpinView: View {
     private func footnote(count: Int) -> String {
         if model.eatIn {
             let skipped = recipes.count - count
-            return skipped > 0 ? "\(skipped) not tonight · picks any of your meals" : "Picks any of your home meals"
+            return skipped > 0 ? "\(skipped) not tonight · Picks any of your meals" : "Picks any of your home meals"
         }
         if model.spinSource == .picked { return count < 2 ? "Add at least 2 to spin" : "Spins exactly what’s on your wheel" }
         var parts: [String] = []
@@ -467,7 +467,7 @@ struct SpinView: View {
         if model.excludeFastFood { parts.append("No fast food") }
         if model.localOnly { parts.append("Local spots only") }
         if skippedCount > 0 { parts.append("\(skippedCount) left out") }
-        parts.append("skips places you’ve had lately")
+        parts.append("Skips places you’ve had lately")
         return parts.joined(separator: " · ")
     }
 
@@ -541,7 +541,7 @@ private struct SpinStage: View {
     let pool: [Place]
     let resetKey: String
     let emptyText: String
-    /// "No fast food · skips places you've had lately", under the button.
+    /// "No fast food · Skips places you've had lately", under the button.
     let footnote: String
     /// Your own wheel spins exactly what you chose (no rules at spin time).
     let isPickedWheel: Bool

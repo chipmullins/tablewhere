@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
@@ -33,6 +35,8 @@ import androidx.compose.material.icons.rounded.HowToVote
 import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.Icon
@@ -105,12 +109,13 @@ fun OnboardingScreen(model: AppViewModel) {
         }
         Spacer(Modifier.height(24.dp))
         AnimatedContent(step, Modifier.weight(1f), label = "tour") { s ->
-            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            // Scrolls when a page is taller than a small phone (or with large text).
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 when (s) {
-                    0 -> Page("Let’s eat", "Spin when you can’t decide where to eat out, or what to cook in. Then pick with friends.") { SpinMock() }
+                    0 -> Page("Let’s eat", "Spin when you can’t decide where to eat out, or what to cook in. Filter by cuisine, diet, or local spots only, and turn on bars if you want them.") { SpinMock() }
                     1 -> Page("Keep your places", "Find what’s around, then save it: favorites you love, places to try, meals you make at home, and a blacklist the spin always skips.") { ListsMock() }
-                    2 -> Page("Then make it a plan", "Send it to the group chat. No app needed: they vote or add a pick in any browser. You see “3 of 6 picks in,” and hear when everyone’s in.") { GroupMock() }
-                    3 -> Page("Find food near you", "It picks from places near you. Tablewhere uses your location only to search, and it stays on this phone.") {
+                    2 -> Page("Plan it with friends", "Send a link to the group chat. No app needed: friends can vote, add a pick, put in an order, or claim a potluck dish in any browser. Then see who’s coming and when to leave.") { GroupMock() }
+                    3 -> Page("Find food near you", "Tablewhere uses your location to find places around you and work out when to leave for group plans. Searches go to Apple Maps. If you tap On my way, your group sees when you’ll arrive, never where you are.") {
                         Big(Icons.Rounded.LocationOn)
                     }
                     4 -> Page("Know when it’s decided", "Get a ping when friends vote, when it’s decided, and when it’s time to leave.") { Big(Icons.Rounded.Notifications) }
@@ -199,7 +204,7 @@ private fun SpinMock() {
                     Icon(Icons.Rounded.AutoAwesome, null, tint = p.onSaffron); Text("  Tap to spin", style = display(20), color = p.onSaffron)
                 }
             }
-            Text("No fast food · skips places you’ve had lately", style = body(12), color = p.muted)
+            Text("No fast food · Skips places you’ve had lately", style = body(12), color = p.muted)
         }
     }
 }
@@ -234,14 +239,17 @@ private fun GroupMock() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Card(radius = Radius.hero) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Four ways to decide together", style = body(15, FontWeight.Bold), color = p.text)
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    listOf(Icons.Rounded.HowToVote to "Vote", Icons.Rounded.Group to "Spin our picks", Icons.Rounded.Shuffle to "Surprise us", Icons.Rounded.TaskAlt to "I’ll pick").forEach { (i, t) ->
+                Text("Six ways to plan together", style = body(15, FontWeight.Bold), color = p.text)
+                listOf(
+                    listOf(Icons.Rounded.HowToVote to "Vote", Icons.Rounded.Group to "Spin our picks", Icons.Rounded.Shuffle to "Surprise us"),
+                    listOf(Icons.Rounded.TaskAlt to "I’ll pick", Icons.Rounded.ShoppingBag to "Order together", Icons.Rounded.Restaurant to "Potluck"),
+                ).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    row.forEach { (i, t) ->
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                             Icon(i, null, tint = p.accentText); Text(t, style = body(11, FontWeight.SemiBold), color = p.muted)
                         }
                     }
-                }
+                } }
             }
         }
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.hero)).background(p.ink).padding(18.dp)) {

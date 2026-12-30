@@ -14,7 +14,7 @@ struct GroupHomeView: View {
     @State private var isJoining = false
     @State private var errorMessage: String?
     @State private var recentIDs = SharedCache.recentSessionIDs()
-    /// One-time "New in 1.1" card for people who had the app before the tour.
+    /// One-time "New in Groups" card for people who had the app before the tour.
     @AppStorage(TourPage.seenNewKey) private var seenNew = false
     @State private var showTour = false
 
@@ -105,7 +105,7 @@ struct GroupHomeView: View {
         }
     }
 
-    /// "New in 1.1": opens the tour's group pages. Shown once.
+    /// "New in Groups": opens the tour's group pages. Shown once.
     private var newInThisVersion: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "sparkles")
@@ -115,9 +115,9 @@ struct GroupHomeView: View {
                 .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text("NEW IN 1.1").font(Theme.body(11, .heavy)).tracking(0.8).foregroundStyle(Theme.accentText)
-                Text("Group plans got better").font(Theme.body(16, .semibold)).foregroundStyle(Theme.text)
-                Text("Group filters, “On my way” with arrival times, and a Lock Screen countdown you control.")
+                Text("NEW IN GROUPS").font(Theme.body(11, .heavy)).tracking(0.8).foregroundStyle(Theme.accentText)
+                Text("More ways to plan together").font(Theme.body(16, .semibold)).foregroundStyle(Theme.text)
+                Text("Order together from one place, plan a potluck, and see when everyone will arrive.")
                     .font(Theme.body(13))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)

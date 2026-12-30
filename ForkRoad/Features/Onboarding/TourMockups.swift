@@ -80,7 +80,7 @@ struct TourSpinMock: View {
             .background(Circle().fill(Theme.accentSoft).padding(-8))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
-            Text("No fast food · skips places you’ve had lately")
+            Text("No fast food · Skips places you’ve had lately")
                 .font(Theme.body(11, .medium))
                 .foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity)
@@ -110,12 +110,36 @@ struct TourListsMock: View {
     }
 }
 
-/// Groups: the four ways, using the setup screen's own rows.
+/// Groups: the six ways to plan, in the setup screen's order. Rows are shorter
+/// than the setup screen's so all six fit on the page.
 struct TourGroupWaysMock: View {
+    private static let ways: [(icon: String, title: String, line: String)] = [
+        (SetupMode.vote.icon, SetupMode.vote.title, "Everyone votes on a few places"),
+        (SetupMode.spin.icon, SetupMode.spin.title, "Everyone adds a place, the wheel picks"),
+        (SetupMode.surprise.icon, SetupMode.surprise.title, "The wheel picks from places nearby"),
+        (SetupMode.plan.icon, SetupMode.plan.title, "You choose where and when"),
+        ("bag", "Order together", "Everyone adds what they want"),
+        ("fork.knife", "Potluck", "Everyone plans what to bring"),
+    ]
+
     var body: some View {
-        TourCard(label: "The four ways to decide: Vote, Spin our picks, Surprise us, and I’ll pick") {
-            ForEach(SetupMode.allCases) { mode in
-                SetupModeRow(option: mode, isOn: mode == .vote)
+        TourCard(label: "Six ways to plan: Vote, Spin our picks, Surprise us, I’ll pick, Order together, and Potluck") {
+            ForEach(Self.ways, id: \.title) { way in
+                HStack(spacing: 12) {
+                    Image(systemName: way.icon)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.accentText)
+                        .frame(width: 34, height: 34)
+                        .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(way.title).font(Theme.body(15, .semibold)).foregroundStyle(Theme.text)
+                        Text(way.line)
+                            .font(Theme.body(12))
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
             }
         }
     }

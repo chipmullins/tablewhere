@@ -175,7 +175,7 @@ struct CreateGroupView: View {
 
     // MARK: Sections
 
-    /// The four ways to decide, each with a line saying what it means.
+    /// The six ways to plan, each with a line saying what it means.
     private var modeSection: some View {
         Section {
             ForEach(SetupMode.allCases) { option in
