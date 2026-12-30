@@ -4039,8 +4039,8 @@ function renderOrganizer(isOrganizer, organizer) {
 
   // What's next.
   const panelOpen = orgPanel === "place" || orgPanel === "arrived" || orgPanel === "receipt";
-  $("od-place").hidden = stage !== "collecting" || panelOpen;
-  $("od-place").textContent = allOrders.length ? "I placed the order" : "Place the order anyway";
+  $("od-place-open").hidden = stage !== "collecting" || panelOpen;
+  $("od-place-open").textContent = allOrders.length ? "I placed the order" : "Place the order anyway";
   const canPrice = !covered && stage !== "collecting" && allOrders.length > 0;
   $("od-receipt-open").hidden = !canPrice || panelOpen;
   $("od-receipt-open").textContent = totals ? "Change the receipt" : stage === "arrived" ? "Add prices from the receipt" : "Add the receipt";
@@ -4287,7 +4287,7 @@ function wireOrganizer() {
     if (session.joinCode) await deleteDoc(doc(db, "joinCodes", session.joinCode)).catch(() => {});
     await deleteDoc(sessionRef);
   }));
-  $("od-place").addEventListener("click", () => { orgPanel = "place"; render(); });
+  $("od-place-open").addEventListener("click", () => { orgPanel = "place"; render(); });
   $("od-place-no").addEventListener("click", () => { orgPanel = null; render(); });
   $("od-place-yes").addEventListener("click", () => orgAct(() => updateDoc(sessionRef, { "order.stage": "placed" }), () => { orgPanel = null; }));
   $("od-arrived-open").addEventListener("click", () => { orgPanel = "arrived"; render(); $("od-arrived-note").focus(); });

@@ -767,7 +767,10 @@ await test("Order organizer: sees every order, places it, pastes the receipt, se
   await page.waitForSelector("#od-org:not([hidden])");
   await page.waitForFunction(() => document.querySelectorAll("#od-list > div").length === 2);
   assert((await page.textContent("#od-waiting")).includes("Dana"), "still deciding");
-  await page.click("#od-place");
+  // The restaurant's name and the button once shared an id, which hid the button.
+  assert((await page.textContent("#od-place")) === "Pepper's Mexican Grill", "the restaurant keeps its name");
+  assert((await page.textContent("#od-place-open")) === "I placed the order", "button");
+  await page.click("#od-place-open");
   await page.click("#od-place-yes");
   await page.waitForFunction(() => window.__fake.get("sessions/s1").order.stage === "placed");
   await page.waitForSelector("#od-receipt-open:not([hidden])");
